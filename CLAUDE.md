@@ -10,7 +10,13 @@ Getting inside the head unit of a 2016 Hyundai Genesis sedan (DH) and putting so
 - Ask before spending money, downloading tools or firmware, or pushing.
 - Anything taken from the car (card images, firmware, VIN photos, device addresses, access codes) goes in `private/`, which is gitignored. The repo goes public one day: no Hyundai/LG firmware, keys, or protection-breaking tools in it.
 
+## The car's unit
+
+8" standard navigation, Hyundai Mobis "Standard Gen4", Android 2.3.4, software `ST.DH.USA.E483` (factory 2015, never updated). Not the 9.2" LG/MeeGo unit. Details: `docs/the-unit.md`.
+
 ## Where things are
+
+- `docs/the-unit.md`: living page on this car's unit. Start here.
 
 - `LOG.md`: running log, newest first. Add an entry every session.
 - `docs/what-we-know.md`: the owner's facts, in their words. Add, do not rewrite.

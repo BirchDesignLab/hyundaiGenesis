@@ -13,6 +13,9 @@ Facts from the developer, in their words, with the date. Add to it; do not rewri
 - A second machine: "i have a linux computer that we can use if need be. it actually has an sd card slot on it unlike this one".
 - Photos: "i got photos of all my versions and stuff". Not yet seen by any session. They go under `private/`.
 
+- Photos of the screens arrived (five, now in `private/photos/`): Blue Link "not active", modem MEID, Wi-Fi settings with MAC, System Info storage and software versions. The developer on seeing them: "i think that actually might be the 8\"".
+- It is the 8" unit. The software version begins `ST.DH.USA`, the standard-navigation naming in Hyundai's bulletin. Identifiers are in `private/ids.md`.
+
 ## What those facts change (a session's reading, not the developer's)
 
 - Blue Link never activated: losing it costs nothing in daily use, and the subscription carve-out in the law note matters less. The telematics module is still inside the head unit.

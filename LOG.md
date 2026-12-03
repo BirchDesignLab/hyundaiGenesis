@@ -2,6 +2,32 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, later: the unit is identified
+
+Done
+- Five screen photos filed in `private/photos/`; identifiers in `private/ids.md`.
+- Read the Gen4 posts across all 114 pages of the XDA thread (through Chrome; it blocks plain fetches).
+- Wrote `docs/the-unit.md`, the living page for this car's unit. Access codes went to `private/gen4-access.md`.
+
+Learned
+- It is the 8" Mobis "Standard Gen4" unit: Android 2.3.4, still on the factory 2015 software, never updated.
+- So the 9.2" work (MeeGo, SSD, the public repos) does not apply to this car. The SSD lag fix is off the table.
+- Engineering mode on this unit: Storage screen, 5 taps bottom-left, 1 bottom-right. Mostly for looking.
+- Gen4 has no public root. The update zip's password is known; a repacked SD flash is reported once.
+- A CDMA modem: Blue Link is probably dead for good.
+
+Next
+1. Image the map card on the Linux machine, read-only, with CID. Card back in the car.
+2. In the car, with the owner's go: open engineering mode, photograph every page, change nothing.
+3. Owner downloads Hyundai's update with the Navigation Updater onto a **spare** card or folder, never the car's card. A session takes it apart offline: SoC, card check, what the new build closes.
+4. Then decide on road 1, 2 or 3 in `the-unit.md`.
+
+Buy list, revised
+- Now: nothing.
+- For road 3 or any bench work: a used 8" DH or Sonata LF unit plus its screen. Price not checked.
+- CAN adapter (listen-only capable): only when road 3 starts, for the touch and Multimedia-CAN pairs.
+- Dropped: SATA adapter and SSD (that was the 9.2").
+
 ## 2026-12-03
 
 Done
