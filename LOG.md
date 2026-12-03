@@ -8,7 +8,7 @@ Done
 - Hyundai's update (downloaded by the Navigation Updater, not loaded onto any card) copied without the map data to `private/firmware/` and unpacked offline. Nothing run, nothing near the car.
 - Written up in `docs/update-teardown-2026-12-03.md`; `docs/the-unit.md` revised. Private detail in `private/firmware/notes*.md`.
 - `scripts/firmware/`: unpackers, a small Dalvik disassembler, string tools. `scripts/scan_public.py` checks tracked files for private material; run it before every commit.
-- No tool downloaded. Java decompilers and an ARM disassembler were not needed enough to ask.
+- No tool downloaded in the first pass (see Ghidra below).
 
 Learned
 - Installs `ST.DH.USA.E543.250408`. 24 GB: needs a bigger card than the car's.
@@ -18,13 +18,16 @@ Learned
 - Engineering mode: gesture and code table confirmed; two doors skip the code; variant coding writes on tap.
 - The card check reads the card's CID, is not tied to a car, and only runs on China units in E543.
 - The test key on the legacy package is the chip vendor's published development key: the certificate is byte-identical to the one in their public Android tree, private half beside it (checked later the same night; the private file was not downloaded).
+- Ghidra (owner downloaded Ghidra 12.2 and a JDK to `C:\git\ghidra`; PyGhidra installed offline from its bundled wheels; `scripts/firmware/ghidra_decompile.py` drives it). Two results:
+  - The setuid helper sets uid and gid to root and starts the shell with the caller's arguments. No caller check. Confirmed, no longer inference.
+  - The card rule: a Hyundai marker in the CID plus a year and half-year code that must match the map data version on the card, plus a checksum. Not tied to a car. Detail in the private card notes.
 - Notes that were wrong: "the card is authenticated against the car" (not in E543), "the update erases the original card" (it cannot fit on it; a second card is the way), "ADB can be switched on from engineering mode" (page is unreachable, adbd already runs).
 
 Next
 1. Image the map card on the Linux machine (unchanged).
 2. In the car, with the owner's go: photograph engineering mode on E483. Look, do not tap list entries; variant coding writes at once.
 3. Decide on road 1. Recommendation: not on the car's unit until a bench unit exists.
-4. Owner is downloading Ghidra and a JDK. Then: disassemble the card-check library and the setuid helper.
+4. When the card is imaged, test its CID against the rule in the private card notes. A fit hints that E483 may check the card.
 
 Buy list: unchanged. A bench unit on **old** firmware is now worth more than one already updated.
 

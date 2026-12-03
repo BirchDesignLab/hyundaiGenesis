@@ -3,6 +3,8 @@
 What the April 2025 update for the 8" Genesis (DH) contains, read offline on a PC. Nothing was run, nothing touched the car, its head unit or its card.
 Hyundai's files, passwords, keys and the working notes with line references are in `private/firmware/` and stay there.
 
+Later the same day the two native pieces that needed a disassembler were decompiled with Ghidra; sections 5 and 6 carry the result.
+
 Grades: **[R]** read in the files, **[V]** verified by computation, **[I]** my inference, **[F]** forum claim (from earlier notes).
 Scope: everything here describes build **E543**. The car runs **E483**, which we do not have. Anything said about E483 is inference and marked so.
 
@@ -51,7 +53,7 @@ Yes, all of it.
 
 - Properties say locked: secure on, debuggable off, ADB off. [R]
 - The boot script says otherwise. In this build the root console shell and the ADB daemon both have their "disabled" lines commented out, with developer notes dated 2017 saying this was meant for engineering builds. It shipped in a production build. So on E543 a **root shell sits on the serial console** from boot, and **adbd always runs** (as the unprivileged shell user). [R] E483 predates those notes and probably has the stock, closed behaviour. [I]
-- A small **setuid-root helper** in the system image is given root ownership at every boot and imports no function it could check its caller with. Any local user, including ADB's, can very likely become root through it. [R for the facts, I for the conclusion; not disassembled]
+- A small **setuid-root helper** in the system image is given root ownership at every boot. Decompiled: it sets its user and group to root and starts the system shell with the caller's arguments. There is no check of who is calling. Any local user, including ADB's, becomes root through it. [V]
 - Getting to either needs hardware:
   - Serial console and a debug Ethernet port are on an internal connector for a Mobis debug board. When the board's Ethernet detect pin is active the unit brings up ADB over TCP on a fixed address. [R] This is the forum's "UART or Ethernet".
   - ADB over USB needs the USB port switched to device mode, which engineering code and the micom can do. Whether the front port can is open.
@@ -63,7 +65,7 @@ Yes, all of it.
 
 Not the way the notes assumed.
 
-- The firmware has a card check: a native library reads the SD card's **CID register** (maker, product name, serial) and compares it with the map data version file on the card. It checks that the card is a genuine Hyundai map card. **Nothing ties it to one car**: no reference value is stored in the unit and nothing is written to the card. [R for what is read, I for the rule; the library was not disassembled]
+- The firmware has a card check: a native library reads the SD card's **CID register** and tests it two ways. The card must carry a fixed Hyundai marker (in the product name, or as a pattern in the serial number) and a year and half-year code that matches the map data version on the card; a checksum over the start of the main map file must match too. A factory test marker skips the date match. So it checks for a Hyundai-made card whose date code fits the map edition on it. **Nothing ties it to one car**: no unit ID is read, no reference value is stored, nothing is written to the card. [V, decompiled]
 - The nav app calls that check **only on China-region units**. On a North America unit it never runs. [R]
 - The unit's 10-digit Device ID is derived from the Wi-Fi MAC and is passed to a separate data-licence call in the same China-only path. [R]
 - The bulletin's "not the OE SD card from the vehicle" text is nowhere in this firmware. [R] It may come from an older build or from Hyundai's PC tools. On E483 the behaviour is unknown.
@@ -109,6 +111,5 @@ No package was built or modified.
 - Anything about E483 beyond what its screens show.
 - RAM and eMMC size; the main micom's chip.
 - Whether the chip enforces signed boot.
-- The exact CID rule, and the setuid helper's behaviour: both need an ARM disassembler, which is not installed.
 - Whether the front USB port can be put in device mode.
 - Where the bulletin's "OE SD card" message comes from.
