@@ -2,6 +2,12 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, evening: remote, and the updater
+
+- Pushed to a private GitHub repo, then the owner chose to delete it: not wanted on that account. Local repo has no remote now. Ask which account before creating another.
+- 9.2" research moved to `docs/reference/`. `scripts/card/image-card.sh` written for the Linux machine (syntax-checked, not run).
+- Hyundai's US update site lists an April 2026 software update covering the 8" 2014-16 Genesis. Owner will download it with the Navigation Updater onto a spare card or stick; it goes in `private/firmware/` for offline teardown. The car's card stays away from the updater.
+
 ## 2026-12-03, later: the unit is identified
 
 Done
