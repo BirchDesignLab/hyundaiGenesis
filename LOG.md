@@ -2,6 +2,31 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, night: the update, taken apart
+
+Done
+- Hyundai's update (downloaded by the Navigation Updater, not loaded onto any card) copied without the map data to `private/firmware/` and unpacked offline. Nothing run, nothing near the car.
+- Written up in `docs/update-teardown-2026-12-03.md`; `docs/the-unit.md` revised. Private detail in `private/firmware/notes*.md`.
+- `scripts/firmware/`: unpackers, a small Dalvik disassembler, string tools. `scripts/scan_public.py` checks tracked files for private material; run it before every commit.
+- No tool downloaded. Java decompilers and an ARM disassembler were not needed enough to ask.
+
+Learned
+- Installs `ST.DH.USA.E543.250408`. 24 GB: needs a bigger card than the car's.
+- The unit is a Freescale i.MX53, Android 2.3.4, Linux 2.6.35.3, 800x480 LVDS panel. It boots from a hibernation snapshot.
+- Everything opens. E543 only accepts updates signed with two Hyundai keys; older units fall back to unsigned checks and a test-key package. Installing E543 is one-way.
+- E543 leaves a root console and adbd running, reachable through an internal debug connector.
+- Engineering mode: gesture and code table confirmed; two doors skip the code; variant coding writes on tap.
+- The card check reads the card's CID, is not tied to a car, and only runs on China units in E543.
+- Notes that were wrong: "the card is authenticated against the car" (not in E543), "the update erases the original card" (it cannot fit on it; a second card is the way), "ADB can be switched on from engineering mode" (page is unreachable, adbd already runs).
+
+Next
+1. Image the map card on the Linux machine (unchanged).
+2. In the car, with the owner's go: photograph engineering mode on E483. Look, do not tap list entries; variant coding writes at once.
+3. Decide on road 1. Recommendation: not on the car's unit until a bench unit exists.
+4. Owner's call: download an ARM disassembler (card rule, setuid helper), and check whether the chip vendor's test key is public.
+
+Buy list: unchanged. A bench unit on **old** firmware is now worth more than one already updated.
+
 ## 2026-12-03, evening: remote, and the updater
 
 - Pushed to a private GitHub repo, then the owner chose to delete it: not wanted on that account. Local repo has no remote now. Ask which account before creating another.
