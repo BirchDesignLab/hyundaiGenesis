@@ -1,0 +1,29 @@
+# What we know about this car
+
+Facts from the developer, in their words, with the date. Add to it; do not rewrite what is here.
+
+## 12-03-26
+
+- The car: a 2016 Hyundai Genesis sedan. "i love the vehicle and want to drive it until the wheels fall off. i just crossed 100k miles in it."
+- Options: "i have every single feature but the 5.0 v8 and heads up display". They think it is the big screen. Not measured: "still unsure my monitor size".
+- The complaint: "the infotainment system sucks and is very laggy. i'd love to look into bascially flashing it and putting something custom on there."
+- Blue Link: "never had bluelink activated in 5 years".
+- The map card: a micro SD "in the middle of the dash". Found 12-03 and taken out: "also have the micro sd next to me. had no idea there was one in the middle of the dash this entire time".
+- The card itself: "this is the factory 16gb hyundai branded sd card". Spares on hand: "i have microsd with adapters up to 64 maybe even a 128 gb lying around if needed".
+- A second machine: "i have a linux computer that we can use if need be. it actually has an sd card slot on it unlike this one".
+- Photos: "i got photos of all my versions and stuff". Not yet seen by any session. They go under `private/`.
+
+## What those facts change (a session's reading, not the developer's)
+
+- Blue Link never activated: losing it costs nothing in daily use, and the subscription carve-out in the law note matters less. The telematics module is still inside the head unit.
+- A micro SD has no lock tab. It must go in a full-size adapter with the adapter's tab locked before a PC reads it. See the checklist.
+- The spare cards have two uses. One: the only card Hyundai's updater is ever pointed at (32 GB or larger, blank). Two: a place to try a copy of the factory card, though cards are reported to be tied to the unit by the card's own ID, so a copy may not be accepted (unverified). Before either, take a whole-card image of the factory 16 GB card, read-only, into `private/`: a file copy misses anything outside the visible files.
+- The Linux machine is the better place to read the card. A built-in SD slot (the card shows up as `/dev/mmcblk0`, not `/dev/sdX`) can read the card's own ID, which a USB reader hides, and that ID is what a head unit would check a card against. Linux can also mark the device read-only and take a whole-card image with tools it already has. Steps, written 12-03 and not run:
+  1. Lock the adapter's tab. Insert. If the desktop offers to open the card, decline.
+  2. `lsblk` to find the device. The lines below assume `/dev/mmcblk0`; use what `lsblk` shows.
+  3. `sudo blockdev --setro /dev/mmcblk0`
+  4. `grep -H . /sys/block/mmcblk0/device/{cid,csd,name,manfid,oemid,serial,date}` and save the output. These are identifiers: keep them under `private/`.
+  5. `sudo dd if=/dev/mmcblk0 of=genesis-sd.img bs=4M status=progress`
+  6. `sha256sum genesis-sd.img` and `sudo fdisk -l genesis-sd.img` (the second shows every partition, hidden ones included).
+  7. Eject, card back in the car. Move the image, the hash and the ID lines to `private/` here.
+- To settle the screen size without a tape measure: measure the lit picture corner to corner (8" or 9.2"), or read the unit's model and version strings in the photos.

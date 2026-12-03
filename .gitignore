@@ -1,0 +1,17 @@
+# Anything taken from the car: card images, firmware, VIN photos, device addresses.
+private/
+
+# Belt and braces: never commit these wherever they land.
+*.img
+*.iso
+*.bin
+*.dd
+*.tar
+*.tar.gz
+*.zip
+*.7z
+*.apk
+*.pcap
+*.pcapng
+
+.claude/settings.local.json
