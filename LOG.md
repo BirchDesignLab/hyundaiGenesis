@@ -17,13 +17,14 @@ Learned
 - E543 leaves a root console and adbd running, reachable through an internal debug connector.
 - Engineering mode: gesture and code table confirmed; two doors skip the code; variant coding writes on tap.
 - The card check reads the card's CID, is not tied to a car, and only runs on China units in E543.
+- The test key on the legacy package is the chip vendor's published development key: the certificate is byte-identical to the one in their public Android tree, private half beside it (checked later the same night; the private file was not downloaded).
 - Notes that were wrong: "the card is authenticated against the car" (not in E543), "the update erases the original card" (it cannot fit on it; a second card is the way), "ADB can be switched on from engineering mode" (page is unreachable, adbd already runs).
 
 Next
 1. Image the map card on the Linux machine (unchanged).
 2. In the car, with the owner's go: photograph engineering mode on E483. Look, do not tap list entries; variant coding writes at once.
 3. Decide on road 1. Recommendation: not on the car's unit until a bench unit exists.
-4. Owner's call: download an ARM disassembler (card rule, setuid helper), and check whether the chip vendor's test key is public.
+4. Owner is downloading Ghidra and a JDK. Then: disassemble the card-check library and the setuid helper.
 
 Buy list: unchanged. A bench unit on **old** firmware is now worth more than one already updated.
 

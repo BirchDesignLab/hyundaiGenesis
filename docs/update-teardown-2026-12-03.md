@@ -85,7 +85,7 @@ In order, on an E543 unit: [R unless marked]
 What a repacked package would have to satisfy:
 
 - **On E543:** two private keys Hyundai holds (the manifest-signing key and the recovery key). Nothing in the package or firmware yields them. Closed. [V for the checks, I for "closed"]
-- **On a unit without the newer scheme:** the same code falls back to unsigned checksum files, the fixed forum password, and the test-key-signed package. Every gate then rests on material that is public or recomputable, except the test key's private half, which we have not looked for. [R for the fallback code, I that E483 is such a unit] This is the likely explanation for the one forum report of a repacked package flashing from SD.
+- **On a unit without the newer scheme:** the same code falls back to unsigned checksum files, the fixed forum password, and the test-key-signed package. Every gate then rests on material that is public or recomputable. That includes the test key: its certificate is byte-identical to the one in the chip vendor's published Android source tree, where the private half sits beside it. [R for the fallback code; V for the certificate match; I that the published private file pairs with it (not downloaded) and that E483 is such a unit] This is the likely explanation for the one forum report of a repacked package flashing from SD.
 
 No package was built or modified.
 
@@ -101,7 +101,7 @@ No package was built or modified.
 ## What this means for the three roads in `the-unit.md`
 
 1. **Hyundai's own update.** Works as advertised, and a second card can be used, so the original card need not be erased. But it is a one-way door on the unit: it trades the E483 firmware and its probable open update path for CarPlay and newer maps. The failed-update brick risk is unchanged. [I]
-2. **Modified firmware.** On E543: closed without Hyundai's keys, though E543 is far easier to get a root shell on with the unit on a bench. On E483-era firmware: probably open, pending two facts we cannot read without a shell (which scheme its update app uses, which key its recovery holds) and whether the test key's private half is public. A bench unit on old firmware is the place to find out. Never the car. [I]
+2. **Modified firmware.** On E543: closed without Hyundai's keys, though E543 is far easier to get a root shell on with the unit on a bench. On E483-era firmware: probably open, pending two facts we cannot read without a shell (which scheme its update app uses, which key its recovery holds). The test key is no obstacle: it is a published development key. A bench unit on old firmware is the place to find out. Never the car. [I]
 3. **Replace the brain.** Strengthened. The panel is confirmed 800x480 LVDS, and the firmware names every part the replacement must talk to. It does not depend on which firmware the unit runs, so it is unaffected by the choice in road 1. [R][I]
 
 ## Not established

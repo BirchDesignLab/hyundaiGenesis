@@ -30,7 +30,7 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
 - **Bootloader:** full U-Boot console on the same serial port; no secure-boot signature on the bootloader image. [T]
 - **Update package:** fully openable. Three copies of the system package: plain, forum-password, and a third whose password derives from the version string. [T]
   - E543 accepts only packages signed with two Hyundai-held keys. Closed. [T]
-  - Units on the older scheme fall back to unsigned checksums and a test-key-signed package. That is probably why one modder's repacked package flashed from SD. [T][M][F: espectro7844]
+  - Units on the older scheme fall back to unsigned checksums and a test-key-signed package. That test key is the chip vendor's published development key (certificate matches byte for byte), so nothing secret is involved. That is probably why one modder's repacked package flashed from SD. [T][M][F: espectro7844]
   - Which scheme E483 uses is not known. [M: probably the older one]
 - **Map card:** the firmware's card check reads the card's CID to see that it is a genuine Hyundai card. It does not tie the card to a car, and in E543 it only runs on China-region units. [T] The bulletin's "not the OE SD card from the vehicle" text is not in E543. [T] Behaviour on E483 not known.
 - Brick report: a Gen4 update that failed at stage 2 of 5 left the unit stuck on "Update failed" through resets and other firmware versions. [F]
