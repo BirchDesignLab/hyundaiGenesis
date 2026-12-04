@@ -2,6 +2,10 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, diagnostic stick script drafted for review
+
+Reviewed the private USB-runner notes and checked the log options in the extracted E543 binary. Drafted `scripts/diagnostics/stick-report.sh` for manual use from an existing shell. It sends a bounded Android log and kernel diagnostics to standard output. E483 compatibility and access remain unverified. Nothing was staged on removable media or run on a head unit.
+
 ## 2026-12-03, night: a way in from the screen on E543 (read, not tested)
 
 Done
