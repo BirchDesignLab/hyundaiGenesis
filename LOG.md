@@ -2,6 +2,16 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-04: front-page docs for the public repo
+
+Done
+- `README.md`: what the project is, the unit (table and block diagram), every door in with its E543 and E483 state, the plan, a two-day timeline, the grading scheme, scripts, the rules, what is left out on purpose, and what outside help would be useful.
+- `docs/README.md`: reading order for the docs, with which files are current and which partly superseded.
+- Ran `scan_public.py` before committing: 0 hits. Nothing touched the car.
+
+Next
+- Owner's call: a licence, and the GitHub description and topics (both public-facing).
+
 ## 2026-12-04: copy card tried in the car: refused
 
 Done (owner, on the car)

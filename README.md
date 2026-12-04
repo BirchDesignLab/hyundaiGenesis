@@ -1,0 +1,154 @@
+# hyundaiGenesis
+
+**Getting inside the head unit of a 2016 Hyundai Genesis sedan, and putting something of our own on its screen. Without breaking the car.**
+
+The car has 100k miles and an owner who plans to drive it until the wheels fall off. The infotainment is slow: a 2011-era Android on a 2011-era chip. Nobody had published a way into this unit. This repo is the attempt, kept as a lab notebook: every finding graded by where it came from, every session logged, every script committed.
+
+> **Status, 2026-12-04:** unit identified, map card imaged, Hyundai's latest update taken apart offline, the main micom disassembled, and one on-car test run (a copy of the map card: refused). Nothing has been written to the car. Next: photographs of engineering mode on the car's own software.
+
+---
+
+## The unit
+
+Not the 9.2" LG/MeeGo unit the public work covers. This car has the **8" Hyundai Mobis "Standard Gen4"** navigation unit, still on its factory 2015 software, never updated.
+
+| | |
+|---|---|
+| SoC | Freescale i.MX53, one Cortex-A8 |
+| OS | Android 2.3.4 on Linux 2.6.35.3, U-Boot |
+| Software in the car | `ST.DH.USA.E483` (Sept 2015) |
+| Software on offer | `ST.DH.USA.E543` (Apr 2025, adds CarPlay / Android Auto) |
+| Screen | separate module, 800x480, maXTouch, fed over a single-pair serialized link |
+| Storage | internal eMMC, nine partitions; maps on a 16 GB micro SD in the dash |
+| Helpers | three micoms (main is a Renesas V850), two CAN controllers |
+| Radio | CSR Wi-Fi/BT; a CDMA modem on a network that no longer exists |
+
+```mermaid
+flowchart LR
+    subgraph HU["Head unit · Mobis Standard Gen4"]
+        SOC["i.MX53<br/>Android 2.3.4 · Linux 2.6.35"]
+        EMMC[("eMMC<br/>system · recovery · snapshot")]
+        MICOM["main micom · V850<br/>+ sub + monitor"]
+        DBG["internal debug connector<br/>serial console + Ethernet"]
+        SOC --- EMMC
+        MICOM <-->|serial| SOC
+        DBG -.-> SOC
+    end
+    CARD[("micro SD map card<br/>maps · skins · voice · fonts")] --> SOC
+    SOC -->|"serialized link · 800x480"| SCREEN["8 inch screen<br/>maXTouch"]
+    SCREEN -->|touch| SOC
+    SOC -->|SPDIF| AMP["factory amp"]
+    CAM["rear camera<br/>composite · TW9900"] --> SOC
+    USB["front USB"] <--> SOC
+    MICOM <--> CAN[("vehicle CAN")]
+    PIN["factory-mode pin<br/>location unknown"] -.-> MICOM
+```
+
+Full detail, graded line by line: **[docs/the-unit.md](docs/the-unit.md)**.
+
+## The doors
+
+Every way in found so far, and what is known on each side of the update. **E543** was read in Hyundai's update package; **E483** is what the car actually runs, and mostly unread.
+
+| Door | On E543 (read offline) | On E483 (the car) |
+|---|---|---|
+| **Engineering mode** (hidden gesture) | Look-only. No shell, no APK install. Variant coding writes on tap. | Not yet opened on this car. Whether it asks for a code is unknown. |
+| **Internal debug connector** | Root shell on the serial console from boot; adbd always on. | Unknown. Needs the unit out of the dash. |
+| **"USB Copy" tab** | Two rows start a root helper that runs a script from a USB stick after a verifier. Untested. | Tab not yet confirmed on this build. |
+| **Update package** | Fully openable, but installs only with two Hyundai-held keys. **Closed.** | Probably the older scheme (unsigned checksums + a public test key). Unconfirmed. |
+| **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
+| **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
+| **Map card** | Card check runs on China units only. | **Runs here.** A byte-identical copy on an ordinary SD was refused, 2026-12-04. |
+
+The map card is **data only**: map, search, voice, fonts, sounds, and the nav screen's whole look. Skin and texture formats are parsed byte for byte ([`skn_dump.py`](scripts/firmware/skn_dump.py), [`theme_image.py`](scripts/firmware/theme_image.py)), so the nav map's colours and artwork could be restyled with same-size edits. On E483 that means the original card itself, which passes the check, and is backed up on two machines.
+
+## The plan
+
+Three roads were on the table:
+
+1. **Hyundai's update** to E543: CarPlay and 2025 maps, at the cost of a one-way door.
+2. **Modified factory firmware**: closed on E543, probably open on E483-era builds.
+3. **Replace the brain, keep the screen**: a small computer driving the factory panel.
+
+**The owner chose:** the factory software, leaned out and lightly customized, with CarPlay folded in if it can be. Road 3 is out. The owner uses radio, climate, navigation and the rear camera; about 45 of the unit's 59 apps do nothing for them. What a lean build would take: [docs/lean-e543-study-2026-12-03.md](docs/lean-e543-study-2026-12-03.md).
+
+## How we got here
+
+```mermaid
+timeline
+    title Two days in
+    2026-12-03 : Repo and hard rules
+               : Unit identified from screen photos as the 8 inch Mobis Gen4
+               : Map card imaged read-only, twice, hashes agree
+               : Hyundai's E543 update unpacked offline
+               : Bootloader, init, setuid helper and card check decompiled
+               : Main micom (V850) disassembled, factory mode traced
+               : Nav skin and texture formats parsed
+    2026-12-04 : Card image cloned to a spare SD
+               : Clone tried in the car and refused, E483 checks the card
+               : Original card back in, nav working
+```
+
+Session by session, newest first: **[LOG.md](LOG.md)**.
+
+## Reading this repo
+
+Start with [docs/the-unit.md](docs/the-unit.md). The full reading order is in **[docs/README.md](docs/README.md)**.
+
+Every claim carries a grade. A finding is only as strong as its source:
+
+| Grade | Means |
+|---|---|
+| **[C]** | Read off the car itself |
+| **[P]** | Primary source: Hyundai bulletin, service manual, owner's manual |
+| **[T]** / **[R]** | Read in the files of Hyundai's update package |
+| **[V]** | Verified by computation |
+| **[F]** | Forum claim |
+| **[M]** / **[I]** | Inference |
+
+Newer findings win over older ones; the dated files are kept as they were.
+
+## Scripts
+
+All offline, pure Python where possible, read-only on their inputs. Paths are arguments; nothing is specific to one car. Run Python with `python -I`.
+
+| Folder | What's there |
+|---|---|
+| [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
+| [`scripts/firmware/`](scripts/firmware) | Update unpacker, boot image splitter, ext4 extractor, LZO1X decompressor, a small Dalvik disassembler, AXML and ARSC readers, ARM/Thumb string cross-referencers, a headless Ghidra driver, nav skin and texture parsers. |
+| [`scripts/diagnostics/`](scripts/diagnostics) | `stick-report.sh`: a read-only log report for an existing shell. Draft; never run on a unit. |
+| [`scripts/scan_public.py`](scripts/scan_public.py) | Pre-commit scan of everything git would publish, for identifiers, keys, vendor binaries and decompiled vendor code. |
+
+## The rules
+
+These are the project's hard rules, in [CLAUDE.md](CLAUDE.md):
+
+- **The car stays whole and drivable.** Nothing is written to the car, its head unit or its map card without the owner's yes to that specific thing. That covers pairing, resets, updates, variant coding and every "update?" prompt.
+- Risky work happens on a spare unit on a bench, never the car.
+- Hyundai's updater and the TSB procedure erase the original map card. Neither ever sees it.
+- Anything taken from the car stays in a gitignored `private/` folder.
+
+## What is not here, on purpose
+
+No Hyundai, Mobis or LG firmware, files or keys. No passwords, access codes or identifiers from the car. No decompiled vendor code. No tools that break protection. The scripts here read file formats; the update package itself, and everything extracted from it, stays private. `scan_public.py` checks for all of that before every commit.
+
+## If you have one of these
+
+The car's own E483 build is the biggest blank. Observations that would help (photos and notes, not firmware files):
+
+- **The E483 engineering mode**, especially whether a "USB Copy" tab exists and which rows it shows.
+- **Board photos of an 8" DH or Sonata LF Gen4 unit**: the internal debug connector, and anything that looks like test pads near the main micom.
+- **Connector pinouts** with unassigned pins: the micom's factory-mode pin and serial line come out somewhere.
+- Any first-hand report of a **Gen4 unit on pre-E509 software** taking a repacked update.
+
+Open an issue.
+
+> **If you open engineering mode on your own car:** look, do not tap list entries. The variant coding page writes to the micom the moment you select something, with no confirm.
+
+## Neighbours
+
+The 9.2" LG unit in the same car line (MeeGo on an Intel Atom) has been opened in public. Notes on that work, kept for reference: [docs/reference/9.2-inch-unit.md](docs/reference/9.2-inch-unit.md). None of it applies to the 8" unit.
+
+---
+
+Not affiliated with Hyundai, Genesis, Hyundai Mobis or LG. Names are used only to say what hardware this is. Nothing here is advice to modify your own vehicle; this project does its risky work on a bench for a reason.

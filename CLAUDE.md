@@ -16,7 +16,9 @@ Getting inside the head unit of a 2016 Hyundai Genesis sedan (DH) and putting so
 
 ## Where things are
 
+- `README.md`: public front page. Keep its status line, doors table and timeline current when findings change.
 - `docs/the-unit.md`: living page on this car's unit. Start here.
+- `docs/README.md`: docs reading order.
 
 - `LOG.md`: running log, newest first. Add an entry every session.
 - `docs/what-we-know.md`: the owner's facts, in their words. Add, do not rewrite.
