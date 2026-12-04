@@ -2,6 +2,21 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-04: map card image cloned onto a spare SD card
+
+Done
+- Checked the 2026-12-03 card image against its saved SHA-256: match. (The owner's notes named `manifest.sha`; the file is `SHA256SUMS`.)
+- Wrote it to a spare 32 GB SD card (an old Raspberry Pi card, erased with the owner's yes, no backup) in the Linux box's built-in slot with the new `scripts/card/write-clone.sh`. Read back the image's full length and compared: PASS.
+- The script refuses unless the target is a native SD device with a readable CID that differs from the protected cards' CIDs, is larger than the image, is not a system disk, and is not write-protected; then asks for the device name typed in.
+- The spare's registers and a note are in `private/card/2026-12-04-spare/`.
+
+Learned
+- The spare differs from the original in CID (so serial, maker and name) and in size (32 GB vs 16 GB; the extra space is left as it was). If the unit checks either, the copy-card test will show it.
+- A built-in SD slot cannot be ejected from software; the first run's eject step failed harmlessly. The script now flushes, unmounts anything the desktop remounted, and says the card is safe to remove.
+
+Next
+- Copy-card test in the car: owner's call and timing. Nothing goes to the unit.
+
 ## 2026-12-03, late: skin style types labelled; the bootloader's routes into recovery
 
 Done
