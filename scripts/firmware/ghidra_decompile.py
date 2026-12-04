@@ -37,6 +37,7 @@ def main():
                          "For code only reached through a pointer, e.g. main()")
     ap.add_argument("--vectors", help="START:END:STEP (hex): seed disassembly at every slot in "
                                       "a vector table that is not 0xFF fill. For raw images")
+    ap.add_argument("--base", help="hex load address for a raw image (sets the image base)")
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
 
@@ -66,6 +67,10 @@ def main():
                 with loader.load() as res:
                     res.save(pyghidra.task_monitor())
             with pyghidra.program_context(project, "/" + name) as program:
+                if a.base:
+                    with pyghidra.transaction(program, "set base"):
+                        space = program.getAddressFactory().getDefaultAddressSpace()
+                        program.setImageBase(space.getAddress(int(a.base, 16)), True)
                 say(f"{name}: analyzing")
                 force_functions(program, a.func + vector_slots(program, a.vectors), pyghidra)
                 log = analyze(program, pyghidra)

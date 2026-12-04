@@ -16,6 +16,7 @@ Usage:
   python -I skn_dump.py FILE                # header, counts, size check
   python -I skn_dump.py FILE --styles 0     # style records of one type
   python -I skn_dump.py FILE --diff OTHER   # records that differ, colours old -> new
+  python -I skn_dump.py FILE --html OUT     # colour swatches per type, to look at
 """
 import argparse
 import struct
@@ -23,6 +24,12 @@ import struct
 STYLE_SIZE = {0: 0x34, 1: 0x1C, 2: 0x28, 3: 0x30, 4: 0x1C, 5: 0x30, 6: 0x1C, 7: 0x70,
               9: 0x38, 10: 2, 11: 0x1C, 12: 0x1C, 13: 4}
 PADS = (b"\xcc\xcc\xcc\xcc", b"\xcd\xcd\xcd\xcd")
+
+
+# Which part of the map engine asks for each style type (from its class names).
+TYPE_NAME = {0: "patterned buildings (walls, roofs)", 1: "base map areas and background lines",
+             2: "roads", 4: "image symbols (sky, fog, junction view, start/goal/turn marks)",
+             6: "street map", 7: "text and fonts", 9: "route line and route arrows"}
 
 
 def wname(buf, off):
@@ -76,6 +83,7 @@ def main():
     ap.add_argument("file")
     ap.add_argument("--styles", type=int, metavar="TYPE")
     ap.add_argument("--diff", metavar="OTHER")
+    ap.add_argument("--html", metavar="OUT", help="write a page of colour swatches per type")
     a = ap.parse_args()
 
     buf = open(a.file, "rb").read()
@@ -88,7 +96,22 @@ def main():
         len(keyrecs), min(t[0] for t in tables.values()), end, len(buf),
         "layout accounts for every byte" if end == len(buf) else "MISMATCH"))
     for t, (off, size, recs) in sorted(tables.items()):
-        print("  type %2d: %4d records x %3d bytes at 0x%05x" % (t, len(recs), size, off))
+        print("  type %2d: %4d records x %3d bytes at 0x%05x  %s" % (
+            t, len(recs), size, off, TYPE_NAME.get(t, "(user not identified)")))
+
+    if a.html:
+        rows = []
+        for t, (off, size, recs) in sorted(tables.items()):
+            rows.append("<h3>type %d: %s</h3><div>" % (t, TYPE_NAME.get(t, "(user not identified)")))
+            for i, rec in enumerate(recs):
+                for c in colours(rec):
+                    rows.append('<span title="%d/%d %s" style="background:%s"></span>' % (t, i, c, c[:7]))
+            rows.append("</div>")
+        with open(a.html, "w", encoding="utf-8") as f:
+            f.write("<!doctype html><meta charset=utf-8><style>span{display:inline-block;width:18px;"
+                    "height:18px;margin:1px;border:1px solid #888}body{font:14px sans-serif;"
+                    "background:#ddd}</style>" + "\n".join(rows))
+        print("swatches: %s" % a.html)
 
     if a.styles is not None:
         off, size, recs = tables[a.styles]

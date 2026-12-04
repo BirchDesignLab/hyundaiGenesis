@@ -2,6 +2,23 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, late: skin style types labelled; the bootloader's routes into recovery
+
+Done
+- Labelled the skin's style types from the map engine's class names; `skn_dump.py` now prints them and can write a page of colour swatches (`--html`).
+- Decompiled the E543 bootloader at its load address (`ghidra_decompile.py` gained `--base`). Static only.
+
+Learned
+- Style types: 0 patterned buildings, 1 base map areas and background lines, 2 roads, 4 image symbols (sky, fog, junction view, start and goal marks), 6 street map, 7 text and fonts, 9 route line and arrows. Types 3, 5 and 12 are not identified.
+- The engine's strict-theme flag is a one-byte setting that defaults to on. No code reading it was found.
+- The bootloader goes to recovery in three cases: an input pin read high at start (forced, and only on boards with a certain flag), a recovery command file on the cache partition, or when the kernel-boot command returns with an error. In each case it loads the recovery image and skips the snapshot.
+- So a unit whose kernel or ramdisk will not start lands in recovery by itself, and recovery can reinstall Hyundai's signed package from USB or the card. That is a floor under a bad flash on E543. It does nothing for an Android that boots with a bad setting, and it cannot bring back E483.
+- Owner: no bench unit for now. The two on-car looks (engineering mode photos, plain copy card) come later.
+
+Next
+- Where the force pin goes on the board; whether the micom drives it.
+- E483's bootloader and recovery are unread.
+
 ## 2026-12-03, late: the nav screen's look is plain data on the card
 
 Done
