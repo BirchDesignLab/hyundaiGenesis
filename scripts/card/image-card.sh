@@ -123,7 +123,13 @@ fdisk -l "$IMG" > "$OUT/partitions.txt" 2>&1 || true
 cat "$OUT/partitions.txt"
 
 chmod a-w "$IMG"
-[[ -n ${SUDO_USER:-} ]] && chown -R "$SUDO_USER": "$OUT"
+if [[ -n ${SUDO_USER:-} ]]; then
+  chown -R "$SUDO_USER": "$OUT"
+  # mkdir -p ran as root: hand back the parents it may have created too.
+  for d in "$REPO/private" "$REPO/private/card"; do
+    [[ -d $d && $OUT == "$d"/* ]] && chown "$SUDO_USER": "$d"
+  done
+fi
 
 note "done $(date -Is)"
 note "Eject, take the card out of the adapter, and put it back in the car."
