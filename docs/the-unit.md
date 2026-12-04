@@ -14,7 +14,7 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
 - Internal eMMC, nine partitions; 16 GB fits the numbers. [T][M] RAM not known.
 - The picture leaves the i.MX53 as 18-bit 800x480 at 60 Hz and goes to the screen over a single wire pair with a UART side channel and a separate touch-interrupt line: a serialized link, not plain multi-pair LVDS. [T: kernel names; a public pinout shows a 4-pin connector with one pair] The kernel also carries an I2C maXTouch driver, so touch may ride that link rather than the CAN pair the service manual names. Unresolved.
 - Rear camera and AUX video come in as analog composite through a TW9900 decoder. [T]
-- Boots by resuming a factory-made hibernation snapshot; cold boot is the fallback. [T]
+- Boots by resuming a hibernation snapshot; cold boot is the fallback. The update ships one, and the unit takes a fresh one of its own about 40 seconds after any cold boot. [T]
 - Wi-Fi and Bluetooth by CSR, module by eSSys. [C: MAC prefix][T]
 - Modem is CDMA (LG Innotek, Qualcomm MDM6600, Verizon). That network is gone in the US, so Blue Link likely cannot be activated at all now. [C][T][M]
 - Two CAN controllers, MOST driver, SPDIF, SiriusXM tuner, debug Ethernet, three micoms (main, sub, monitor). [T]
@@ -40,6 +40,8 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
 ## Decision (owner, 2026-12-03)
 
 Road 3, replacing the brain, is out: too involved. The goal is the factory software, leaned out and lightly customized, with CarPlay folded in if it can be. The owner uses radio, climate, navigation and the camera, nothing else.
+
+What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: doable on a bench unit from a root shell; nothing enforces the app set; the unit re-makes its own boot snapshot after a cold boot; the app-signing certificates are the chip vendor's published development ones, so our own apps can be system apps; the heavy apps (voice, telematics) are wired in and need trying one by one. Not applicable to the car as it stands. [T][M]
 
 ## What this means [M]
 

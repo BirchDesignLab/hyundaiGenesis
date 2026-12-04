@@ -15,3 +15,5 @@ private/
 *.pcapng
 
 .claude/settings.local.json
+__pycache__/
+*.pyc

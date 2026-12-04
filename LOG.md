@@ -2,6 +2,26 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, late: a leaned-out E543, studied offline
+
+Done
+- Offline study of slimming and customizing E543, written up in `docs/lean-e543-study-2026-12-03.md`. Three parts: the boot snapshot, an app and service dependency map, and how changes could be applied. Private detail in `private/firmware/notes-lean.md`, `notes-snapshot.md`, `notes-apps.md`.
+- New helpers in `scripts/firmware/`: `lzo1x.py`, `manifest_summary.py`, `str_xref.py`, `app_table.py`.
+- The PC Navigation Updater's program text was read (owner allowed it; not run). It works by Windows volume serial and formats the card itself; no sign it reads the card's CID.
+- Nothing built, signed, installed or run.
+
+Learned
+- The unit makes its own boot snapshot about 40 seconds after any cold boot. A changed system needs one forced cold boot, then re-snapshots itself.
+- 59 apps: 27 to keep, 16 safe to drop (about 15 MB), 15 risky (about 75 MB: voice, telematics, media players, menus, satellite data), 1 unknown. Nothing enforces the app set.
+- The home screen is the stock launcher; a vendor component in the system process names it, so a replacement must keep its name.
+- The app-signing certificates (platform and shared) are the chip vendor's published development ones. Our own apps could be system apps, or replace factory apps as updates.
+- No way to install an app from the screen. Applying anything needs a root shell: the internal debug connector.
+- The unit's kernel has no exFAT: a 32 GB card, not larger.
+
+Next
+1. Owner's call: a bench unit (plus screen). Everything in the study's experiment list happens there.
+2. Unchanged: photograph engineering mode on E483; copy the card image to a second place; try a clone card in the car when the owner says so.
+
 ## 2026-12-03, late: the card's CID tested, apps surveyed, road chosen
 
 Done
