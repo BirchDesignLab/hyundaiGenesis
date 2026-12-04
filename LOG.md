@@ -2,6 +2,23 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, night: the card image copied here; what the card holds
+
+Done
+- Card image and a bundle of its small files sent from the Linux box over the private network. Image hash matches the one taken at imaging; all 361 bundled files match their recorded hashes. Both sit in `private/card/`. The card image now exists on two machines.
+- The nav app file found on the card was disassembled and searched. The 2025 update's nav libraries were searched for the card files they open (new helper `scripts/firmware/wstrings.py`, for wide-character strings).
+- Nothing mounted, run, built or written.
+
+Learned
+- This is the card, not the unit's software. E483 is still unread.
+- The card is data only: map, search, voice data, fonts, sounds, skins. Nothing on it is code the unit loads. No route to run our own code through the card.
+- The nav app file on the card is a 2013 debug build for an older generation of unit. The unit only checks that the file exists. It contains no card check, and says nothing about E483's own nav app.
+- The nav screen's colours, icons, fonts, beeps and guidance voice are ordinary files on the card (sounds are plain WAV, fonts plain TrueType; skin and theme formats not yet parsed). A copy card with those changed would restyle the nav screen with nothing written to the unit. Not tried.
+
+Next
+- Owner's call: try a plain copy of the card in the car (does E483 accept it). That gates any card-side restyling.
+- If yes: parse the skin and theme formats offline.
+
 ## 2026-12-03, late: a leaned-out E543, studied offline
 
 Done

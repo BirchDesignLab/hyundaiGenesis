@@ -35,6 +35,7 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
   - Units on the older scheme fall back to unsigned checksums and a test-key-signed package. That test key is the chip vendor's published development key (certificate matches byte for byte), so nothing secret is involved. That is probably why one modder's repacked package flashed from SD. [T][M][F: espectro7844]
   - Which scheme E483 uses is not known. [M: probably the older one]
 - **Map card:** the firmware's card check reads the card's CID for a Hyundai marker and a date code that must match the map edition on the card (decompiled). It does not tie the card to a car, and in E543 it only runs on China-region units. [T] The bulletin's "not the OE SD card from the vehicle" text is not in E543. [T] The car's own card passes that rule in full (computed from its CID and the image), and the check library is older than E483, so E483 very likely contains it. Whether E483 runs it is not known. [C][T][M]
+- **What the card holds:** data only (map, search, voice data, fonts, sounds, nav skins). Nothing on it is code the unit loads; the nav app file on it is a 2013 leftover the unit only checks for presence. The nav screen colours, icons, fonts and sounds are read from the card, so a copy card could restyle the nav screen without touching the unit (not tried; needs E483 to accept a copy). [C][T][M]
 - Brick report: a Gen4 update that failed at stage 2 of 5 left the unit stuck on "Update failed" through resets and other firmware versions. [F]
 
 ## Decision (owner, 2026-12-03)
