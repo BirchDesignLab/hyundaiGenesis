@@ -2,6 +2,25 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-04: copy card tried in the car: refused
+
+Done (owner, on the car)
+- The verified clone (byte-identical to the image, checked again before the test) went in the car's slot, once with the lock tab on and once off.
+- Both times the unit showed "Failed to authenticate navigation" after it restarted. The car has never been on Wi-Fi.
+
+Learned
+- That wording is the unit's own message for a failed card check (same string in E543's popup app). The check is local: it reads the card's factory-set CID and compares it with data on the card. No network is involved.
+- So E483 runs the card check on a North America unit. E543 runs it for China only. This was the open question; it is now answered for this car. [C]
+- The clone was not made wrong. Writing an image copies the card's contents; the CID is set by the card's maker and is not part of the contents. `write-clone.sh` reads the CID only to refuse the original card.
+- A restyled copy on an ordinary card is therefore not a route on E483.
+
+Not known yet
+- Whether the original card is back in and nav works again (expected: yes, nothing is written to the unit by this check).
+
+Next
+- Owner: engineering mode photos, as before.
+- Routes left for a restyled nav screen, each the owner's call: edits on the original card itself (it passes the check; restorable from the image), or E543 on the unit (does not run the check here, cannot go back to E483).
+
 ## 2026-12-04: map card image cloned onto a spare SD card
 
 Done
