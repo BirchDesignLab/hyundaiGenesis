@@ -2,6 +2,26 @@
 
 Reading order. Newer wins where two files disagree; dated files are kept as written.
 
+```mermaid
+flowchart TD
+    REPO["front page<br/>../README.md"] --> UNIT["the-unit.md<br/>living page"]
+    UNIT --> TEAR["update-teardown"]
+    UNIT --> LEAN["lean-e543-study"]
+    UNIT --> USB["usb-and-recovery-evidence"]
+    UNIT --- LOG["../LOG.md"]
+    WWK["what-we-know"] --> UNIT
+    RES["research"] -->|"checked by"| FIND["findings"]
+    FIND -->|"superseded by"| UNIT
+    CHECK["first-look-checklist"] -.->|"led to"| UNIT
+    REF["reference/9.2-inch-unit"] -.->|"neighbour, not this car"| UNIT
+    classDef cur fill:#2e7d32,stroke:#1b5e20,color:#fff
+    classDef old fill:#757575,stroke:#424242,color:#fff
+    class UNIT,LOG,WWK cur
+    class RES,FIND,CHECK old
+```
+
+Green: current. Grey: partly superseded.
+
 ## Start here
 
 | File | What it is | State |

@@ -17,6 +17,13 @@ Scope: everything here describes build **E543**. The car runs **E483**, which we
 - Also installs: main micom `2121.210825`, sub micom `1049.190416`, monitor micom `1066.161005`, a new bootloader, kernel, recovery, a boot snapshot and a 1.8 GB voice-recognition image. Modem and GPS firmware are named but not included. [R]
 - Nav app on the card: `STD4.NAM.HMC.260811` (car shows `ST4.NAM.HMC.150612`). `BIN/G45` is the Hyundai set, `BIN/G40` the Kia set. [R]
 
+```mermaid
+pie showData title Where the 24 GB goes, in GB
+    "Data · map and search" : 21
+    "update · firmware images" : 2.5
+    "vr · voice recognition" : 0.65
+```
+
 ## 2. Can it be opened
 
 Yes, all of it.
@@ -27,6 +34,22 @@ Yes, all of it.
   3. `update_system.bin`, password-protected with a different password, which the update app derives from the public version string. Its package is signed with a Hyundai Mobis key instead.
 - Copies 1 and 2 are for units without the newer security scheme. An E543 unit uses only copy 3. [R]
 - Inside the package: `system.img` (raw ext4, 313 MB), a boot image (kernel + ramdisk), a recovery image, a boot logo, the install script. Bootloader, snapshot, voice image and the three micom images sit beside it as plain files. [R]
+
+```mermaid
+flowchart LR
+    PKG["one Android OTA package<br/>system, boot, recovery, logo"] --> C1["update.zip<br/>not encrypted<br/>chip-vendor test key"]
+    PKG --> C2["update_encrypted.zip<br/>forum password<br/>same bytes as update.zip"]
+    PKG --> C3["update_system.bin<br/>password from the version string<br/>Hyundai Mobis key"]
+    C1 --> OLD["units on the older scheme<br/>probably E483"]
+    C2 --> OLD
+    C3 --> NEW["E543 units"]
+    class OLD unknown
+    class NEW read
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
 
 ## 3. What the unit is
 
@@ -73,6 +96,29 @@ Not the way the notes assumed.
 - The nav libraries on the card are AES-encrypted and RSA-signed; the unit decrypts them, checks the signature against keys built into a system library, and only then loads them. A newer version file on the card triggers the install; older is refused. [R, I for the cipher details]
 - Separately, an antivirus-vendor component scans APKs at install on US-model builds and can refuse them. [R]
 
+```mermaid
+flowchart TD
+    START["nav app starts"] --> REG{"China-region unit?"}
+    REG -->|"no · North America on E543"| SKIP["no card check"]
+    REG -->|yes| CID["read the card's CID register"]
+    CID --> MARK{"Hyundai marker<br/>in name or serial?"}
+    MARK -->|no| FAIL["Failed to authenticate navigation"]
+    MARK -->|yes| DATE{"year and half-year code<br/>match the map edition?"}
+    MARK -->|"factory test marker"| SUM
+    DATE -->|no| FAIL
+    DATE -->|yes| SUM{"checksum over the start<br/>of the main map file?"}
+    SUM -->|no| FAIL
+    SUM -->|yes| PASS["card accepted"]
+    class FAIL closed
+    class PASS,SKIP ok
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
+
+Added 2026-12-04: E483 runs this check on this North America car. A byte-identical copy on an ordinary SD card was refused with the message above. [C]
+
 ## 7. How an update is checked
 
 In order, on an E543 unit: [R unless marked]
@@ -83,6 +129,24 @@ In order, on an E543 unit: [R unless marked]
 4. The system archive is opened with the derived password. Not a real barrier: it comes from the public version string.
 5. Images are copied to the internal staging partition; the three micoms are flashed by the app.
 6. Reboot to recovery, which checks the package's **whole-file signature against one Hyundai Mobis key** and runs the install script. [V for which key] Recovery then writes the bootloader, snapshot and voice image without checking them again. [I]
+
+```mermaid
+flowchart TD
+    A["1 · model matches"] --> B["2 · version is newer"]
+    B --> C["3 · every file in the manifest<br/>RSA-2048 signed · Hyundai key one"]
+    C --> D["4 · open the system archive<br/>password from the version string"]
+    D --> E["5 · stage images<br/>flash the three micoms"]
+    E --> F["6 · recovery checks the whole package<br/>Hyundai Mobis key two"]
+    F --> G["install script runs<br/>bootloader, snapshot, voice written"]
+    class C,F closed
+    class D unknown
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
+
+Red: needs a private key Hyundai holds. Amber: a password, but derived from public text.
 
 What a repacked package would have to satisfy:
 
@@ -99,6 +163,13 @@ No package was built or modified.
 - **Opens:** the always-on root console and ADB daemon, and the setuid helper. All need the unit on a bench or a cable to an internal connector. [R]
 - **Loses:** E483 itself. The car's unit is the only copy we have and there is no way to read it out first.
 - Needs a card of 32 GB or more. The original card can stay untouched in a drawer. [I]
+
+```mermaid
+flowchart LR
+    E483["E483 · the car today<br/>probably the older update scheme"] -->|"Hyundai update<br/>on a 32 GB card"| E543["E543<br/>CarPlay · 2025 maps<br/>signed updates only"]
+    E543 -.->|"no rollback slot<br/>older versions refused"| E483
+    linkStyle 1 stroke:#b71c1c,stroke-width:2px
+```
 
 ## What this means for the three roads in `the-unit.md`
 

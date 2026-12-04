@@ -16,6 +16,26 @@ Hyundai's US 2015 Genesis navigation manual documents FAT12, FAT16 and FAT32 on 
 | Copy Gang Image to USB | The app writes a local request marker and starts a root helper that expects a script on USB. The archive listings and extracted files searched yielded no factory imaging script. A service stick is one possible source. Hyundai's distribution method, the storage regions captured, the output format and any restore procedure remain unknown. |
 | Copy Hib Image to USB | The app writes a different local request marker and starts the same helper. Its name indicates a hibernation image. The shipped update contains a 128 MiB hibernation image, but that file does not establish the export format or prove a restore path. |
 
+```mermaid
+flowchart LR
+    EM["engineering mode<br/>USB Copy tab"] --> LOGR["Copy Logs to USB"]
+    EM --> GANG["Copy Gang Image to USB"]
+    EM --> HIB["Copy Hib Image to USB"]
+    LOGR --> EXP["export_log<br/>DropBox directory to USB<br/>timestamped tar"]
+    GANG --> MK1["local request marker"]
+    HIB --> MK2["a different marker"]
+    MK1 --> HELP["root helper"]
+    MK2 --> HELP
+    HELP --> SCRIPT["expects a script on USB<br/>none found in the update"]
+    SCRIPT --> VER{"signature check<br/>may fail open · untested"}
+    class EXP read
+    class SCRIPT,VER unknown
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
+
 The relevant files under `private/firmware/work/` are `dex/HKMC_EngineerMode.odex.txt` (CopyToUSBLog), `dex/com.windriver.odex.txt` (LogDumper and MiscService), `boot/ramdisk/init.ibox.rc` (the log service), and `system/bin/export_log`. The archive search covered the member listings in the navigation update copy, including the system update archives, and filenames in the extracted trees. Separate service media may contain additional files.
 
 The E543 shell has NetBSD ash provenance. Static analysis suggests the signature check may fail open. Its behavior on a unit remains untested.
@@ -29,6 +49,29 @@ The [diagnostic report script](../scripts/diagnostics/stick-report.sh) runs manu
 **Verification.** The E543 recovery installer contains a whole-file signature verifier for the OTA ZIP and a key set in the recovery ramdisk. The evidence reviewed does not establish exactly which components every emergency branch authenticates. The package on hand installs E543. No matching E483 restore package or successful E483 restore was identified.
 
 **Bootloader.** The shipped U-Boot defaults specify a zero-second autoboot delay and try snapshot resume first, normal kernel and ramdisk boot second, then a DDR test if normal boot returns. The DDR test provides no firmware restore. The bootloader was later decompiled, and it has three ways into recovery. At start it reads one input pin (only on boards with a certain flag set); high means forced recovery, which is the flag recovery's emergency branch looks for. Otherwise it looks for a recovery command file on the cache partition. And if the kernel-boot command returns with an error outside recovery, it prints “boot failure, going to recovery mode”, loads the recovery image and tries again. In each case it skips snapshot resume. The fallback covers a kernel or ramdisk the bootloader cannot start. An Android that boots but misbehaves does not trigger it. Where the force pin goes on the board is not known. The binary contains USB fastboot support and a Mini-B connection message. That establishes compiled support only. No documented dashboard key combination, front-port download procedure or saved environment from the car was found. The USB fastboot protocol and Hyundai's “fastboot” name for snapshot resume refer to separate functions. Local source is `nau-copy/update/system/u-boot.bin` under `private/firmware/`.
+
+```mermaid
+flowchart TD
+    PWR["power on · U-Boot<br/>zero-second autoboot"] --> PIN{"force pin high?<br/>flagged boards only"}
+    PIN -->|yes| REC["recovery image"]
+    PIN -->|no| CMD{"recovery command file<br/>on the cache partition?"}
+    CMD -->|yes| REC
+    CMD -->|no| SNAP{"snapshot resume"}
+    SNAP -->|resumes| ANDROID["Android"]
+    SNAP -->|returns| KERN{"normal kernel<br/>and ramdisk boot"}
+    KERN -->|starts| ANDROID
+    KERN -->|"returns with an error"| REC
+    REC --> RMODE{"forced request or<br/>saved emergency marker?"}
+    RMODE -->|yes| EMER["emergency update<br/>from USB or the card"]
+    RMODE -->|no| NORM["normal update mode"]
+    class REC,EMER read
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
+
+An Android that boots but misbehaves reaches none of the recovery branches. Recovery installs E543; nothing here brings back E483.
 
 **Cold boot.** The snapshot loader reports checks on its header, board and eMMC information, system partition geometry, decompression and a SHA-1 digest. When the snapshot attempt returns to the default boot sequence, U-Boot tries normal boot. The artifacts do not demonstrate that every fault returns cleanly. A change to an app's enabled state is not one of the identified checks. After Android starts on a cold boot, the vendor suspend script can create a fresh snapshot following a roughly 40-second stabilization loop. That requires snapshot creation to be enabled, the system not to be marked already hibernated, and no pending recovery update configuration. A successful cold boot reloads the system on disk with its current settings. It offers no rollback of a bad setting. See `private/firmware/notes-snapshot.md` and `private/firmware/work/system/vendor/bin/suspend`.
 

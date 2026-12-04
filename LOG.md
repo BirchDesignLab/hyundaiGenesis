@@ -2,6 +2,14 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-04: diagrams in every doc
+
+Done
+- 21 Mermaid diagrams across all ten docs: the ways in, the three roads, the update's layout and checks, the card check, the one-way door, the boot snapshot, the app groups and risky dependencies, the bench plan, the USB Copy rows, the bootloader's routes into recovery, the 8" wiring, the 9.2" comparison, and a reading map.
+- README's block diagram redrawn top-down to read at GitHub width.
+- Dated docs got diagrams of what they already said; the two later facts drawn into them carry an "Added 2026-12-04" line. `what-we-know.md` only gained a section at the end.
+- Colours in the diagrams: blue read in firmware, amber unconfirmed, red closed, green confirmed or chosen.
+
 ## 2026-12-04: front-page docs for the public repo
 
 Done

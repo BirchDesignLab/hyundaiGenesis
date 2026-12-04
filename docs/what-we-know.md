@@ -30,3 +30,25 @@ Facts from the developer, in their words, with the date. Add to it; do not rewri
   6. `sha256sum genesis-sd.img` and `sudo fdisk -l genesis-sd.img` (the second shows every partition, hidden ones included).
   7. Eject, card back in the car. Move the image, the hash and the ID lines to `private/` here.
 - To settle the screen size without a tape measure: measure the lit picture corner to corner (8" or 9.2"), or read the unit's model and version strings in the photos.
+
+## At a glance (a session's drawing, 2026-12-04)
+
+```mermaid
+mindmap
+  root((2016 Genesis sedan))
+    The owner
+      just crossed 100k miles
+      drive it until the wheels fall off
+    Options
+      every feature but the 5.0 V8 and HUD
+    Head unit
+      8-inch standard navigation
+      very laggy
+      Blue Link never activated
+    Map card
+      factory 16 GB Hyundai micro SD
+      in the middle of the dash
+    Machines
+      Windows box without an SD slot
+      Linux box with a built-in SD slot
+```

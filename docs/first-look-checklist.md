@@ -18,6 +18,13 @@ Read, never write. Nothing on this list sends anything to the car or changes a f
 
 ## At the car, about 30 minutes. Radio on first, card last.
 
+```mermaid
+flowchart TB
+    R["radio on"] --> U1["1 · which unit"] --> U2["2 · version screen"] --> U3["3 · Bluetooth name<br/>no pairing"]
+    U3 --> U4["4 · Wi-Fi offered?"] --> U5["5 · ports and labels"] --> U6["6 · hidden menus<br/>look only"]
+    U6 --> OFF["ignition off<br/>door open, wait a minute"] --> U7["7 · map card out, last"]
+```
+
 1. **Which unit.** Measure or photograph the screen: 8" or 9.2". Note whether there is a control knob on the console (the 9.2" has one, per owner posts) and whether Android Auto or CarPlay is already there.
 2. **The version screen.** Setup, then System Info (wording may differ). Photograph every line: software version, firmware version, map version, any model code. Hyundai's bulletin names the 8" unit's update `ST.DH.USA.E509.160420`; a string of that shape is what every later search hangs on.
 3. **Bluetooth, without pairing.** Pairing writes an entry into the radio, so do not pair. With the radio discoverable, read its name and address from a scanner app on a phone (Windows does not show the address of a device it has not paired with). The first half of the address names whoever registered that block, usually the maker of the unit or its radio module.
@@ -41,6 +48,18 @@ Read, never write. Nothing on this list sends anything to the car or changes a f
      ```
    - Copy it whole to the laptop, under that same `private\` folder. Map data is licensed; it stays private. The copy is a reference, not a working backup: these cards are reported to be tied to the unit.
    - Take the card out of the adapter and put it back in the car before starting it. Navigation can be lost without the car's own card.
+
+```mermaid
+flowchart TD
+    A["micro SD into a full-size adapter"] --> B["slide the adapter tab to locked"]
+    B --> CC["insert in the laptop"]
+    CC --> D{"Get-Disk says<br/>IsReadOnly True?"}
+    D -->|no| E["eject · try another reader"]
+    D -->|yes| FF["list it, then copy it whole<br/>into private"]
+    FF --> G["card back in the car<br/>before starting it"]
+```
+
+As it happened, the card was imaged on the Linux box instead, read-only with its CID (see `../LOG.md`, 2026-12-03).
 
 ## At home
 

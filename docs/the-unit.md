@@ -23,6 +23,49 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
 
 ## Ways in
 
+```mermaid
+flowchart LR
+    subgraph OUT["From outside the unit"]
+        SCR["the screen"]
+        STICK["a USB stick"]
+        CARD["the map card"]
+        PKG["an update package"]
+    end
+    subgraph IN["From inside the unit · bench only"]
+        DBG["internal debug connector"]
+        PIN["micom factory-mode pin<br/>location unknown"]
+    end
+    SCR --> EM["engineering mode<br/>look only"]
+    EM --> UC["USB Copy rows<br/>untested"]
+    STICK --> UC
+    UC --> HELPER["root helper runs<br/>a verified script from the stick"]
+    DBG --> CON["serial console<br/>root shell"]
+    DBG --> UBOOT["U-Boot console<br/>no boot signature"]
+    DBG --> ETH["debug Ethernet<br/>ADB over TCP"]
+    PIN --> FAC["factory serial command<br/>USB role switch"]
+    FAC --> ADB["ADB over USB"]
+    ETH --> SU["setuid helper"]
+    ADB --> SU
+    HELPER --> ROOT(["root"])
+    CON --> ROOT
+    SU --> ROOT
+    PKG --> SIGN{"which update scheme?"}
+    SIGN -->|"E543 · two Hyundai keys"| SHUT["closed"]
+    SIGN -->|"older scheme · probably E483"| OPEN["test-key package<br/>unconfirmed"]
+    CARD --> DATA["data only<br/>could restyle the nav screen"]
+    DATA --> CHK["E483 checks the card<br/>copy refused"]
+    class CON,UBOOT,ETH,SU,FAC,ADB read
+    class UC,HELPER,PIN,OPEN unknown
+    class SHUT,CHK closed
+    class ROOT ok
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
+
+Every route as read in E543. Blue: read in the firmware, not tried on a unit. Amber: unconfirmed or untested. Red: closed. The car's E483 is unread on all of them except the card.
+
 - **Engineering mode:** Setup > System Info > Storage, tap the bottom-left corner 5 times, then bottom-right once, within 3 seconds. Invisible 60dp targets. [F: andrewia, XDA p.36; confirmed in E543: T]
   - That path asks for a 4-digit code from a fixed table keyed on the last digit of the year (default before GPS time arrives). Table in `private/gen4-access.md`, confirmed exact for E543. [T] Whether E483 asks at all is not known.
   - In E543 two doors skip the code: a second storage screen with the same gesture, and a centre tap target that opens the modem menu. [T]
@@ -44,6 +87,23 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
 - Brick report: a Gen4 update that failed at stage 2 of 5 left the unit stuck on "Update failed" through resets and other firmware versions. [F]
 
 ## Decision (owner, 2026-12-03)
+
+```mermaid
+flowchart TB
+    NOW["the car today<br/>E483 · factory 2015"] --> R1["1 · Hyundai update to E543<br/>CarPlay, 2025 maps<br/>one-way door"]
+    NOW --> R2["2 · modified factory firmware<br/>closed on E543<br/>probably open on E483-era"]
+    NOW --> R3["3 · replace the brain<br/>keep the screen"]
+    R3 --> X["out · too involved"]
+    R1 -->|"plus root on a bench unit"| LEAN["chosen: factory software<br/>leaned out, lightly customized<br/>CarPlay if it can be"]
+    LEAN --> WAIT["not applicable to the car as it stands<br/>no bench unit for now"]
+    class X closed
+    class LEAN ok
+    class WAIT unknown
+    classDef closed fill:#b71c1c,stroke:#7f0000,color:#fff
+    classDef unknown fill:#f9a825,stroke:#c17900,color:#000
+    classDef read fill:#1565c0,stroke:#0d47a1,color:#fff
+    classDef ok fill:#2e7d32,stroke:#1b5e20,color:#fff
+```
 
 Road 3, replacing the brain, is out: too involved. The goal is the factory software, leaned out and lightly customized, with CarPlay folded in if it can be. The owner uses radio, climate, navigation and the camera, nothing else.
 
