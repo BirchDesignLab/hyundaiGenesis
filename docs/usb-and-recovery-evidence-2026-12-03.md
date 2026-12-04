@@ -13,12 +13,14 @@ Hyundai's US 2015 Genesis navigation manual documents FAT12, FAT16 and FAT32 on 
 | Engineering-mode row | Evidence from the factory software |
 | --- | --- |
 | Copy Logs to USB | The app calls the framework log dumper. The service starts the built-in `export_log` program with Android's diagnostic DropBox directory and the USB mount as arguments. The binary contains a timestamped tar archive filename. Its internal staging and cleanup writes have not been audited. |
-| Copy Gang Image to USB | The app writes a local request marker and starts a root helper. In decompiled code that helper looks for its script in a folder on the USB stick, runs a shell-script signature check over it, and then runs it. So the imaging script is not part of the unit's software, which is why the update archives and extracted files hold none: Hyundai's own would come on a service stick. “Gang” alone does not establish which storage regions it captures, whether it splits files, or how restoration works. |
+| Copy Gang Image to USB | The app writes a local request marker and starts a root helper that expects a script on USB. The archive listings and extracted files searched yielded no factory imaging script. A service stick is one possible source. Hyundai's distribution method, the storage regions captured, the output format and any restore procedure remain unknown. |
 | Copy Hib Image to USB | The app writes a different local request marker and starts the same helper. Its name indicates a hibernation image. The shipped update contains a 128 MiB hibernation image, but that file does not establish the export format or prove a restore path. |
 
 The relevant files under `private/firmware/work/` are `dex/HKMC_EngineerMode.odex.txt` (CopyToUSBLog), `dex/com.windriver.odex.txt` (LogDumper and MiscService), `boot/ramdisk/init.ibox.rc` (the log service), and `system/bin/export_log`. The archive search covered the member listings in the navigation update copy, including the system update archives, and filenames in the extracted trees. Separate service media may contain additional files.
 
-The earlier desktop shell tests covered the diagnostic report only. The signature check in front of the stick script fails open in one case (detail in the private notes). The unit's shell is a NetBSD-derived ash and the verifier script sets no stop-on-error option, so the handling that case relies on is that shell's standard behaviour. This is read from the binaries; it has not been run on a unit. None of it makes the stick a supported service tool. The review draft emits a small text report. Neither image row has established behavior that the draft could faithfully reproduce.
+The E543 shell has NetBSD ash provenance. Static analysis suggests the signature check may fail open. Its behavior on a unit remains untested.
+
+The [diagnostic report script](../scripts/diagnostics/stick-report.sh) runs manually in an existing shell. It reads four kernel status files and requests up to 200 lines from the main Android log, then writes the report to standard output. Its partition section lists device sizes. The script reads neither partition contents nor map-card assets and does not invoke the factory USB helper. The desktop tests covered this report only.
 
 ## Recovery, bootloader and snapshot
 

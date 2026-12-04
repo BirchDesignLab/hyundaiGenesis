@@ -10,7 +10,7 @@ Done
 
 Learned
 - The theme image file is an index plus 2,189 raw textures with their mip levels: building faces, ground, road and lane strips, signs, POI icons, route lines, landmarks. No compression, no checksum.
-- A skin file is a header, 824 feature-to-style records and fixed-size style tables holding colours, widths and texture numbers. The parser accounts for every byte. Day and night skins differ only in colour fields (146 style records).
+- A skin file has a header, 824 feature-to-style records and fixed-size style tables holding colours, widths and texture numbers. The parser accounts for every byte. In both STD40 and STD45, the day and night skins differ in 146 style records and 10 feature-to-style records. Six of those 10 have different style-ID lists.
 - The E543 loader checks the skin's 7-byte magic and nothing else that was found. One flag named for a stricter check exists; its use was not traced.
 - So map colours, line widths and artwork can be changed by same-size edits on a copy of the card, with nothing written to the unit. Nav map view only; home, radio and climate screens live in the unit's apps.
 - Lean list, two risky items re-read: disabling the voice handler cannot trigger its "has died" path (that fires on a process death, not an absent app); the telematics service is used by the phone code without a null test in one place, so it stays a bench-only test.
@@ -25,7 +25,7 @@ Traced E543's built-in log exporter, USB volume mapping and recovery-mode select
 
 Updated the unit overview, lean study and private USB, recovery and snapshot notes. Corrected the earlier assumptions that the factory image rows capture every partition and that every snapshot validation failure leads to a successful cold boot.
 
-Reviewed afterwards against the firmware files and the cited pages: the claims hold (the manual page could not be fetched to check). Three fixes made: the image rows' helper takes its script from the USB stick, which is why none ships in the unit; the bootloader carries its own unread "boot failure, going to recovery" path; the unit's shell is a NetBSD-derived ash and the verifier script sets no stop-on-error option.
+Follow-up review confirmed that the image helper expects a script on USB. How Hyundai distributed its imaging script remains unknown. The bootloader contains a boot-failure recovery message whose triggering conditions remain untraced. The E543 shell has NetBSD ash provenance. The verifier finding is a static inference. The reviewer could not independently fetch the manual page.
 
 ## 2026-12-03, diagnostic stick script drafted for review
 
@@ -38,8 +38,8 @@ Done
 
 Learned
 - On E543, two rows of engineering mode's "USB copy" screen start a root helper. It looks for a folder on the USB stick, runs a verifier shell script over two script files there, and if that returns success runs the first script straight from the stick as root.
-- The verifier is the only gate, and it fails open in one case (detail in the private notes). So on E543 a prepared USB stick plus engineering mode should give a root script, with no dash work, debug connector, factory pin or CAN.
-- That covers reading (dumping the unit to the stick, which is what the menu was made for), leaning (disabling apps, forcing a cold boot) and installing our own apps.
+- Static analysis suggests the E543 verifier may accept a script after a verification error. Actual behavior on a unit remains untested.
+- The factory image rows identify the requested job. Their storage coverage and restore procedure remain unknown.
 - The boot-time card monitor is an empty stub: nothing runs from a card or stick on its own.
 - Repacking Hyundai's update for E543 stays closed: it needs two private keys that are not in the package or the firmware.
 - Whether E483 has the same screen rows and helper is unknown. If it does, the same route could copy E483 off the car's unit before any update.
