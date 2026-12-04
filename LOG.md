@@ -2,6 +2,24 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, Linux box: the card, imaged
+
+Done
+- Repo cloned to the Linux machine. Map card imaged read-only in its built-in slot with `scripts/card/image-card.sh`: 16.0 GB, read twice, hashes agree. Lock tab was sensed; the desktop had auto-mounted it read-only. Nothing written to the card.
+- CID and the other registers saved. Everything is in `private/card/2026-12-03/` on the Linux machine, with `notes.md` beside it. This is the only backup of the card until it is copied somewhere else.
+- `scripts/card/fat_ls.py`: lists and reads files in the image without root or mounting.
+- `image-card.sh`: now hands `private/` and `private/card/` back to the user (the first run left them root-owned).
+
+Learned
+- The card is one FAT32 partition, no hidden partitions. Top level: map data, the nav APK, licence texts, voice recognition data.
+- Map data version on the card is 2015.03 (first half of 2015). The card itself was made in the second half of 2015, and its product name is not a retail one.
+- The card rule could not be run here: its detail is in the private notes on the Windows machine. If the rule takes its half-year code from the card's manufacturing date, this card would not match its own map, which would say E483 cannot be enforcing it that way. Open until tested.
+
+Next
+1. Test the CID against the rule: bring the rule here, or the CID line to the Windows session.
+2. Copy `private/card/2026-12-03/` to a second place.
+3. The rest of the list below is unchanged.
+
 ## 2026-12-03, night: the update, taken apart
 
 Done
