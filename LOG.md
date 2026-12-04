@@ -2,6 +2,24 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, night: the main micom image, disassembled
+
+Done
+- Disassembled the main micom image from the E543 package with Ghidra (Renesas V850, about 9,000 functions) and traced how factory mode is entered. Static only; nothing run or written.
+- `scripts/firmware/ghidra_decompile.py` now takes raw images (processor and vector table given). New `scripts/firmware/stack_frames.py` lists message frames built on the stack.
+
+Learned
+- Factory mode is not a CAN message. It is an input pin on the micom: held low, the micom opens a serial line and tells the processor "factory mode on".
+- Factory commands, including the USB role switch, then arrive on that serial line. The command parser has one caller, the factory task; no CAN path into it was found.
+- So on E543 the chain is: factory pin low, one command on the factory serial line, the phone port becomes a USB device, ADB over a USB cable, root through the setuid helper.
+- Where that pin and serial line come out (rear connector, debug connector, test pads) is not in the firmware. Line testers work on closed units, so an outside connector is plausible; it needs the board or a complete pinout.
+- A CAN adapter does not open this door. It stays useful only for listening to the car.
+- The car's own micom is an older build and was not read.
+
+Next
+- Owner's call: a bench unit, or pulling the car's unit to photograph the board and its connectors.
+- Offline: check the published connector pinouts for unassigned pins that could be the factory pin and serial line.
+
 ## 2026-12-03, night: the USB port's role switch, traced
 
 Done

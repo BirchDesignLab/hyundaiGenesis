@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decompile ELF files with Ghidra (PyGhidra), headless. Static analysis only: nothing is run.
+"""Decompile ELF files or raw images with Ghidra (PyGhidra), headless. Static analysis only: nothing is run.
 
 Writes, per input file, into --out:
   <name>.c    decompiled C for every function
@@ -15,6 +15,9 @@ Run (inputs and outputs live under private/, never in the public tree):
   JAVA_HOME=<jdk> <venv>/Scripts/python -I scripts/firmware/ghidra_decompile.py \
       --ghidra <ghidra> --project private/firmware/work/ghidra/proj \
       --out private/firmware/work/ghidra  FILE [FILE...]
+
+Raw image (no ELF header): give the processor and the vector table, e.g.
+      --language V850:LE:32:default --vectors 0:800:10 image.bin
 """
 import argparse
 import os
@@ -32,6 +35,8 @@ def main():
     ap.add_argument("--func", action="append", default=[],
                     help="force a function at ADDR (hex); append :thumb or :arm. "
                          "For code only reached through a pointer, e.g. main()")
+    ap.add_argument("--vectors", help="START:END:STEP (hex): seed disassembly at every slot in "
+                                      "a vector table that is not 0xFF fill. For raw images")
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
 
@@ -62,8 +67,8 @@ def main():
                     res.save(pyghidra.task_monitor())
             with pyghidra.program_context(project, "/" + name) as program:
                 say(f"{name}: analyzing")
+                force_functions(program, a.func + vector_slots(program, a.vectors), pyghidra)
                 log = analyze(program, pyghidra)
-                force_functions(program, a.func, pyghidra)
                 program.save("analyzed", pyghidra.task_monitor())
                 say(f"{name}: decompiling")
                 dump(program, name, out, a.timeout, DecompInterface, pyghidra)
@@ -89,17 +94,35 @@ def analyze(program, pyghidra):
         return str(mgr.getMessageLog().toString())
 
 
+def vector_slots(program, spec):
+    """Addresses of the used slots of a vector table, as --func specs."""
+    if not spec:
+        return []
+    start, end, step = (int(x, 16) for x in spec.split(":"))
+    mem = program.getMemory()
+    space = program.getAddressFactory().getDefaultAddressSpace()
+    out = []
+    for a in range(start, end, step):
+        if (mem.getShort(space.getAddress(a)) & 0xFFFF) != 0xFFFF:
+            out.append(f"{a:x}")
+    return out
+
+
 def force_functions(program, specs, pyghidra):
     if not specs:
         return
-    from ghidra.app.cmd.disassemble import ArmDisassembleCommand
+    from ghidra.app.cmd.disassemble import ArmDisassembleCommand, DisassembleCommand
     from ghidra.app.cmd.function import CreateFunctionCmd
+    is_arm = str(program.getLanguage().getProcessor()).upper().startswith("ARM")
     space = program.getAddressFactory().getDefaultAddressSpace()
     with pyghidra.transaction(program, "force functions"):
         for spec in specs:
             addr_s, _, mode = spec.partition(":")
             addr = space.getAddress(int(addr_s, 16))
-            ArmDisassembleCommand(addr, None, mode != "arm").applyTo(program)
+            if is_arm:
+                ArmDisassembleCommand(addr, None, mode != "arm").applyTo(program)
+            else:
+                DisassembleCommand(addr, None, True).applyTo(program)
             CreateFunctionCmd(addr).applyTo(program)
 
 
