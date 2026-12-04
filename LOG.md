@@ -2,6 +2,23 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, night: a way in from the screen on E543 (read, not tested)
+
+Done
+- Decompiled the boot image's `init` and the unit's own `openssl` tool, and re-read the engineering-mode "USB copy" screen. Static only: nothing built, nothing run.
+
+Learned
+- On E543, two rows of engineering mode's "USB copy" screen start a root helper. It looks for a folder on the USB stick, runs a verifier shell script over two script files there, and if that returns success runs the first script straight from the stick as root.
+- The verifier is the only gate, and it fails open in one case (detail in the private notes). So on E543 a prepared USB stick plus engineering mode should give a root script, with no dash work, debug connector, factory pin or CAN.
+- That covers reading (dumping the unit to the stick, which is what the menu was made for), leaning (disabling apps, forcing a cold boot) and installing our own apps.
+- The boot-time card monitor is an empty stub: nothing runs from a card or stick on its own.
+- Repacking Hyundai's update for E543 stays closed: it needs two private keys that are not in the package or the firmware.
+- Whether E483 has the same screen rows and helper is unknown. If it does, the same route could copy E483 off the car's unit before any update.
+
+Next
+- Owner's call: look (only look) at the "USB copy" tab in engineering mode on the car and note which rows exist.
+- Nothing is to be put on a stick or run without the owner's yes to that specific script. The first one should only read.
+
 ## 2026-12-03, night: the main micom image, disassembled
 
 Done
