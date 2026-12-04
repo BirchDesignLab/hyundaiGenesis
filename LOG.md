@@ -2,6 +2,23 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, late: the nav screen's look is plain data on the card
+
+Done
+- Parsed the card copy's skin and theme files and decompiled the E543 map engine's loader. Static only: nothing built, nothing written outside `private/`.
+- New scripts: `scripts/firmware/theme_image.py` (list or export the theme textures), `scripts/firmware/skn_dump.py` (dump a skin, diff two skins).
+
+Learned
+- The theme image file is an index plus 2,189 raw textures with their mip levels: building faces, ground, road and lane strips, signs, POI icons, route lines, landmarks. No compression, no checksum.
+- A skin file is a header, 824 feature-to-style records and fixed-size style tables holding colours, widths and texture numbers. The parser accounts for every byte. Day and night skins differ only in colour fields (146 style records).
+- The E543 loader checks the skin's 7-byte magic and nothing else that was found. One flag named for a stricter check exists; its use was not traced.
+- So map colours, line widths and artwork can be changed by same-size edits on a copy of the card, with nothing written to the unit. Nav map view only; home, radio and climate screens live in the unit's apps.
+- Lean list, two risky items re-read: disabling the voice handler cannot trigger its "has died" path (that fires on a process death, not an absent app); the telematics service is used by the phone code without a null test in one place, so it stays a bench-only test.
+
+Next
+- Untested everywhere: whether E483 accepts a copy card at all, and whether its engine checks more than E543's.
+- Owner's call before any card is prepared.
+
 ## 2026-12-03, diagnostic stick script drafted for review
 
 Reviewed the private USB-runner notes and checked the log options in the extracted E543 binary. Drafted `scripts/diagnostics/stick-report.sh` for manual use from an existing shell. It sends a bounded Android log and kernel diagnostics to standard output. E483 compatibility and access remain unverified. Nothing was staged on removable media or run on a head unit.
