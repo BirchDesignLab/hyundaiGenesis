@@ -19,6 +19,14 @@ Next
 - Untested everywhere: whether E483 accepts a copy card at all, and whether its engine checks more than E543's.
 - Owner's call before any card is prepared.
 
+## 2026-12-03, USB diagnostics and recovery research
+
+Traced E543's built-in log exporter, USB volume mapping and recovery-mode selection. Compared the boot defaults and snapshot script with period documentation and public menu photos. The car's E483 USB Copy screen and a working rollback remain unverified. [Research notes](docs/usb-and-recovery-evidence-2026-12-03.md)
+
+Updated the unit overview, lean study and private USB, recovery and snapshot notes. Corrected the earlier assumptions that the factory image rows capture every partition and that every snapshot validation failure leads to a successful cold boot.
+
+Reviewed afterwards against the firmware files and the cited pages: the claims hold (the manual page could not be fetched to check). Three fixes made: the image rows' helper takes its script from the USB stick, which is why none ships in the unit; the bootloader carries its own unread "boot failure, going to recovery" path; the unit's shell is a NetBSD-derived ash and the verifier script sets no stop-on-error option.
+
 ## 2026-12-03, diagnostic stick script drafted for review
 
 Reviewed the private USB-runner notes and checked the log options in the extracted E543 binary. Drafted `scripts/diagnostics/stick-report.sh` for manual use from an existing shell. It sends a bounded Android log and kernel diagnostics to standard output. E483 compatibility and access remain unverified. Nothing was staged on removable media or run on a head unit.
