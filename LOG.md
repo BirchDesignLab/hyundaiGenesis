@@ -14,8 +14,9 @@ Learned
 - The clone was not made wrong. Writing an image copies the card's contents; the CID is set by the card's maker and is not part of the contents. `write-clone.sh` reads the CID only to refuse the original card.
 - A restyled copy on an ordinary card is therefore not a route on E483.
 
-Not known yet
-- Whether the original card is back in and nav works again (expected: yes, nothing is written to the unit by this check).
+After the test
+- The original card is back in the car and nav works as before (owner).
+- Owner: Hyundai's updater asks for a new 32 GB card, not the car's own. That fits E543 not running the card check on North America units: an updated car ends up on an ordinary card.
 
 Next
 - Owner: engineering mode photos, as before.
