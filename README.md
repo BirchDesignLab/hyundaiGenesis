@@ -24,24 +24,29 @@ Not the 9.2" LG/MeeGo unit the public work covers. This car has the **8" Hyundai
 | Radio | CSR Wi-Fi/BT; a CDMA modem on a network that no longer exists |
 
 ```mermaid
-flowchart LR
+flowchart TB
+    CARD[("micro SD map card<br/>maps · skins · voice · fonts")]
+    CAM["rear camera<br/>composite · TW9900"]
+    USB["front USB"]
     subgraph HU["Head unit · Mobis Standard Gen4"]
+        direction TB
+        DBG["internal debug connector<br/>serial console + Ethernet"]
         SOC["i.MX53<br/>Android 2.3.4 · Linux 2.6.35"]
         EMMC[("eMMC<br/>system · recovery · snapshot")]
         MICOM["main micom · V850<br/>+ sub + monitor"]
-        DBG["internal debug connector<br/>serial console + Ethernet"]
-        SOC --- EMMC
-        MICOM <-->|serial| SOC
         DBG -.-> SOC
+        SOC --- EMMC
+        SOC <-->|serial| MICOM
     end
-    CARD[("micro SD map card<br/>maps · skins · voice · fonts")] --> SOC
+    PIN["factory-mode pin<br/>location unknown"]
+    CARD --> SOC
+    CAM --> SOC
+    USB <--> SOC
     SOC -->|"serialized link · 800x480"| SCREEN["8 inch screen<br/>maXTouch"]
     SCREEN -->|touch| SOC
     SOC -->|SPDIF| AMP["factory amp"]
-    CAM["rear camera<br/>composite · TW9900"] --> SOC
-    USB["front USB"] <--> SOC
     MICOM <--> CAN[("vehicle CAN")]
-    PIN["factory-mode pin<br/>location unknown"] -.-> MICOM
+    PIN -.-> MICOM
 ```
 
 Full detail, graded line by line: **[docs/the-unit.md](docs/the-unit.md)**.
