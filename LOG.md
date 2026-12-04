@@ -20,6 +20,10 @@ Learned
 
 Next
 1. Owner's call: a bench unit (plus screen). Everything in the study's experiment list happens there.
+   - Asking prices seen 2026-12-03 (listings, not sold prices): navigation head units for the 2015-16 sedan about $70 to $430, most $100 to $225; screens about $90 to $190. So roughly $200 to $400 for the pair, before harness pigtails.
+   - Which part numbers are the 8" Mobis unit and which the 9.2" LG one could not be settled from public pages. The sure way is the label on the car's own unit, or a dealer lookup by VIN. The bench unit must be a US-market DH standard-navigation unit, or Hyundai's update will refuse it.
+   - The owner has a spare Raspberry Pi 3B. It can be the bench computer: serial console from its own 3.3 V UART pins, ADB over Ethernet, and CAN with a small add-on board. Check signal levels before connecting anything.
+   - Owner's idea, not researched: move the car to the 9.2" system and use the car's 8" unit as the bench unit. No write-up of an 8"-to-9.2" conversion was found in one search. It would need at least the head unit, the larger screen and its bezel, the console knob, and coding.
 2. Unchanged: photograph engineering mode on E483; copy the card image to a second place; try a clone card in the car when the owner says so.
 
 ## 2026-12-03, late: the card's CID tested, apps surveyed, road chosen
