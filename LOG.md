@@ -2,6 +2,22 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, night: the USB port's role switch, traced
+
+Done
+- Followed every caller of the USB role switch in the E543 dumps, and the factory command path behind one of them. Looked at the main micom image. Nothing run or written.
+
+Learned
+- The port's host/device role is a pin the processor drives. Three things can flip it: a hidden engineering screen no menu reaches, the telematics service at start-up if a saved flag is set (nothing in the image sets it), and a production-line command from the main micom.
+- The production-line command is honoured only after the micom has first put the unit in factory mode. Both commands come from the micom.
+- Where the micom takes them from (a CAN diagnostic session, a serial line, the debug board) is inside the micom image, which is plain but has no readable strings. Its start looks like a Renesas V850. Not disassembled.
+- The phone port is very likely the one that switches: the iPod/CarPlay daemon drives the same pin controller, and wired CarPlay needs the car's port to act as a device.
+- Flipping it gives ADB over USB only if the ADB daemon is running: always on E543, probably not on E483.
+- So a CAN adapter is neither justified nor ruled out yet. It depends on the micom.
+
+Next
+- Optional: disassemble the micom image to find how factory mode is entered.
+
 ## 2026-12-03, night: the card image copied here; what the card holds
 
 Done
