@@ -12,6 +12,8 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
 - Software is the factory 2015 build. Hyundai's Android Auto / CarPlay build was `ST.DH.USA.E509.160420`; the current update installs **`ST.DH.USA.E543.250408`**. **This car has never been updated.** [C][P][T]
 - Screen is a separate module, **800x480 over LVDS**, Atmel maXTouch touch controller. [T] Touch returns to the head unit on its own CAN pair; audio leaves as SPDIF to the amp, with nav voice on a separate analog pair. Pinout in `findings-2026-12-03.md`. [P]
 - Internal eMMC, nine partitions; 16 GB fits the numbers. [T][M] RAM not known.
+- The picture leaves the i.MX53 as 18-bit 800x480 at 60 Hz and goes to the screen over a single wire pair with a UART side channel and a separate touch-interrupt line: a serialized link, not plain multi-pair LVDS. [T: kernel names; a public pinout shows a 4-pin connector with one pair] The kernel also carries an I2C maXTouch driver, so touch may ride that link rather than the CAN pair the service manual names. Unresolved.
+- Rear camera and AUX video come in as analog composite through a TW9900 decoder. [T]
 - Boots by resuming a factory-made hibernation snapshot; cold boot is the fallback. [T]
 - Wi-Fi and Bluetooth by CSR, module by eSSys. [C: MAC prefix][T]
 - Modem is CDMA (LG Innotek, Qualcomm MDM6600, Verizon). That network is gone in the US, so Blue Link likely cannot be activated at all now. [C][T][M]
@@ -34,6 +36,10 @@ The car runs build E483. Every [T] line describes E543, the build the update wou
   - Which scheme E483 uses is not known. [M: probably the older one]
 - **Map card:** the firmware's card check reads the card's CID for a Hyundai marker and a date code that must match the map edition on the card (decompiled). It does not tie the card to a car, and in E543 it only runs on China-region units. [T] The bulletin's "not the OE SD card from the vehicle" text is not in E543. [T] Behaviour on E483 not known.
 - Brick report: a Gen4 update that failed at stage 2 of 5 left the unit stuck on "Update failed" through resets and other firmware versions. [F]
+
+## Decision (owner, 2026-12-03)
+
+Road 3, replacing the brain, is out: too involved. The goal is the factory software, leaned out and lightly customized, with CarPlay folded in if it can be. The owner uses radio, climate, navigation and the camera, nothing else.
 
 ## What this means [M]
 

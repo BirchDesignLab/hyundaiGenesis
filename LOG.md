@@ -2,6 +2,28 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-03, late: the card's CID tested, apps surveyed, road chosen
+
+Done
+- Ghidra decompile results recorded (previous entry). `scripts/firmware/app_survey.py` added.
+- The car card's CID tested against the E543 card rule. Private detail in `private/ids.md` and the private card notes.
+- Quick survey of the unit's 59 apps and boot services (private notes).
+- Started and stopped research on replacing the brain.
+
+Learned
+- The card carries the Hyundai marker in its CID, so it was made under this scheme and is not a retail card. Its date code decodes to 2015, second half, which is also when the card was made.
+- The Linux session reads the map on the card as 2015.03. If the card's version file decodes to the first half of 2015, the E543 rule would reject this card with its own map, so E483 cannot be enforcing that rule this way. Needs the 22-byte version file from the image to settle.
+- About 45 of the 59 apps do nothing for the owner: telematics on a dead modem, voice recognition, satellite data, an app store, media players.
+- Screen link is a single-pair serialized link with a UART side channel; camera is composite through a TW9900 (see `docs/the-unit.md`).
+
+Decided (owner)
+- Replacing the brain is out. Scope is the factory software, leaned out and lightly customized, CarPlay folded in if possible.
+
+Next
+1. On the Linux machine: dump the card's map version file from the image (22 bytes) and bring it to the Windows session.
+2. Offline study of a lean E543: which apps and services can go, what depends on them, and what the boot snapshot does to any change.
+3. Still open and unchanged: photograph engineering mode on E483; copy the card image to a second place; a bench unit before anything is flashed.
+
 ## 2026-12-03, Linux box: the card, imaged
 
 Done
