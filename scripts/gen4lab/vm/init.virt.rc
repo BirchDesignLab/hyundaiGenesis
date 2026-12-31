@@ -1,4 +1,6 @@
 on boot
+    chown root graphics /dev/vport0p1
+    chmod 0620 /dev/vport0p1
     setprop debug.egl.hw 0
     setprop debug.sf.hw 0
 
@@ -20,6 +22,17 @@ on fs
 
 # E543 constructs the DIPO observer before it can notify the Micom services.
 service dipod /system/bin/dipod
+
+service labcan /labcan
+    user shell
+    console
+
+service micomd /system/bin/micomd /dev/hvc0
+
+service labboot /labboot
+    user shell
+    group inet
+    console
 
 # Android calls this service while the framework waits for the power cycle.
 service suspend /system/bin/sh /labpower.sh

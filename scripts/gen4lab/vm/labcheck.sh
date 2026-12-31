@@ -10,6 +10,9 @@ do
     echo Product=$(getprop ro.build.product)
     echo Zygote=$(getprop init.svc.zygote)
     echo Dipo=$(getprop init.svc.dipod)
+    echo MicomDaemon=$(getprop init.svc.micomd)
+    echo CanSink=$(getprop init.svc.labcan)
+    echo BootPeer=$(getprop init.svc.labboot)
     echo Boot=$(getprop sys.boot_completed)
     echo Qemu=$(getprop ro.kernel.qemu)
     service check SurfaceFlinger
@@ -31,4 +34,5 @@ sh /system/bin/am start -a android.intent.action.MAIN -c android.intent.category
 sleep 12
 service check activity
 dumpsys window windows
+dd if=/dev/graphics/fb0 of=/dev/vport0p1 bs=1600 count=480
 echo LAB_DONE

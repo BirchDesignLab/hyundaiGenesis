@@ -30,7 +30,7 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def display(run):
+def peripherals(run):
     # Only ABI dependencies from this exact system.img are used for linking.
     for name in ("libdl.so", "libc.so", "liblog.so"):
         subprocess.run(["debugfs", "-R", f"dump /lib/{name} {name}", "system.img"],
@@ -40,16 +40,22 @@ def display(run):
     build = LAB / "build/usr"
     env = dict(os.environ, PATH=f"{build}/bin:{os.environ['PATH']}",
                LD_LIBRARY_PATH=f"{build}/lib/x86_64-linux-gnu:{build}/lib")
-    subprocess.run([
+    cc = [
         build / "bin/arm-linux-gnueabi-gcc-11", "-Wall", "-Wextra", "-Werror",
         "-mfloat-abi=softfp", "-march=armv7-a", "-mfpu=vfpv3-d16", "-O2", "-nostdlib",
-        "-fPIC", "-ffreestanding", "-shared", "-Wl,--hash-style=sysv,-soname,gralloc.virt.so,--no-undefined",
-        "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog",
-    ], env=env, cwd=run, check=True)
-    return (run / "gralloc.virt.so").read_bytes()
+        "-ffreestanding", "-Wl,--hash-style=sysv,--no-undefined",
+    ]
+    subprocess.run([*cc, "-fPIC", "-shared", "-Wl,-soname,gralloc.virt.so",
+                    "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog"],
+                   env=env, cwd=run, check=True)
+    for name, source in (("labcan", "can_sink.c"), ("labboot", "coldboot.c")):
+        subprocess.run([*cc, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
+                        "-o", name, board.HERE / source, "-L.", "-lc"],
+                       env=env, cwd=run, check=True)
+    return tuple((run / name).read_bytes() for name in ("gralloc.virt.so", "labcan", "labboot"))
 
 
-def command(run, card, edited=False):
+def command(run, card, edited=False, panel_fd=None):
     # No physical disk, writable share, monitor, USB or interactive console.
     cmd = [LAB / "tools/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
            "--cap-drop", "ALL", "--clearenv", "--ro-bind", "/usr/lib", "/usr/lib",
@@ -85,20 +91,27 @@ def command(run, card, edited=False):
                     "backing=base,read-only=on,node-name=edited"]
         cmd += ["-device", "virtio-blk-device,drive=" + ("edited" if edited else "base")]
     return [*cmd, "-drive", "file=/system.img,format=raw,if=none,readonly=on,id=system",
-            "-device", "virtio-blk-device,drive=system"]
+            "-device", "virtio-blk-device,drive=system",
+            "-chardev", "null,id=micom",
+            "-device", "virtio-serial-device,id=boardserial,bus=virtio-mmio-bus.0",
+            "-device", "virtconsole,bus=boardserial.0,nr=0,chardev=micom",
+            "-chardev", "null,id=panel" if panel_fd is None else f"file,id=panel,path=/proc/self/fd/{panel_fd}",
+            "-device", "virtserialport,bus=boardserial.0,nr=1,chardev=panel,name=panel"]
 
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False):
     device_tree(run)
-    driver = display(run)
+    driver, sink, coldboot = peripherals(run)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, fstab, home))
-    with log.open("xb") as output, log.with_suffix(".reads").open("xb") as reads:
-        outcome = subprocess.run(["timeout", "-k", "2", str(seconds), *command(run, card, edited)],
-                                 stdin=subprocess.DEVNULL, stdout=output, stderr=reads)
+    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home))
+    with (log.open("xb") as output, log.with_suffix(".reads").open("xb") as reads,
+          log.with_suffix(".rgb565").open("xb") as panel):
+        fd = panel.fileno()
+        outcome = subprocess.run(["timeout", "-k", "2", str(seconds), *command(run, card, edited, fd)],
+                                 stdin=subprocess.DEVNULL, stdout=output, stderr=reads, pass_fds=(fd,))
     if outcome.returncode not in (0, 124):
         raise RuntimeError(f"VM exit {outcome.returncode}, inspect {log} and the accompanying .reads file")
     return outcome.returncode == 124

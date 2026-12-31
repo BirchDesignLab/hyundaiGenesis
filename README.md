@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-30** · [Running the head unit on a PC](docs/head-unit-vm.md) — With both stock and edited media, E543 Android launched navigation and loaded all five G45 libraries. The same vehicle service crashed before any observed skin read. The [older renderer](docs/renderer-emulation.md) accepted the edits in isolation. The car still runs E483.
+> **2026-12-30** · [Running the head unit on a PC](docs/head-unit-vm.md) — E543 Android completed boot and MicomService initialized on a virtual controller. Navigation reached G45 but crashed while choosing a graphics configuration. We have yet to see it read a skin. The [older renderer](docs/renderer-emulation.md) accepted the edits in isolation. The car still runs E483.
 
 ## Run the offline studio
 
@@ -76,7 +76,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
-| **Navigation display** | The app loaded G45 in the PC VM. MicomService failed during activity resume. Disk traces show zero skin reads with both stock and edited media. The older renderer accepted the edits when given the paths. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Navigation display** | The PC VM reached G45 and MicomService initialized. The navigation process crashed in EGL. Earlier stock and edited trials both recorded zero skin reads. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -113,6 +113,7 @@ timeline
                : Stock E543 target matched and the Hyundai G45 startup path traced
                : E543 system renderer loaded eight skins in ARM emulation on the PC
                : E543 Android reached G45 in QEMU with no observed skin reads
+               : A virtual cold boot brought MicomService online in the PC guest
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

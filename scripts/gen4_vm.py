@@ -15,7 +15,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import compatibility, resources
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, media
+from gen4lab.vm import board, host, media, panel
 
 
 def observations(raw):
@@ -30,6 +30,16 @@ def observations(raw):
         "powerResumed": "LAB_RESUMED" in log,
         "modeManagerReady": "ModeManagerService System Ready" in log,
         "micomThreadStarted": "Packet Runner Thread started" in log,
+        "micomSocket": bool(re.search(r"MicomD socket create: \d+ \(type:RW\)", log)),
+        "ttyConnected": "LAB_TTY_CONNECTED" in log,
+        "bootModeRequested": "FUNC : CPU_BOOT_MODE(" in log,
+        "bootModeReplied": "LAB_COLD_REPLY" in log,
+        "bootModeReceived": "FUNC : MICOM_BOOT_MODE(" in log,
+        "bootModeTimeout": "BOOT MODE REQUEST NOT RESPONDED" in log,
+        "canClientConnected": "LAB_CAN_CLIENT" in log,
+        "sdPowerReset": "SDCardMonitor Power Reset" in log,
+        "eglConfigCrash": "libEGL.so (eglChooseConfig)" in log,
+        "audioVolumeException": "IMicomAudioService$Stub$Proxy.getCarPlayTelephonyVolume(" in log,
         "micomInitialized": "Micom initialized" in log,
         "bootCompleted": bool(re.search(r"\bBoot=1\b", log)),
         "displayModeException": "ModeManagerState.convertToMicomAVMode(" in log,
@@ -158,6 +168,7 @@ def main():
         result = {"input": label, "timeLimitReached": expired,
                   "observed": observations(log.read_bytes())}
         observed = result["observed"]
+        observed["panelCaptured"] = panel.save(log)
         if with_card:
             result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
         if observed["micomCrash"] or observed["navigationCrash"] or observed["canClientException"]:

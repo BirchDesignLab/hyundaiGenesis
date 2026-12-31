@@ -68,11 +68,15 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def additions(driver, fstab=None, home=False):
+def additions(driver, sink, coldboot, fstab=None, home=False):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
         raise ValueError("expected a 32-bit ARM shared display module")
     files = [("stockhw", b"", 0o40755), ("labhw", b"", 0o40755)]
+    for name, binary in (("labcan", sink), ("labboot", coldboot)):
+        if binary[:6] != driver[:6] or binary[16:20] != b"\x02\0\x28\0":
+            raise ValueError("expected a 32-bit ARM local socket service")
+        files.append((name, binary, 0o100755))
     for name in HARDWARE:
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
     files.append(("labhw/gralloc.virt.so", driver, 0o100755))

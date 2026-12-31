@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-30 · Android launched the Hyundai navigation app, and its loader reached G45. The VM failed before a map appeared.** The virtual card contained the complete U.S. download. With the four edited skins in place the same vehicle service failed. No measured disk read touched any of the four skin files in either configuration. We still cannot tell whether G45 would accept them. [V]
+**2026-12-30 · Android completed boot and MicomService initialized. Navigation reached G45 and crashed in graphics setup.** Neither the stock nor the edited trial has shown a read of the four skin files. We still cannot tell whether G45 would accept them. [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -14,7 +14,7 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 | Android | The stock E543 root archive, original init, Zygote, Android 2.3.4 framework, package manager and read-only system image. A second in-memory archive describes the virtual board, temporary data and cache, serial log and launcher. |
 | Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. Android starts the process for a pre-boot receiver. A normal MAIN/LAUNCHER intent then opens `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
 | Display | A headless 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger reports Android PixelFlinger. The board lacks the Freescale GPU, the physical display link and vehicle controllers. |
-| Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold`. No SD identity or controller response is supplied. |
+| Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold` during cold boot. No SD identity is supplied. |
 | Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
 
 ## Bringing up the vehicle services
@@ -22,6 +22,14 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 The virtual board now starts E543's `dipod`. With the observer running, Android reached a wait for the board's suspend service. The guest [power script](../scripts/gen4lab/vm/labpower.sh) uses the stock resume utility for the two transitions on a cold boot. It has no hibernation disk. The framework then reported ModeManager ready, the Micom packet thread started and `sys.boot_completed` reached 1. The probe reads this property without setting it. [V]
 
 The first stock test after that change passed the display mode lookup. The Micom socket was still disconnected and the System UI CAN client threw an exception. Navigation suffered a native crash. The trace contained 433 virtual card reads and zero overlaps with the four skins. [V]
+
+The next board revision provided three missing pieces.
+
+- The Android kernel has no SocketCAN. Stock `cand` restarted repeatedly. An in-guest [local socket](../scripts/gen4lab/vm/can_sink.c) accepts Android clients and discards their writes. No bus, vehicle state, sensor readings or actuator commands are provided.
+- Stock `micomd` opens its own tty emulator inside Android under QEMU. A disconnected virtual serial port alone produced boot-mode timeouts. The [virtual controller](../scripts/gen4lab/vm/coldboot.c) responds only to the cold-start query on guest loopback. It has no configurable address or access to physical devices. The application and framework are unchanged.
+- Mounting the card 54 guest seconds into boot caused the SD monitor to request a power reset. The board now asks `vold` to mount at eight seconds. No power reset appeared in the next stock run.
+
+With the controller attached, the stock daemon accepted the connection and the Android system service logged the incoming boot mode after a retry. **MicomService itself reported initialization.** The runner records the outgoing request, reply, receipt and initialization separately. A boot-mode timeout can precede a successful retry. Neither the CAN client exception nor the display-mode failure appeared. The navigation process still crashed in `eglChooseConfig`. [V]
 
 ## Initial runs before the power service
 
@@ -76,6 +84,6 @@ Use an existing [four-theme studio experiment](studio.md#compare-real-roads) for
 
 Omit both `--stock` and `--recipe` for a no-card control. Add `--home-first` to try Home before launching navigation. The VM uses fixed waits and stops on a wall-clock budget, 200 seconds by default. Use `--seconds 300` on a slow host. The time budget is separate from host file verification. Linker warnings about legacy symbol tables can appear when building the display module.
 
-The runner saves a new serial log, read trace and JSON summary under `private/gen4/arm-lab/runs/`. Keep these private. The guest and its temporary overlay are discarded. Exit 3 signals an observed crash or incomplete probe. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
+The runner saves a new serial log, read trace, framebuffer file and JSON summary under `private/gen4/arm-lab/runs/`. A complete 800 × 480 RGB565 frame also produces a PNG. Keep these private. A captured frame may show a dialog, launcher or blank panel. The guest and its temporary overlay are discarded. Exit 3 signals an observed crash or incomplete probe. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
 
 The next useful milestone is a stock session with vehicle services ready, stable navigation and a measured skin read. A paired view of the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture) could then establish a visible change.

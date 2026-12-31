@@ -4,14 +4,25 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_vm
-from gen4lab.vm import board, host, media
+from gen4lab.vm import board, host, media, panel
 
 
 class BoardTests(unittest.TestCase):
+    def test_panel_rejects_partial_frames_and_preserves_rgb_order(self):
+        with self.assertRaises(ValueError):
+            panel.png(bytes(panel.SIZE - 1))
+        pixels = struct.pack("<HHH", 0xf800, 0x07e0, 0x001f)
+        image = panel.png(pixels + bytes(panel.SIZE - len(pixels)))
+        self.assertEqual(struct.unpack_from(">II", image, 16), (800, 480))
+        data = zlib.decompress(image[image.index(b"IDAT") + 4:])
+        self.assertEqual(len(data), 480 * (800 * 3 + 1))
+        self.assertEqual(data[:10], b"\x00\xff\x00\x00\x00\xff\x00\x00\x00\xff")
+
     def test_screen_reserves_ram_and_uses_the_panel_geometry(self):
         dts = "/dts-v1/;\n/ { memory@40000000 {}; psci {}; };"
         screen = board.screen(dts)
@@ -33,7 +44,8 @@ class BoardTests(unittest.TestCase):
     def test_archive_has_no_replacement_system_file(self):
         driver = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         for config in (None, "dev_mount extsd /mnt/extsd auto /test"):
-            raw = board.additions(driver, config)
+            sink = driver[:16] + b"\x02\0\x28\0"
+            raw = board.additions(driver, sink, sink, config)
             files = {}
             cursor = 0
             while cursor < len(raw):
@@ -50,6 +62,8 @@ class BoardTests(unittest.TestCase):
             self.assertEqual(name, "TRAILER!!!")
             self.assertFalse(any(n.startswith(("system/", "init.rc", "/")) for n in files))
             self.assertEqual(files["labhw/gralloc.virt.so"], driver)
+            self.assertEqual(files["labcan"], sink)
+            self.assertIn(b"service micomd /system/bin/micomd /dev/hvc0", files["init.virt.rc"])
             self.assertEqual("labvolume.sh" in files, bool(config))
             self.assertEqual(b"labvold.fstab" in files["init.virt.rc"], bool(config))
 
@@ -58,7 +72,7 @@ class BoardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 board.stock_ramdisk(data)
         with self.assertRaises(ValueError):
-            board.additions(b"")
+            board.additions(b"", b"", b"")
         for name in ("../init", "/etc/foo", "lab/../init"):
             with self.assertRaises(ValueError):
                 board.entry(name, b"", 1)
@@ -72,6 +86,7 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(args[args.index("-monitor") + 1], "none")
         self.assertIn("readonly=on", args[args.index("-drive") + 1])
         self.assertNotIn("/card.img", args)
+        self.assertIn("null,id=micom", args)
         with self.assertRaises(ValueError):
             host.command(Path("run"), None, edited=True)
         with self.assertRaises(ValueError):
@@ -111,6 +126,17 @@ class MediaTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
+    def test_transmitting_a_boot_reply_is_not_controller_readiness(self):
+        raw = (b"MicomD socket create: 19 (type:RW)\nLAB_CAN_CLIENT\nLAB_TTY_CONNECTED\n"
+               b"SystemService FUNC : CPU_BOOT_MODE(0x3)\nLAB_COLD_REPLY\n")
+        result = gen4_vm.observations(raw)
+        for key in ("micomSocket", "canClientConnected", "ttyConnected", "bootModeRequested", "bootModeReplied"):
+            self.assertTrue(result[key])
+        self.assertFalse(result["bootModeReceived"] or result["micomInitialized"])
+        result = gen4_vm.observations(raw + b"SystemService FUNC : MICOM_BOOT_MODE(0x13)\n")
+        self.assertTrue(result["bootModeReceived"])
+        self.assertFalse(result["micomInitialized"])
+
     def test_manager_readiness_is_separate_from_a_controller_connection(self):
         log = (b"Dipo service is now ready.\nLAB_RESUMED\nModeManagerService System Ready\n"
                b"MicomService Packet Runner Thread started\nBoot=1\nMicomService connection setup error")

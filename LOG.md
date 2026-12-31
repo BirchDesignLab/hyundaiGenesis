@@ -6,6 +6,7 @@ Newest first. One entry per session: what was done, what was learned, what is ne
 
 - Rechecked all 680 payloads and the manifest in the virtual card. Started the stock DIPO daemon and added a cold-boot power cycle to the guest board using E543's own resume utility. Android reached boot complete, ModeManager reported ready and MicomService started its packet thread. The original display mode exception disappeared in the stock run. [V]
 - The Micom socket was still offline. A CAN client exception and a native navigation crash remained. No skin reads in 433 virtual card requests. The [VM notes](docs/head-unit-vm.md) separate these measurements from the first paired tests.
+- Added the stock Micom daemon, a guest-only cold-boot reply and a local sink for Android CAN clients. Moved the virtual card mount earlier to avoid the SD monitor's power reset. The Android framework received the boot mode and MicomService reported initialization. G45 still crashed during EGL configuration. Added a private framebuffer output and independent observations for each stage. [V]
 
 ## 2026-12-30 · Android VM and paired G45 startup tests
 
