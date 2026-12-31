@@ -68,14 +68,17 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def additions(driver, sink, coldboot, alarm, fstab=None, home=False, gpu=None, touch=None, start="map"):
+def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=None, touch=None, start="map",
+              drive=False):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if start not in ("home", "map") or (start == "home" and touch is None):
         raise ValueError("expected a live Home session or the map probe")
+    if drive and (start != "home" or gpu is None or not fstab):
+        raise ValueError("the drive needs a live Home board with Mesa and a card")
     if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
         raise ValueError("expected a 32-bit ARM shared display module")
     files = [("stockhw", b"", 0o40755), ("labhw", b"", 0o40755)]
-    services = [("labcan", sink), ("labboot", coldboot), ("labalarm", alarm)]
+    services = [("labcan", sink), ("labboot", coldboot), ("labalarm", alarm), ("labspi", spi)]
     if touch is not None:
         services.append(("labtouch", touch))
     for name, binary in services:
@@ -86,6 +89,16 @@ def additions(driver, sink, coldboot, alarm, fstab=None, home=False, gpu=None, t
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
     files.append(("labhw/gralloc.virt.so", driver, 0o100755))
     config = (HERE / "init.virt.rc").read_text(encoding="ascii")
+    if drive:
+        # G45 opens its own serial receiver. Neither Android's location
+        # provider nor a privileged app on the system image is needed.
+        config = config.replace("on boot\n", """on boot
+    chown system gps /dev/hvc1
+    chmod 0660 /dev/hvc1
+    symlink /dev/hvc1 /dev/ttyGPS1
+    chown shell shell /dev/vport0p5
+    chmod 0400 /dev/vport0p5
+""")
     if gpu is not None:
         if gpu[:6] != driver[:6] or gpu[16:20] != driver[16:20]:
             raise ValueError("expected a 32-bit ARM display driver")

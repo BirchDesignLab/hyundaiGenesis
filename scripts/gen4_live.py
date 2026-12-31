@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Open the E543 desktop panel or run the same virtual board unattended."""
 import argparse
+import json
 import os
 from pathlib import Path
 import secrets
@@ -34,6 +35,8 @@ def command(args, key):
         cmd.append("--desktop-readback")
     if args.unattended:
         cmd.append("--unattended")
+    if args.drive:
+        cmd.append("--drive")
     if args.reference:
         cmd += ["--reference", path(args.reference.resolve())]
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
@@ -63,13 +66,26 @@ def readback_percent(folder):
     return 0
 
 
+def last_fix(folder):
+    """Read the last complete line even during a WSL append."""
+    try:
+        with (folder / "telemetry.jsonl").open("rb") as stream:
+            stream.seek(max(0, stream.seek(0, 2) - 1024))
+            line = stream.read(1024).rpartition(b"\n")[0].rpartition(b"\n")[-1]
+        if line:
+            return json.loads(line)
+    except (FileNotFoundError, PermissionError, ValueError):
+        pass
+
+
 class Window:
-    def __init__(self, tk, root, folder, process, label):
+    def __init__(self, tk, root, folder, process, label, drive=False):
         self.tk, self.root, self.folder, self.process = tk, root, folder, process
         self.start = time.monotonic()
         self.pressed = self.raw = self.modified = None
         self.motion = self.saved = 0
         self.ended = False
+        self.drive = drive
         root.title("Genesis   /   G45 navigation lab")
         root.resizable(False, False)
         root.configure(bg="#111820")
@@ -103,6 +119,8 @@ class Window:
         self.screen.bind("<B1-Motion>", lambda e: self.pointer(live.MOVE, e))
         self.screen.bind("<ButtonRelease-1>", lambda e: self.pointer(live.UP, e))
         root.bind("<FocusOut>", self.release)
+        if drive:
+            self.drive_bar()
         bar = tk.Frame(root, bg="#111820", padx=14, pady=12)
         bar.pack(fill="x")
         self.status = tk.Label(bar, text="Starting the local lab…", font=("Segoe UI", 10),
@@ -118,6 +136,48 @@ class Window:
             tk.Button(bar, text="Open folder", command=lambda: os.startfile(self.folder),
                       bg="#233141", fg="white", **options).pack(side="right")
         self.poll()
+
+    def drive_bar(self):
+        tk = self.tk
+        bar = tk.Frame(self.root, bg="#1a2835", padx=14, pady=9)
+        bar.pack(fill="x")
+        tk.Label(bar, text="SIMULATED", font=("Segoe UI", 9, "bold"),
+                 fg="#90dcd3", bg="#1a2835").pack(side="left")
+        self.instruments = tk.Label(bar, text="Waiting for the Home map", font=("Consolas", 11),
+                                    bg="#1a2835", fg="#f6f7fb", padx=12)
+        self.instruments.pack(side="left")
+        options = dict(relief="flat", padx=14, pady=4, font=("Segoe UI", 10), state="disabled", cursor="hand2")
+        self.go = tk.Button(bar, text="Start drive", command=lambda: self.control(b"D"),
+                            bg="#98e6d8", fg="#101a20", **options)
+        self.go.pack(side="right")
+        self.lamps = tk.Button(bar, text="Lights off", command=lambda: self.control(b"0" if self.lit else b"1"),
+                               bg="#334352", fg="white", **options)
+        self.lamps.pack(side="right", padx=10)
+        self.lit = self.driving = False
+        self.next_sample = 0
+
+    def control(self, value):
+        if self.ended or value not in (b"D", b"0", b"1") or (value == b"D" and self.driving):
+            return
+        with (self.folder / "controls").open("ab", buffering=0) as stream:
+            stream.write(value)
+        if value == b"D":
+            self.driving = True
+            self.go.configure(state="disabled")
+        else:
+            self.lit = value == b"1"
+            self.lamps.configure(text="Lights on" if self.lit else "Lights off")
+
+    def instruments_update(self):
+        self.next_sample = time.monotonic() + 0.25
+        fix = last_fix(self.folder)
+        if not fix or not fix["ready"]:
+            return
+        if not self.driving:
+            self.go.configure(state="normal")
+        self.lamps.configure(state="normal")
+        self.instruments.configure(text=f'{fix["gear"]}   {fix["mph"]:4.1f} mph   '
+                                        f'{fix["course"]:03.0f}°   {fix["phase"]}')
 
     def pointer(self, op, event):
         if self.ended or self.raw is None or (op == live.DOWN) != (self.pressed is None):
@@ -170,8 +230,13 @@ class Window:
             self.end.configure(text="Close")
             for b in self.buttons:
                 b.configure(state="disabled")
+            if self.drive:
+                self.go.configure(state="disabled")
+                self.lamps.configure(state="disabled")
             self.screen.configure(cursor="arrow")
             return
+        if self.drive and time.monotonic() >= self.next_sample:
+            self.instruments_update()
         frame = self.folder / "screen.rgb565"
         try:
             stamp = frame.stat().st_mtime_ns
@@ -216,11 +281,13 @@ def main():
     parser.add_argument("--seconds", type=int, default=3600, help="90–7200, excluding verification")
     parser.add_argument("--unattended", action="store_true",
                         help="leave Home untouched, skip Tk and wait for the full report and exit code")
+    parser.add_argument("--drive", action="store_true",
+                        help="add simulated GPS, gear and lights. With --unattended run the drive automatically")
     args = parser.parse_args()
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
-    if args.unattended and args.start != "home":
-        parser.error("--unattended tests factory Home")
+    if (args.drive or args.unattended) and args.start != "home":
+        parser.error("--drive and --unattended start on factory Home")
     runs = host.LAB / "runs"
     key = secrets.token_hex(8)
     folder = live.directory(runs, key)
@@ -252,7 +319,7 @@ def main():
                 print("Missing report. Check the private build and read-back logs.", file=sys.stderr)
                 return result or 3
             return result
-        Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card")
+        Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card", args.drive)
         root.mainloop()
     finally:
         if process.poll() is None:

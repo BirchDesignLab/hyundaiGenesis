@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-31 · The desktop viewer starts on factory Home.** The clock advances, the tiles respond and the [map preview shows edited roads](#home-screen-comparison). The original E543 navigation app also displayed all four edited road palettes in full screen. [Open the live panel](#open-the-live-panel) or [repeat the comparison](#repeat-locally). [V]
+**2026-12-31 · The desktop viewer starts on factory Home.** The clock advances, the tiles respond and the [map preview shows edited roads](#home-screen-comparison). On a [simulated drive](#drive-on-factory-home) the original G45 preview follows a right turn and changes to night colors when the lights come on. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -28,11 +28,37 @@ The menu tests start when the viewer writes a touch. All Menus waits for the act
 
 In a separate one-hour edited run, the touch log remained empty. About 42 minutes after guest boot, Android’s `system_server` received `SIGSEGV`. The first reported stack frames were in `libdvm.so`. A telematics worker also logged a null pointer exception during the restart. The logs do not establish the cause of either failure. [V]
 
-Android started a new system server, G45 initialized again and the launcher received more map previews. The log recorded 40 minute broadcasts before the crash and 16 after it. The runner correctly reported `crash observed` even though the session reached its time limit. A successful cold boot alone does not establish stability. [V]
+Android started a new system server, G45 initialized again and the launcher received more map previews. The first count found 40 minute broadcasts before the crash and 16 after it. Two more before the crash had interleaved log tags. The runner correctly reported `crash observed` even though the session reached its time limit. [V]
 
 Replaying the complete serial log places the tombstone between **41:49 and 41:50** from the guest RTC boot line. The debugger reported thread 1208. Ten subsequent Dalvik dumps of that thread showed Binder dispatch in `ITM_HSCANService$Stub.onTransact`. Dalvik also reported a fatal wait for thread suspension. The telematics worker exception appeared later. These observations identify a thread and a time interval. They do not show what caused the fault. [V]
 
 There were **1,160** preview deliveries before the tombstone and **44 more** before the replacement system server started. The new server's first preview appeared at **44:08–44:09**. Both starts got a cold reply, last power state and four volume replies. Only the first start got an explicit supply-on notification. The radio manager logged 90,812 connection retries, and the telematics socket logged 400 failed setup calls across the two starts. [V]
+
+#### Matched stationary retest
+
+The next two boots used the same four-CPU board, first stock and then edited, for 3,600 seconds each. Both checked the manifest and all 680 payloads. Neither received a touch or a launch request for the full map. Each logged one system server, one navigation start, an explicit supply-on message and all four volume replies. Neither log showed a crash, application timeout, navigation exit, volume exception or alarm fallback. The earlier failure remains unexplained. [V]
+
+| Home run | First preview after boot | Last preview | Previews | Minute broadcasts | Radio retries | Telematics connection failures |
+|---|---:|---:|---:|---:|---:|---:|
+| Stock | 51–52 s | 3,597–3,598 s | 1,668 | 60 | 92,345 | 200 |
+| Edited | 62–63 s | 3,596–3,597 s | 1,678 | 60 | 92,285 | 200 |
+
+The first report for the edited hour flagged incomplete timing. The factory clock rolls over from 12:59 PM to 1:00 PM and marks AM and PM separately. Accounting for that field restored the time bounds. One interleaved minute message was recoverable from the nearby service tag and the receiver PID in other intact messages. The table uses the corrected replay. The final pair of screenshots reproduced the [Milk comparison](#home-screen-comparison). [V]
+
+#### One hour with simulated inputs
+
+The [virtual board](../scripts/gen4lab/vm/init.virt.rc) now starts E543’s own `sxm65hd` and `submicomd`. The radio manager had been retrying its missing service even with the radio tile off. The second daemon provides the socket the telematics service expects. Its simulated SPI output goes to a [guest-only reader](../scripts/gen4lab/vm/spi_sink.c) that discards bytes and sends nothing back. The [power controller](../scripts/gen4lab/vm/coldboot.c) announces supply once per acknowledged cold start, including after another Android startup. A synthetic test covers two handshakes and duplicate acknowledgments.
+
+Two more 3,600-second boots each included [one short drive](#drive-on-factory-home), a light cycle and the remaining time in Park. Both logged one system server, one navigation start, all four volume replies and 60 minute broadcasts. G45 reported the three checkpoints in order and a peak display speed of 46.8 km/h on both runs. Neither recorded a crash, radio connection retry or telematics socket setup failure. [V]
+
+| Board during test | Home previews | First preview | Last preview | Secondary controller output |
+|---|---:|---:|---:|---|
+| Edited, stock services running | 1,656 | 48–49 s | 3,599 s or later | 7,259 failed SPI writes |
+| Stock, same services plus SPI reader | 1,677 | 47–48 s | 3,597–3,598 s | 7,261 logged sends, zero failed writes |
+
+The original edited report said `incomplete graphics probe`. A second thread wrote between the launcher tag and its binding completion message. Replaying the log with the earlier start marker and nearby launcher tag restored that check. The stock run exited successfully with the revised parser. The board changed between runs, so this pair cannot isolate a card effect. No test established a cause or permanent fix for the earlier crash. A separate 220-second stock drive reproduced the intermittent CarPlay speech-volume exception and subsequent recovery. [V]
+
+One trial used a single emulated CPU to match the physical core count. Its first preview arrived after 230 seconds and the startup probe timed out. The desktop lab retains four emulated CPUs. These timings do not predict speed on the car’s Cortex-A8. [V]
 
 ### Repeat an unattended Home test
 
@@ -53,7 +79,9 @@ python -I scripts/gen4lab/vm/stability.py private/gen4/arm-lab/runs/guest-EXAMPL
 
 ### Home screen comparison
 
-At the default 300 ft scale, the preview above the street banner had 5,238 changed pixels out of 131,140. **3,970** matched exact stock-to-edited Milk color pairs. All three other palettes scored zero on those same pixels. The right half below the status bar was identical. The earlier full-screen test at that scale had 6,863 exact matches out of 241,200 pixels. The two rectangles cover different views. Only Milk has been verified in the Home widget. [V]
+At the default 300 ft scale, the preview above the street banner had 5,238 changed pixels out of 131,140. **3,970** matched exact stock-to-edited Milk color pairs. All three other palettes scored zero on those same pixels. The right half below the status bar was identical. The earlier full-screen test at that scale had 6,863 exact matches out of 241,200 pixels. The two rectangles cover different views. [V]
+
+After the [simulated drive](#drive-on-factory-home), both runs were parked on Leforge Road. The daylight preview had **886** exact Milk transitions among 1,450 changed pixels. With the lights on, **790** of 1,256 changed pixels matched Night. Each of the three other palettes scored zero in the respective views. Switching the lights back off restored each daylight preview byte for byte inside the comparison rectangle. The final frame of each hour still matched that restored preview. G45 read the complete Milk and Night files, including all 54 edited bytes in each on the overlay. [V]
 
 The stock and first edited boots stayed on the launcher and its menus. The card trace covered all 105,654 bytes of the Milk skin, including all 54 edited bytes on the overlay. The other three skin files had no reads in those sessions. [V]
 
@@ -89,7 +117,7 @@ Each row compares 241,200 positions in the same [RGB565 map rectangle](#visible-
 
 Both final runs initialized MicomService, loaded five G45 libraries, opened the navigation window and completed the menu sequence without a navigation process exit, system server crash or missing graphics call in the logs. Both recorded 3,256 virtual card read requests covering 115,136 distinct sectors, including a version-sector control read. Two requests per skin covered all 105,654 bytes. The edited run therefore fetched all 54 changes in each of the four files. The image comparisons establish the visible result separately from disk reads and possible read-ahead. [V]
 
-The two original palette runs on December 30 logged a separate DIPO CarPlay volume exception. Earlier live boots also saw Android broadcast timeouts, navigation restarts and two system server crashes. See the [December 31 retest](#desktop-performance) for the controller changes. Automatic lighting, vehicle integration, audio and physical installation remain untested. [V]
+The two original palette runs on December 30 logged a separate DIPO CarPlay volume exception. Earlier live boots also saw Android broadcast timeouts, navigation restarts and two system server crashes. See the [December 31 retest](#desktop-performance) for the controller changes and [simulated lighting](#drive-on-factory-home) for the newer Home test. Real vehicle integration, audio and installation remain untested. [V]
 
 ## What ran
 
@@ -102,12 +130,13 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 | Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. The stock service starts in the background for the launcher preview. A normal MAIN/LAUNCHER intent can open `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
 | Display | An 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger uses PixelFlinger. The optional Mesa driver provides the ES2 context for navigation. |
 | Interactive panel | A [desktop viewer](../scripts/gen4_live.py) displays the guest framebuffer. The [virtual touchscreen](../scripts/gen4lab/vm/touch.c) reports one contact through the guest kernel's input subsystem. The ordinary headless probe has no touchscreen. |
+| Drive inputs | Two optional guest-only streams carry receiver data and six allowed combinations of motion and illumination. No vehicle interface, physical GPS, phone, antenna or network connection. |
 | Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold` during cold boot. No SD identity is supplied. |
 | Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
 
 ## Bringing up the vehicle services
 
-The virtual board now starts E543's `dipod`. With the observer running, Android reached a wait for the board's suspend service. The guest [power script](../scripts/gen4lab/vm/labpower.sh) uses the stock resume utility for the two transitions on a cold boot. It has no hibernation disk. The framework then reported ModeManager ready, the Micom packet thread started and `sys.boot_completed` reached 1. The probe reads this property without setting it. [V]
+The virtual board starts E543's `dipod`. With the observer running, Android reached a wait for the board's suspend service. The guest [power script](../scripts/gen4lab/vm/labpower.sh) uses the stock resume utility for the two transitions on a cold boot. It has no hibernation disk. The framework then reported ModeManager ready, the Micom packet thread started and `sys.boot_completed` reached 1. The probe reads this property without setting it. [V]
 
 The first stock test after that change passed the display mode lookup. The Micom socket was still disconnected and the System UI CAN client threw an exception. Navigation suffered a native crash. The trace contained 433 virtual card reads and zero overlaps with the four skins. [V]
 
@@ -194,7 +223,7 @@ Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields 
 
 ## Open the live panel
 
-First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
+First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python 3.10 or later with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
 
 Start one session at a time from the repository root. Replace the input paths. For an edited run use a verified four-theme studio experiment. An optional `--reference` takes the same independent version file as the headless probe.
 
@@ -222,7 +251,34 @@ Use **Setup** above the panel. Tap **Navigation → Map → Map Color** in the g
 
 The first interactive stock session reached all three daytime colors after a navigation restart. The trace showed two reads covering the entire 105,654-byte SIMPLEBROWN file on returning to the map for Caffé Latte. Mocha added two more covering SMARTBROWN. The guest's **Setup → Display → Illumination** screen offered Automatic, Daylight and Night. With only a cold-boot response, the display service reported an unknown mode. The Night tap reached Settings but the radio button stayed empty and there were no SIMPLENIGHT reads. [V]
 
-To switch to Night, select **Setup → Display → Illumination → Night**. Drag the list up if needed. Wait for the blue selection indicator and press **Map**. The interactive build acknowledges the requested mode through the virtual display controller. It reports no sensor or vehicle state. In the edited run the factory Settings screen selected Night, the navigation listener saw mode 2 and the engine requested night rendering. The trace then included two reads covering SIMPLENIGHT. [V]
+To switch to Night, select **Setup → Display → Illumination → Night**. Drag the list up if needed. Wait for the blue selection indicator and press **Map**. The interactive build acknowledges the requested mode through the virtual display controller. In the edited run the factory Settings screen selected Night, the navigation listener saw mode 2 and the engine requested night rendering. The trace then included two reads covering SIMPLENIGHT. [V]
+
+## Drive on factory Home
+
+Use the [live panel setup](#open-the-live-panel) and add `--drive`. The LCD remains the original 800 × 480 framebuffer. A strip below it shows the **simulated inputs** in Drive or Park, mph and degrees. Wait for the preview, then press **Start drive** once. Use the **Lights** button to change the illumination input. Keep **Setup → Display → Illumination** on **Automatic** for the day/night response. The normal viewer has no GPS or moving vehicle inputs.
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock --drive
+python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --drive
+```
+
+The [route generator](../scripts/gen4lab/vm/drive.py) reads the two street centerlines from the verified local map near the factory starting point. It checks that the streets share a junction, rounds the right turn and integrates speed along the path. Over about 64 seconds it covers roughly 495 m. The vehicle shifts out of Park, accelerates east on Geddes Road, stops for four seconds in Drive, turns south on Leforge Road, reaches 29 mph, brakes and returns to Park. It stays there for the rest of that boot.
+
+G45 opens its serial receiver directly. The first trial opened the port but sending NMEA produced no movement. The [simulator](../scripts/gen4lab/vm/vehicle.py) now sends UTC, satellite and fused position messages in the receiver's binary format once per second. Both position estimates follow the same path. A separate port tells the virtual controller about Park with the parking brake set, Drive at rest, Drive moving and the light switch. There is no independent wheel or inertial model, live traffic, route guidance test or reverse-camera simulation.
+
+In a separate edited run we exercised the buttons in a hidden Tk window. The map tile changed from Geddes Road to Leforge Road, the compass changed from east to south and the posted speed limit changed from 50 to 45. The light switch changed the parked map to night colors and back. **Map** opened full-screen G45 at that position. **Home** returned to the same street. The moving preview used the 700 ft scale and the returned preview showed 300 ft. [V]
+
+### Repeat and inspect a drive
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 240
+python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --drive --unattended --seconds 240
+python -I scripts/gen4_compare_panels.py STOCK_SESSION EDITED_SESSION private/gen4/experiments/EXPERIMENT/recipe.json --drive
+```
+
+Run these in order. Increase `--seconds` on a slower machine or use 3,600 for an hour including the parked period. The drive begins 12 seconds after the first preview. After arrival the lights turn on for 15 seconds and then switch off. The private session saves eight raw frames and PNGs. Supply the two printed session directories to the comparison command. In the offline viewer select a stage, then drag over the map. Independent boots can show different preview updates at the same point in the drive. Check alignment before interpreting any color counts.
+
+`telemetry.jsonl` records what the host sent. `report.json` under `observed.stability.drive` separately records G45's displayed positions and speeds, gear and motion callbacks, and the day/night requests. The automated test looks for three display positions in order within 50 m of the start, junction and finish. It also checks the two periods of movement in Drive, return to Park, illumination sequence and eight captures. A successful send alone cannot pass this test. Keep all logs, coordinates, captures and comparisons private.
 
 ## Repeat locally
 
@@ -259,6 +315,8 @@ The runner saves a new serial log, read trace, framebuffer file and JSON summary
 For the graphics experiment, run one VM at a time and allow a longer time budget. Inspect the separate `.mesa` diagnostics, file coverage and panel captures. Missing graphics calls and failed initialization are reported separately from file access.
 
 Run the standalone software renderer test with `python3 -I tests/mesa_smoke.py`. It draws a green indexed triangle, reads the entire image back and checks the coverage and GL error state. It requires the Ubuntu lab but no firmware.
+
+The [controller smoke test](../tests/controller_smoke.c) uses in-memory inputs and no guest firmware or hardware. Run it on Linux with `cc -std=c11 -ffreestanding -Wall -Wextra -Werror -O2 tests/controller_smoke.c -o /tmp/gen4-controller-smoke && /tmp/gen4-controller-smoke`.
 
 To check the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture), first verify that the PNGs show the same scale and street geometry. Run the [pixel comparison](../scripts/gen4_compare_panels.py) on the corresponding raw frames. Its default rectangle excludes the clock and menu bars. The tool reduces recipe colors to RGB565, counts exact transitions at the same coordinates and merges duplicate color pairs.
 

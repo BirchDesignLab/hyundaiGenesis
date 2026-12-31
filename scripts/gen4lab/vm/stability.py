@@ -9,10 +9,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 PREVIEW = "send completed navi widget image to Launcher"
-MINUTE = "PowerOffService BroadcastReceiver action: android.intent.action.TIME_TICK"
+TICK = "BroadcastReceiver action: android.intent.action.TIME_TICK"
+MINUTE = "PowerOffService " + TICK
 START = re.compile(r"System server process (\d{1,8}) has been created")
 EXIT = re.compile(r"system server \((\d{1,8})\) has terminated")
-CLOCK = re.compile(r"Send time to CLOCK : (\d{4})\.(\d\d?)\.(\d\d?)\((\d\d?):(\d\d?):(\d\d?)\)")
+CLOCK = re.compile(r"Send time to CLOCK : (\d{4})\.(\d\d?)\.(\d\d?)\((\d\d?):(\d\d?):(\d\d?)\)"
+                   r"(?: +AM_PM : ([12])\b)?")
 CRASH = ">>> system_server <<<"
 
 
@@ -38,7 +40,11 @@ def clock_samples(log):
     positions, seconds = [], []
     for match in CLOCK.finditer(log):
         try:
-            local = datetime(*map(int, match.groups()), tzinfo=tz)
+            year, month, day, hour, minute, second = map(int, match.groups()[:6])
+            # The factory 12-hour clock encodes AM as 1 and PM as 2.
+            if match[7] and 1 <= hour <= 12:
+                hour = hour % 12 + (12 if match[7] == "2" else 0)
+            local = datetime(year, month, day, hour, minute, second, tzinfo=tz)
         except ValueError:
             continue
         elapsed = int((local - start).total_seconds())
@@ -69,6 +75,18 @@ def crash_detail(log, pos, end):
     return detail
 
 
+def minute_events(log):
+    """Recover split tags only with a matching receiver PID from an intact message."""
+    known = set(re.findall(re.escape(MINUTE) + r" +PID : (\d+)", log))
+    events = []
+    for match in re.finditer(re.escape(TICK) + r"(?: +PID : (\d+))?", log):
+        prefix = log[max(0, match.start()-128):match.start()]
+        if prefix.endswith("PowerOffService ") or (
+                match[1] in known and "PowerOffService " in prefix):
+            events.append(match.start())
+    return events
+
+
 def summarize(log):
     """Report serial observations in order. Times bracket events, not instruction execution."""
     info, positions, seconds = clock_samples(log)
@@ -77,22 +95,23 @@ def summarize(log):
         index = bisect_left(positions, pos)
         return [seconds[index-1] if index else None, seconds[index] if index < len(seconds) else None]
 
-    def activity(marker, first, end):
-        offsets = [m.start() for m in re.compile(re.escape(marker)).finditer(log, first, end)]
-        times = [bounds(pos) for pos in offsets]
+    def activity(offsets, first, end):
+        times = [bounds(pos) for pos in offsets if first <= pos < end]
         # Minimum gap witnessed by the two *inner* clock samples.
         gaps = [b[0] - a[1] for a, b in zip(times, times[1:]) if None not in (a[1], b[0])]
         return {"count": len(times), "first": times[0] if times else None,
                 "last": times[-1] if times else None, "longestGapAtLeast": max([0, *gaps]) if gaps else None}
 
     starts = list(START.finditer(log))
+    previews = [m.start() for m in re.finditer(PREVIEW, log)]
+    minutes = minute_events(log)
     periods = []
     for i, start in enumerate(starts):
         first = start.start()
         end = starts[i+1].start() if i+1 < len(starts) else len(log)
         periods.append({
             "pid": int(start[1]), "started": bounds(first),
-            "previews": activity(PREVIEW, first, end), "minutes": activity(MINUTE, first, end),
+            "previews": activity(previews, first, end), "minutes": activity(minutes, first, end),
             "coldReplies": log.count("LAB_COLD_REPLY", first, end),
             "supplyOn": log.count("LAB_DESKTOP_ON", first, end),
             "lastPowerReplies": log.count("LAB_DESKTOP_REPLY", first, end),
@@ -104,25 +123,34 @@ def summarize(log):
         pos = crash.start()
         end = next((s.start() for s in starts if s.start() > pos), len(log))
         failures.append({"at": bounds(pos), **crash_detail(log, pos, end),
-                         "previewsBefore": log.count(PREVIEW, 0, pos),
-                         "minutesBefore": log.count(MINUTE, 0, pos)})
+                         "previewsBefore": bisect_left(previews, pos),
+                         "minutesBefore": bisect_left(minutes, pos)})
     entries = log.count("Entered the Android system server!")
     exits = [{"pid": int(m[1]), "at": bounds(m.start())} for m in EXIT.finditer(log)]
     return {
         "clock": info, "servers": periods, "serverEntries": entries, "serverExits": exits,
         "serverRestarted": max(len(starts), entries) > 1, "serverCrashes": failures,
         "navigationStarts": log.count("Start proc com.mnsoft.navi "),
-        "previews": log.count(PREVIEW), "minutes": log.count(MINUTE),
+        "previews": len(previews), "minutes": len(minutes),
+        "splitMinuteTags": len(minutes) - log.count(MINUTE),
         "volumeExceptions": re.findall(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay(\w+)Volume\(", log),
         "javaFailures": [{"thread": m[1], "at": bounds(m.start())} for m in
                          re.finditer(r"FATAL EXCEPTION(?: IN SYSTEM PROCESS)?: ([\w.$ -]{1,80})", log)],
         "hscanConnectionErrors": log.count("TM_HSCANPacketRunner.setupConnection("),
+        # UART writes can split the tag from the message. The main socket
+        # has a different suffix, even when both daemons log at once.
+        "secondarySocket": bool(re.search(r"\bSubMicomD socket create: \d+|"
+                                          r"\bsocket create: \d+ +submicom +writing to submicom\b", log)),
+        "spiConnected": "LAB_SPI_CONNECTED" in log,
+        "spiRead": "LAB_SPI_READ" in log,
+        "spiWriteFailures": log.count("writing to submicom failed"),
+        "radioService": "SXM65H service is now ready" in log,
         "radioRetries": log.count("[MESSAGE_SXM65H_RECONNECTION] fail to connect retry!"),
     }
 
 
 def home_warnings(history, budget, expired, input_bytes):
-    """Conservative evidence checks for the stationary, untouched Home test only."""
+    """Check unattended Home continuity, with or without a simulated drive."""
     warnings = []
     if input_bytes:
         warnings.append("panel input recorded")

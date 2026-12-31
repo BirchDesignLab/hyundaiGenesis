@@ -48,6 +48,17 @@ service labcan /labcan
 
 service micomd /system/bin/micomd /dev/hvc0
 
+# The framework looks for the secondary controller socket and the
+# satellite radio Binder service even with the media tile switched off.
+service submicomd /system/bin/submicomd
+
+service labspi /labspi
+    user shell
+    group inet
+    console
+
+service sxm65hd /system/bin/sxm65hd
+
 service labboot /labboot
     user shell
     group inet

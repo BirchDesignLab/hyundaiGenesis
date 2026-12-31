@@ -17,6 +17,7 @@
   nav[hidden] {display:none}
   #themes {justify-content:flex-start; margin-bottom:16px}
   #themes button {flex:1; white-space:nowrap; font-weight:600}
+  #themes.drive button {flex:1 0 20%; padding:5px 8px}
   #themes button[aria-pressed=true] {background:#99e6d6; color:#112434}
   figure {position:relative; margin:12px 0 0; box-shadow:0 10px 40px #0003; --split:50%}
   img {display:block; width:100%; height:auto; pointer-events:none}
@@ -87,6 +88,13 @@
   if (panels[0].home) {
     document.querySelector('h1').textContent = 'Road colors on the Home screen';
     buttons[1].dataset.split = String(split);
+  }
+  if (panels[0].drive) {
+    themes.classList.add('drive');
+    themes.setAttribute('aria-label', 'Drive stage');
+    document.querySelector('h1').textContent = 'A drive on factory Home';
+    document.querySelector('main > p').textContent =
+      'Select a stage and drag the divider over the map. The two runs can differ by a preview update while moving.';
   }
   show(split);
 </script>

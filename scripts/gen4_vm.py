@@ -14,15 +14,30 @@ import time
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen4lab import compatibility, resources
+from gen4lab import compatibility, resources, roads
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel, stability
+from gen4lab.vm import board, drive, host, live, media, panel, stability, vehicle
 
 
-def observations(raw):
+def home_bound(log):
+    if "Launcher finishBindingItems" in log:
+        return True
+    # Another thread can log between the tag and message on the UART.
+    # Recover only with an earlier Launcher start and a nearby Launcher tag.
+    start = log.find("Launcher startBinding")
+    if start < 0:
+        return False
+    start += len("Launcher startBinding")
+    return any("Launcher " in log[max(start, m.start()-128):m.start()]
+               for m in re.compile(r"\bfinishBindingItems\b").finditer(log, start))
+
+
+def observations(raw, trip=None):
     """Record positive observations only. Serial logging can interleave or drop messages."""
     log = stability.serial_text(raw)
     history = stability.summarize(log)
+    if trip:
+        history["drive"] = trip.report(log)
     probe = re.search(r"LAB_MEDIA_READ(.*?)LAB_MEDIA_END", log, re.DOTALL)
     volumes = ("Telephony", "TTS", "Navi", "Ring")
     failures = list(re.finditer(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay(\w+)Volume\(", log))
@@ -104,7 +119,7 @@ def observations(raw):
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
         "stayHome": "LAB_STAY_HOME" in log,
-        "homeBound": "Launcher finishBindingItems" in log,
+        "homeBound": home_bound(log),
         "homePreview": bool(history["previews"]),
         "launcherRequested": "LAB_LAUNCH" in log,
         "launcherRetried": "LAB_REOPEN" in log,
@@ -220,10 +235,11 @@ def main():
     parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--drive", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
-    if args.unattended and (not args.live or args.start != "home"):
-        parser.error("unattended testing requires a live Home session")
+    if (args.unattended or args.drive) and (not args.live or args.start != "home"):
+        parser.error("the drive and unattended tests require a live Home session")
     if not args.live and args.start == "home":
         parser.error("--start home requires a live viewer")
     if args.desktop_readback and not args.live:
@@ -257,6 +273,7 @@ def main():
         with_card = bool(args.stock or args.recipe)
         clock_offset = None
         spans = {}
+        trip = None
         if with_card:
             start = time.monotonic()
             if args.live:
@@ -275,6 +292,9 @@ def main():
             if not args.desktop_readback:
                 verify_seconds = time.monotonic() - start
             spans = media.ranges(pack, args.recipe)
+            if args.drive:
+                route = drive.example(roads.sample(pack.files, drive.EXAMPLE))
+                trip = vehicle.Vehicle(route, args.unattended, clock_offset)
         import resource
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         runs.mkdir(exist_ok=True)
@@ -289,11 +309,13 @@ def main():
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
-                                clock_offset=clock_offset)
+                                clock_offset=clock_offset, drive=trip)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
+        if trip:
+            trip.save_images()
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "budgetSeconds": args.seconds,
-                  "observed": observations(log.read_bytes())}
+                  "observed": observations(log.read_bytes(), trip)}
         observed = result["observed"]
         history = observed["stability"]
         if args.live:
@@ -303,6 +325,8 @@ def main():
             if args.unattended:
                 result["homeWarnings"] = stability.home_warnings(
                     history, args.seconds, expired, result["inputBytes"])
+                if trip:
+                    result["homeWarnings"].extend(vehicle.warnings(history["drive"]))
             result["readbackHost"] = "windows" if args.desktop_readback else "linux"
             if clock_offset is not None:
                 result["rtcOffsetSeconds"] = round(clock_offset, 2)

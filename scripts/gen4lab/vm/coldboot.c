@@ -1,21 +1,7 @@
 /* The E543 daemon has its own QEMU tty emulator on Android loopback.
  * The guest has no NIC. Simulate cold boot, four read-only audio levels,
  * and the interactive display selector. No vehicle or host audio I/O. */
-extern int socket(int, int, int);
-extern int connect(int, const void *, unsigned);
-extern int close(int);
-extern int usleep(unsigned);
-extern int read(int, void *, unsigned);
-extern int write(int, const void *, unsigned);
-extern int access(const char *, int);
-extern void _exit(int) __attribute__((noreturn));
-
-#define NOTE(s) write(1, s "\n", sizeof(s "\n") - 1)
-
-static int is_guest(void) {
-    return access("/init.virt.rc", 4) == 0 && access("/labhw/gralloc.virt.so", 4) == 0
-        && access("/dev/hvc0", 0) == 0;
-}
+#include "guest_port.h"
 
 static void receive(int fd, unsigned char *p, int left) {
     while (left) {
@@ -26,35 +12,59 @@ static void receive(int fd, unsigned char *p, int left) {
     }
 }
 
+#ifdef LAB_DRIVE
+/* This port exists only on the live drive board. Accept one of six
+ * simulated states, never arbitrary packets, identifiers or commands. */
+typedef struct { int fd; short events, revents; } Poll;
+extern int poll(Poll *, unsigned, int);
+extern int open(const char *, int);
+enum { PARKED, STOPPED, MOVING, LAMPS = 4 };
+
+static void car_info(int fd, unsigned char *seq, unsigned char state) {
+    unsigned int motion = state & 3;
+    if (motion > MOVING || state > (LAMPS | MOVING)) _exit(6);
+    /* A running desktop supply, illumination sensor and motion. The
+     * parking brake is set in P. A stop on the road remains in D. */
+    unsigned char status = 2 | ((state & LAMPS) ? 1 : 0) | (motion == MOVING ? 8 : 0);
+    unsigned char brake = motion == PARKED ? 0x80 : 0;
+    unsigned char gear = motion == PARKED ? 1 : 0x10;
+    unsigned char reply[] = {0x16, *seq, 0xe0, 4, 0x95, status, brake, gear,
+                             *seq ^ 0xe0 ^ 4 ^ 0x95 ^ status ^ brake ^ gear};
+    if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
+    (*seq)++;
+    if (motion == PARKED) NOTE("LAB_STATE_PARK");
+    if (motion == STOPPED) NOTE("LAB_STATE_STOPPED");
+    if (motion == MOVING) NOTE("LAB_STATE_MOVING");
+    if (state & LAMPS) NOTE("LAB_LIGHTS_ON");
+    else NOTE("LAB_LIGHTS_OFF");
+}
+#endif
+
 void _start(void) {
-    enum { INET = 2, STREAM = 1 };
-    static const struct {
-        unsigned short family;
-        unsigned char port[2], loopback[4], pad[8];
-    } addr = {INET, {8888 >> 8, 8888 & 255}, {127, 0, 0, 1}, {0}};
-    if (!is_guest()) {
-        NOTE("LAB_TTY_WRONG_BOARD");
-        _exit(1);
-    }
-    /* init can start us just before the listener. Don't miss the first
-     * poll waiting for init's five-second service restart. */
-    int fd;
-    for (int attempt = 0; ; attempt++) {
-        fd = socket(INET, STREAM, 0);
-        if (fd < 0) {
-            NOTE("LAB_TTY_UNAVAILABLE");
-            _exit(2);
-        }
-        if (!connect(fd, &addr, sizeof(addr))) break;
-        close(fd);
-        if (!attempt) NOTE("LAB_TTY_WAIT");
-        if (attempt >= 200) _exit(2);
-        usleep(25000);
-    }
+    int fd = guest_port(PRIMARY);
     NOTE("LAB_TTY_CONNECTED");
     unsigned char seq = 0, frame[260];
-    int initial = 1, started = 0, powered = 0;
+    int initial = 1, awaiting_ack = 0;
+#ifdef LAB_PANEL
+    unsigned char mode = 0;  /* Automatic on a fresh virtual board. */
+#endif
+#ifdef LAB_DRIVE
+    int powered = 0;
+    int vehicle = open("/dev/vport0p5", 0);
+    if (vehicle < 0) { NOTE("LAB_VEHICLE_UNAVAILABLE"); _exit(5); }
+    Poll ports[2] = {{fd, 1, 0}, {vehicle, 1, 0}};
+    unsigned char state = PARKED;
+    NOTE("LAB_VEHICLE_READY");
+#endif
     for (;;) {
+#ifdef LAB_DRIVE
+        if (poll(ports, 2, -1) <= 0) _exit(5);
+        if (ports[1].revents) {
+            receive(vehicle, &state, 1);
+            if (powered) car_info(fd, &seq, state);
+        }
+        if (!ports[0].revents) continue;
+#endif
         receive(fd, frame, 1);
         if (frame[0] != 0x16) continue;
         receive(fd, frame + 1, 3);
@@ -73,18 +83,21 @@ void _start(void) {
             unsigned char reply[] = {0x16, seq, 0xe0, 3, 0x13, 1, 0, seq ^ 0xe0 ^ 3 ^ 0x13 ^ 1};
             if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
             seq++;
-            started = 1;
+            awaiting_ack = 1;
             NOTE("LAB_COLD_REPLY");
         }
-        /* Once Android has acknowledged this cold start, the desktop
-         * supply is on for the lifetime of this disposable VM. */
-        if (started && !powered && frame[2] == 0xe0 && frame[3] == 3 &&
+        /* A new Android system server can repeat the boot handshake
+         * while this peer stays alive. Report the supply once per cycle. */
+        if (awaiting_ack && frame[2] == 0xe0 && frame[3] == 3 &&
             frame[4] == 0x13 && frame[5] == 1 && frame[6] == 0 &&
             frame[7] == (frame[1] ^ 0xe0 ^ 3 ^ 0x13 ^ 1)) {
             unsigned char reply[] = {0x16, seq, 0xe0, 2, 0x12, 0, seq ^ 0xe0 ^ 2 ^ 0x12};
             if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
             seq++;
+            awaiting_ack = 0;
+#ifdef LAB_DRIVE
             powered = 1;
+#endif
             NOTE("LAB_DESKTOP_ON");
         }
         /* Remember a powered desktop with FM1 as the previous source.
@@ -97,6 +110,11 @@ void _start(void) {
             seq++;
             NOTE("LAB_DESKTOP_REPLY");
         }
+#ifdef LAB_DRIVE
+        if (powered && frame[2] == 0xe0 && frame[3] == 1 && frame[4] == 0x85 &&
+            frame[5] == (frame[1] ^ 0xe0 ^ 1 ^ 0x85))
+            car_info(fd, &seq, state);
+#endif
         /* The DIPO service polls these before there is a phone. Only reply
          * to the four status queries. No routes, calls or playback state. */
         if (frame[2] == 0xd0 && frame[3] == 1 && frame[5] == (frame[1] ^ 0xd0 ^ 1 ^ frame[4])) {
@@ -115,11 +133,16 @@ void _start(void) {
             NOTE("LAB_VOLUME_REPLY");
         }
 #ifdef LAB_PANEL
-        /* The virtual LCD has no light sensor. Echo only the factory
-         * display setting (automatic, daylight, night) back to micomd. */
-        if (frame[2] == 0xd8 && frame[3] == 2 && frame[4] == 0xa7 && frame[5] <= 2 &&
-            frame[6] == (frame[1] ^ 0xd8 ^ 2 ^ 0xa7 ^ frame[5])) {
-            unsigned char mode = frame[5];
+        /* Advertise the remembered display mode at startup and acknowledge
+         * changes through Setup. The sensor is a separate car-info input. */
+        if (frame[2] == 0xd8) {
+            if (frame[3] == 2 && frame[4] == 0xa7 && frame[5] <= 2 &&
+                frame[6] == (frame[1] ^ 0xd8 ^ 2 ^ 0xa7 ^ frame[5])) {
+                mode = frame[5];
+            } else if (frame[3] != 1 || frame[4] != 0x49 ||
+                       frame[5] != (frame[1] ^ 0xd8 ^ 1 ^ 0x49)) {
+                continue;
+            }
             unsigned char reply[] = {0x16, seq, 0xd8, 2, 0xb7, mode, seq ^ 0xd8 ^ 2 ^ 0xb7 ^ mode};
             if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
             seq++;

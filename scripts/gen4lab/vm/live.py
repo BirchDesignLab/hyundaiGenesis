@@ -1,5 +1,5 @@
 """One private session, a read-only scanout and a fixed touch protocol."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import mmap
 import os
 from pathlib import Path
@@ -73,7 +73,7 @@ def scanout():
         os.close(fd)
 
 
-def serve(folder, port, guest, screen):
+def serve(folder, port, guest, screen, drive=None):
     stop = folder / "stop"
 
     def acknowledge():
@@ -96,6 +96,8 @@ def serve(folder, port, guest, screen):
     shown = bytes(panel.SIZE)
     with (folder / "touch").open("rb", buffering=0) as source:
         while guest.poll() is None and not stop.exists():
+            if drive:
+                drive.tick(time.monotonic(), shown)
             packet = source.read(PACKET.size)
             if packet and len(packet) < PACKET.size:
                 source.seek(-len(packet), 1)
@@ -133,23 +135,33 @@ def serve(folder, port, guest, screen):
                 refresh = now + (0.012 if now - last < 2 else 0.08)
 
 
-def run(folder, args, **options):
+def run(folder, args, drive=None, **options):
     folder.mkdir(mode=0o700, exist_ok=True)
     if (folder / "stop").exists():
         raise RuntimeError("live session cancelled")
     (folder / "touch").touch(exist_ok=False)
     vm, port = socket.socketpair()
-    with vm, port, scanout() as (ram, screen):
+    with vm, port, scanout() as (ram, screen), ExitStack() as stack:
         fd = vm.fileno()
         args = [*args, "-object", f"memory-backend-file,id=labram,size=1024M,share=on,mem-path=/proc/self/fd/{ram}",
                 "-machine", "memory-backend=labram,dump-guest-core=off",
                 "-chardev", f"socket,id=live,fd={fd}", "-device",
                 "virtserialport,bus=boardserial.0,nr=3,chardev=live,name=live"]
         options["pass_fds"] = (*options["pass_fds"], fd, ram)
+        if drive:
+            gps, state = drive.connect(stack, folder)
+            args += ["-chardev", f"socket,id=gps,fd={gps.fileno()}", "-device",
+                     "virtconsole,bus=boardserial.0,nr=4,chardev=gps",
+                     "-chardev", f"socket,id=vehicle,fd={state.fileno()}", "-device",
+                     "virtserialport,bus=boardserial.0,nr=5,chardev=vehicle,name=vehicle"]
+            options["pass_fds"] += (gps.fileno(), state.fileno())
         with subprocess.Popen(args, **options) as guest:
             vm.close()
+            if drive:
+                gps.close()
+                state.close()
             try:
-                serve(folder, port, guest, screen)
+                serve(folder, port, guest, screen, drive)
             except (EOFError, ConnectionError):
                 if not (folder / "stop").exists() and guest.poll() is None:
                     guest.wait(timeout=5)

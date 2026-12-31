@@ -34,7 +34,7 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def peripherals(run, mesa, interactive=False):
+def peripherals(run, mesa, interactive=False, drive=False):
     # Only ABI dependencies from this exact system.img are used for linking.
     libraries = ["libdl.so", "libc.so", "liblog.so"]
     if mesa:
@@ -55,11 +55,14 @@ def peripherals(run, mesa, interactive=False):
     subprocess.run([*cc, "-fPIC", "-shared", "-Wl,-soname,gralloc.virt.so",
                     "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog"],
                    env=env, cwd=run, check=True)
-    services = [("labcan", "can_sink.c"), ("labboot", "coldboot.c"), ("labalarm", "alarm.c")]
+    services = [("labcan", "can_sink.c"), ("labboot", "coldboot.c"),
+                ("labalarm", "alarm.c"), ("labspi", "spi_sink.c")]
     if interactive:
         services.append(("labtouch", "touch.c"))
     for name, source in services:
         flags = ["-DLAB_PANEL"] if name == "labboot" and interactive else []
+        if name == "labboot" and drive:
+            flags.append("-DLAB_DRIVE")
         subprocess.run([*cc, *flags, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
                         "-o", name, board.HERE / source, "-L.", "-lc"],
                        env=env, cwd=run, check=True)
@@ -71,9 +74,10 @@ def peripherals(run, mesa, interactive=False):
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-Wl,-soname,libGLES_lab.so", "-o", "libGLES_lab.so",
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
         gpu = (run / "libGLES_lab.so").read_bytes()
-    return ((run / "gralloc.virt.so").read_bytes(), (run / "labcan").read_bytes(),
-            (run / "labboot").read_bytes(), (run / "labalarm").read_bytes(), gpu,
-            (run / "labtouch").read_bytes() if interactive else None)
+    return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
+                coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
+                spi=(run / "labspi").read_bytes(), gpu=gpu,
+                touch=(run / "labtouch").read_bytes() if interactive else None)
 
 
 def command(run, card, edited=False, panel_fd=None, gpu_fd=None):
@@ -159,7 +163,7 @@ def graphics(log, enabled):
 
 
 @contextmanager
-def log_pipe(path):
+def log_pipe(path, observe=None):
     """Keep emulated UART writes off the Windows filesystem hot path."""
     errors = []
     with path.open("xb", buffering=8192) as target:
@@ -170,6 +174,8 @@ def log_pipe(path):
                 with os.fdopen(reader, "rb", buffering=0) as source:
                     while chunk := source.read(65536):
                         target.write(chunk)
+                        if observe:
+                            observe(chunk)
             except OSError as exc:
                 errors.append(exc)
 
@@ -186,16 +192,16 @@ def log_pipe(path):
 
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
-         start="map", clock_offset=None):
+         start="map", clock_offset=None, drive=None):
     device_tree(run)
-    driver, sink, coldboot, alarm, gpu, touch = peripherals(run, mesa, session is not None)
+    devices = peripherals(run, mesa, session is not None, drive is not None)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    extra = board.additions(driver, sink, coldboot, alarm, fstab, home, gpu, touch, start)
+    extra = board.additions(**devices, fstab=fstab, home=home, start=start, drive=drive is not None)
     (run / "boot.cpio").write_bytes(ramdisk + extra)
-    with (log_pipe(log) as output, log_pipe(log.with_suffix(".reads")) as reads,
+    with (log_pipe(log, drive.observe if drive else None) as output, log_pipe(log.with_suffix(".reads")) as reads,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)
@@ -210,7 +216,7 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
             outcome = subprocess.run(timed, **options)
         else:
             folder = live.directory(LAB / "runs", session)
-            outcome = live.run(folder, timed, **options)
+            outcome = live.run(folder, timed, drive=drive, **options)
             if (folder / "stop").exists() and outcome.returncode in (-15, 143):
                 return False
     if outcome.returncode not in (0, 124):

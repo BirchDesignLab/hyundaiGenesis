@@ -2,6 +2,15 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · Home stability and a simulated drive
+
+- Synced main after [PR #2](https://github.com/BirchDesignLab/hyundaiGenesis/pull/2) merged. Removed the merged local branch and continued on `codex/gen4-home-workbench`. All work stayed on the PC.
+- Replayed the [earlier system server crash](docs/head-unit-vm.md#one-hour-home-test) at 41:49–41:50 from guest boot. Neither of the matched stationary hours reproduced it. Stock delivered 1,668 previews and edited delivered 1,678. Both had 60 minute broadcasts. The unattended runner now checks the whole session, preserves restarts and handles the 12-hour clock and split log tags.
+- Started the two stock guest services behind the radio and telematics retries. Added a read-only sink for the simulated secondary controller output and tested repeated virtual power handshakes. Two [further hours](docs/head-unit-vm.md#one-hour-with-simulated-inputs) each included one drive and a parked period. The edited run delivered 1,656 previews. The stock run with the new sink delivered 1,677 with no radio retries, telematics setup errors or failed SPI writes.
+- [Drive on factory Home](docs/head-unit-vm.md#drive-on-factory-home) now follows the local G45 road geometry with simulated GPS, Drive, Park, motion, parking brake and lights. G45 showed the turn onto Leforge Road and a peak of 46.8 km/h. Parked views confirmed 790 exact Night palette changes and 886 in daylight. An [offline slider](docs/head-unit-vm.md#repeat-and-inspect-a-drive) compares eight stages.
+- The edited desktop controls opened full-screen Map and returned to Home on the same street. With drive inputs disabled, the stock display below the clock matched the stationary baseline pixel for pixel. Verification covered 147 Python tests on Linux, 146 on Windows with one Linux-only skip, 12 Node tests, alarm, controller and Mesa smoke tests and the public scan.
+- The old crash remains unexplained. An intermittent CarPlay speech-volume failure recurred on one short stock boot and recovered. Next, repeat longer matched sessions with the same board and compare Home behavior against owner observations. No phone, physical card or vehicle access.
+
 ## 2026-12-31 · PR #2 handoff and one-hour Home test
 
 - [PR #2](https://github.com/BirchDesignLab/hyundaiGenesis/pull/2) covers the offline studio, isolated Android VM, interactive factory Home and G45 map comparisons. See [the workbench instructions](docs/head-unit-vm.md#open-the-live-panel) and [performance measurements](docs/head-unit-vm.md#desktop-performance).
