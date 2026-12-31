@@ -2,6 +2,11 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-30 · Virtual board and controller startup
+
+- Rechecked all 680 payloads and the manifest in the virtual card. Started the stock DIPO daemon and added a cold-boot power cycle to the guest board using E543's own resume utility. Android reached boot complete, ModeManager reported ready and MicomService started its packet thread. The original display mode exception disappeared in the stock run. [V]
+- The Micom socket was still offline. A CAN client exception and a native navigation crash remained. No skin reads in 433 virtual card requests. The [VM notes](docs/head-unit-vm.md) separate these measurements from the first paired tests.
+
 ## 2026-12-30 · Android VM and paired G45 startup tests
 
 - Built an [isolated QEMU board](docs/head-unit-vm.md) in Ubuntu on WSL2. The owner approved the local tools and Google emulator kernel. The E543 root archive and system image came from the verified stock download. Added a guest display module and board files for an 800 × 480 framebuffer and two read-only virtual disks.

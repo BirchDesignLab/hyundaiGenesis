@@ -17,7 +17,13 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 | Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold`. No SD identity or controller response is supplied. |
 | Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
 
-## Evidence from the runs
+## Bringing up the vehicle services
+
+The virtual board now starts E543's `dipod`. With the observer running, Android reached a wait for the board's suspend service. The guest [power script](../scripts/gen4lab/vm/labpower.sh) uses the stock resume utility for the two transitions on a cold boot. It has no hibernation disk. The framework then reported ModeManager ready, the Micom packet thread started and `sys.boot_completed` reached 1. The probe reads this property without setting it. [V]
+
+The first stock test after that change passed the display mode lookup. The Micom socket was still disconnected and the System UI CAN client threw an exception. Navigation suffered a native crash. The trace contained 433 virtual card reads and zero overlaps with the four skins. [V]
+
+## Initial runs before the power service
 
 1. The stock card passed a complete read-back of its manifest and 680 payloads by path, length and CRC32. The private studio experiment was rebuilt from its recipe and compared with the staged files. The temporary QCOW2 child differed by exactly 216 bytes across the disk, all in the expected road colours, 54 per file. The manifest remained stock. [V]
 2. The guest mounted the volume at `/mnt/extsd`. A shell probe read `STD4.NAM.HMC.260811.e7025f2`. Separately, the app logged its own comparison with `BIN/G45/Navi_Version_New.txt`. Android reported the navigation activity resuming and the navigation service starting. [V]

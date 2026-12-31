@@ -26,6 +26,14 @@ def observations(raw):
         "zygote": "Zygote Accepting command socket connections" in log,
         "screen": "LabDisplay 800x480 RGB565" in log,
         "softwareGL": "Android PixelFlinger" in log,
+        "dipoReady": "Dipo service is now ready" in log,
+        "powerResumed": "LAB_RESUMED" in log,
+        "modeManagerReady": "ModeManagerService System Ready" in log,
+        "micomThreadStarted": "Packet Runner Thread started" in log,
+        "micomInitialized": "Micom initialized" in log,
+        "bootCompleted": bool(re.search(r"\bBoot=1\b", log)),
+        "displayModeException": "ModeManagerState.convertToMicomAVMode(" in log,
+        "canClientException": "CanSocketClient.sendCommand(" in log,
         "packageManager": "Service package: found" in log,
         "navigationProcess": "Start proc com.mnsoft.navi " in log,
         "cardMount": bool(re.search(r"/dev/block/vold/\d+:\d+ /mnt/extsd vfat ro,", log)),
@@ -152,7 +160,7 @@ def main():
         observed = result["observed"]
         if with_card:
             result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
-        if observed["micomCrash"] or observed["navigationCrash"]:
+        if observed["micomCrash"] or observed["navigationCrash"] or observed["canClientException"]:
             result["status"] = "crash observed"
         elif (not observed["activityCreated"] or not observed["probeFinished"]
               or (with_card and (not observed["cardMount"] or not observed["shellReadVersion"]

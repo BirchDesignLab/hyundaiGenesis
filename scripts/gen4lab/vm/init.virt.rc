@@ -18,6 +18,15 @@ on fs
     symlink /dev/console /dev/log/vcrm
     write /dev/kmsg "lab-fs-ready"
 
+# E543 constructs the DIPO observer before it can notify the Micom services.
+service dipod /system/bin/dipod
+
+# Android calls this service while the framework waits for the power cycle.
+service suspend /system/bin/sh /labpower.sh
+    disabled
+    oneshot
+    console
+
 service labcheck /system/bin/sh /labcheck.sh
     console
     user shell

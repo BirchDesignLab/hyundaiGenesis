@@ -9,6 +9,7 @@ do
     echo LAB_STATE_$sec
     echo Product=$(getprop ro.build.product)
     echo Zygote=$(getprop init.svc.zygote)
+    echo Dipo=$(getprop init.svc.dipod)
     echo Boot=$(getprop sys.boot_completed)
     echo Qemu=$(getprop ro.kernel.qemu)
     service check SurfaceFlinger

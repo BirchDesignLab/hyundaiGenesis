@@ -111,6 +111,16 @@ class MediaTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
+    def test_manager_readiness_is_separate_from_a_controller_connection(self):
+        log = (b"Dipo service is now ready.\nLAB_RESUMED\nModeManagerService System Ready\n"
+               b"MicomService Packet Runner Thread started\nBoot=1\nMicomService connection setup error")
+        observed = gen4_vm.observations(log)
+        for field in ("dipoReady", "powerResumed", "modeManagerReady", "micomThreadStarted", "bootCompleted"):
+            self.assertTrue(observed[field])
+        self.assertFalse(observed["micomInitialized"])
+        self.assertFalse(observed["displayModeException"])
+        self.assertTrue(gen4_vm.observations(log + b"\nMicomService Micom initialized")["micomInitialized"])
+
     def test_probe_and_preboot_do_not_count_as_loader(self):
         raw = (b"ActivityManager Start proc com.mnsoft.navi for broadcast\nLAB_MEDIA_READ\n"
                + gen4_vm.resources.NAV.encode() + b"\nLAB_MEDIA_END\nLAB_LAUNCH\n"

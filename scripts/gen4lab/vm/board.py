@@ -86,6 +86,7 @@ def additions(driver, fstab=None, home=False):
         files.append(("labvold.fstab", storage(fstab), 0o100644))
         files.append(("labvolume.sh", (HERE / "labvolume.sh").read_bytes(), 0o100644))
     files.extend([("init.virt.rc", config.encode("ascii"), 0o100644),
+                  ("labpower.sh", (HERE / "labpower.sh").read_bytes(), 0o100644),
                   ("labcheck.sh", (HERE / "labcheck.sh").read_bytes(), 0o100644),
                   ("TRAILER!!!", b"", 0)])
     return b"".join(entry(name, data, i, mode)
