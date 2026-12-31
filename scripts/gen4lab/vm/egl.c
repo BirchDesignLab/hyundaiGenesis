@@ -5,6 +5,7 @@ extern int open(const char *, int, ...);
 extern int close(int);
 extern int read(int, void *, unsigned);
 extern int write(int, const void *, unsigned);
+extern void *memcpy(void *, const void *, unsigned);
 extern int __android_log_print(int, const char *, const char *, ...);
 #define LOG(...) __android_log_print(4, "LabEGL", __VA_ARGS__)
 typedef unsigned U;
@@ -22,7 +23,7 @@ extern void ANativeWindow_acquire(void *);
 extern void ANativeWindow_release(void *);
 static void *display;
 enum { WINDOW = 256 };
-static unsigned char pixels[480][800][4];
+static unsigned char pixels[480 * 800 * 4];
 
 static int transfer(int output, void *data, U n) {
     char *p = data;
@@ -35,17 +36,39 @@ static int transfer(int output, void *data, U n) {
     return 1;
 }
 
-static U request(Call cmd, const void *data, void *out, U limit) {
+static U exchange(Call cmd, const void *data, void *out, U limit) {
     U reply[2];
     if (port < 0 || cmd.bytes > 16 * 1024 * 1024) return 0;
     if (!transfer(1, &cmd, sizeof(cmd)) || !transfer(1, (void *)data, cmd.bytes) ||
-        !transfer(0, reply, sizeof(reply)) || reply[1] > limit || !transfer(0, out, reply[1])) {
+        !transfer(0, reply, sizeof(reply)) || reply[1] > limit ||
+        (cmd.op == 51 && !((reply[0] == 1 && reply[1] == limit) || (reply[0] == 2 && !reply[1]))) ||
+        !transfer(0, out, reply[1])) {
         LOG("transport failed on %u", cmd.op);
         close(port);
         port = -1;
         return 0;
     }
     return reply[0];
+}
+
+#include "gl_batch.inc"
+static U pending;
+
+static U request(Call cmd, const void *data, void *out, U limit) {
+    if (port < 0 || cmd.bytes > 16 * 1024 * 1024 || (cmd.bytes && !data)) return 0;
+    U size = sizeof(cmd) + cmd.bytes;
+    int defer = cmd.op < sizeof(can_batch) && can_batch[cmd.op] && !out && !limit && size <= sizeof(queue);
+    if (pending && (!defer || pending + size > sizeof(queue))) {
+        U bytes = pending;
+        pending = 0;
+        if (!exchange((Call){.op=50, .bytes=bytes}, queue, 0, 0)) return 0;
+    }
+    if (!defer) return exchange(cmd, data, out, limit);
+    /* The application can immediately reuse stack memory and client arrays. */
+    memcpy(queue + pending, &cmd, sizeof(cmd));
+    if (cmd.bytes) memcpy(queue + pending + sizeof(cmd), data, cmd.bytes);
+    pending += size;
+    return 0;
 }
 
 typedef struct { U rgba, depth, stencil, samples; } Config;
@@ -150,6 +173,7 @@ int eglCreateContext(int d, int id, int shared, const int *attrs) {
     if (!d || shared || id < 1 || id > MODES || version != 2 || port >= 0)
         return fail(0x3009);
     port = open("/dev/vport0p2", 2);
+    pending = 0;
     if (port < 0) { LOG("port unavailable"); return fail(0x3003); }
     Config c = modes[id - 1];
     if (!request((Call){1, 0, {c.rgba, c.depth, c.stencil, c.samples}}, 0, 0, 0)) {
@@ -213,21 +237,19 @@ int eglSwapBuffers(int d, int s) {
     static U posted;
     if (!d || !s || !request((Call){.op=3}, 0, 0, 0)) return fail(0x300d);
     if (!(s & WINDOW)) return 1;
-    if (!display || !request((Call){.op=6}, 0, pixels, sizeof(pixels))) return fail(0x300d);
+    if (!display) return fail(0x300d);
     Buffer b;
     if (ANativeWindow_lock(display, &b, 0)) return fail(0x300b);
     int valid = b.bits && b.width == 800 && b.height == 480 && b.stride >= 800 &&
                 b.stride <= 4096 && (b.format == 1 || b.format == 4);
     if (valid) {
-        for (int y = 0; y < 480; ++y) {
-            for (int x = 0; x < 800; ++x) {
-                const unsigned char *p = pixels[479-y][x];
-                int pos = y*b.stride+x;
-                if (b.format == 4)
-                    ((unsigned short *)b.bits)[pos] = ((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3);
-                else
-                    ((U *)b.bits)[pos] = p[0] | ((U)p[1]<<8) | ((U)p[2]<<16) | ((U)p[3]<<24);
-            }
+        U bpp = b.format == 4 ? 2 : 4;
+        valid = request((Call){51, 0, {b.format}}, 0, pixels, 480 * 800 * bpp);
+        /* Android can rotate its window buffers even if GL output repeats. */
+        if (valid) {
+            if (b.stride == 800) memcpy(b.bits, pixels, 480 * 800 * bpp);
+            else for (U y = 0; y < 480; ++y)
+                memcpy((unsigned char *)b.bits + y*b.stride*bpp, pixels + y*800*bpp, 800*bpp);
         }
     }
     if (ANativeWindow_unlockAndPost(display) || !valid) return fail(0x300b);

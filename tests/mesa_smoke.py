@@ -20,9 +20,12 @@ class SoftwareGraphics(unittest.TestCase):
               peer.makefile("rb") as stream):
             peer.settimeout(25)
 
-            def call(op, *args, data=b""):
+            def packet(op, *args, data=b""):
                 header = mesa.HEADER.pack(op, len(data), *args, *([0] * (10 - len(args))))
-                peer.sendall(header + data)
+                return header + data
+
+            def call(op, *args, data=b""):
+                peer.sendall(packet(op, *args, data=data))
                 result, size = struct.unpack("<II", stream.read(8))
                 self.assertLessEqual(size, mesa.LIMIT)
                 if not size:
@@ -52,9 +55,10 @@ class SoftwareGraphics(unittest.TestCase):
             scalar("UseProgram", program)
             scalar("ClearColor", 0, 0, 0, 0x3f800000)
             scalar("Clear", 0x4000)
-            call(40, 0, 2, 0x1406, 0, 0, 0, 0, data=struct.pack("<6f", -1, -1, 1, -1, 0, 1))
-            call(44, 0, 1)
-            call(42, 4, 3, 0x1403, 0, 0, data=struct.pack("<3H", 0, 1, 2))
+            draw = (packet(40, 0, 2, 0x1406, 0, 0, 0, 0, data=struct.pack("<6f", -1, -1, 1, -1, 0, 1))
+                    + packet(44, 0, 1)
+                    + packet(42, 4, 3, 0x1403, 0, 0, data=struct.pack("<3H", 0, 1, 2)))
+            self.assertEqual(call(50, data=draw), 1)
             call(3)
             pixels = call(6)
             self.assertEqual(len(pixels), 800 * 480 * 4)
@@ -64,7 +68,15 @@ class SoftwareGraphics(unittest.TestCase):
             self.assertTrue(190000 < pixels.count(green) < 193000)
             center = 4 * (240*800 + 400)
             self.assertEqual(pixels[center:center + 4], green)
+            self.assertEqual(call(52, 400, 240, 1, 1, 0x1908, 0x1401, 4), green)
+            self.assertEqual(call(5), 0)
             self.assertEqual(pixels[-4:], bytes((0, 0, 0, 255)))
+            self.assertEqual(call(51, 4), mesa.window_pixels(pixels, 4))
+            self.assertEqual(call(51, 4), 2)
+            self.assertEqual(call(51, 1), mesa.window_pixels(pixels, 1))
+            self.assertEqual(call(51, 1), 2)
+            scalar("Clear", 0x4000)
+            self.assertEqual(call(51, 4), bytes(800 * 480 * 2))
             call(2)
 
 

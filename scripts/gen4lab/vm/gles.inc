@@ -1,11 +1,10 @@
 /* ES2 state for one context. Client pointers are local to the ARM guest.
  * Vertex and index data travel as bounded copies to Mesa buffer objects. */
 extern U strlen(const char *);
-extern void *memcpy(void *, const void *, U);
 extern void *malloc(U);
 extern void free(void *);
 enum { MAX_TRANSFER = 16*1024*1024, ARRAY = 0x8892, ELEMENT = 0x8893 };
-static U unpack = 4, array, element;
+static U pack = 4, unpack = 4, array, element;
 
 void glGetIntegerv(U key, int *v) { request((Call){7, 0, {key}}, 0, v, 4096); }
 void glGetFloatv(U key, float *v) { request((Call){8, 0, {key}}, 0, v, 4096); }
@@ -34,9 +33,11 @@ void glBufferSubData(U target, U offset, U bytes, const void *data) {
     if (data) request((Call){13, bytes, {target, bytes, offset}}, data, 0, 0);
 }
 void glPixelStorei(U key, U value) {
-    if (key == 0x0cf5 && (value == 1 || value == 2 || value == 4 || value == 8)) unpack = value;
+    if (value != 1 && value != 2 && value != 4 && value != 8) return;
+    if (key == 0x0cf5) unpack = value;
+    if (key == 0x0d05) pack = value;
 }
-static U image_bytes(U w, U h, U fmt, U type) {
+static U image_bytes(U w, U h, U fmt, U type, U alignment) {
     if (w > 4096 || h > 4096 || !w || !h) return 0;
     U bpp = 0;
     if (type == 0x1401) {
@@ -47,15 +48,22 @@ static U image_bytes(U w, U h, U fmt, U type) {
     } else if ((fmt == 0x1907 && type == 0x8363) ||
                (fmt == 0x1908 && (type == 0x8033 || type == 0x8034))) bpp = 2;
     U row = w*bpp;
-    return ((row + unpack - 1) & ~(unpack - 1))*(h-1) + row;
+    return ((row + alignment - 1) & ~(alignment - 1))*(h-1) + row;
+}
+void glReadPixels(U x, U y, U w, U h, U fmt, U type, void *p) {
+    static int logged;
+    U bytes = image_bytes(w, h, fmt, type, pack);
+    if (!logged++) LOG("read pixels %ux%u %x %x", w, h, fmt, type);
+    if (p && bytes && w <= 800 && h <= 480 && x <= 800-w && y <= 480-h)
+        request((Call){52, 0, {x, y, w, h, fmt, type, pack}}, 0, p, bytes);
 }
 void glTexImage2D(U t, U level, U internal, U w, U h, U border, U fmt, U type, const void *p) {
-    U bytes = image_bytes(w, h, fmt, type);
+    U bytes = image_bytes(w, h, fmt, type, unpack);
     if (bytes && !border)
         request((Call){14, p ? bytes : 0, {t, level, internal, 0, w, h, fmt, type, unpack}}, p, 0, 0);
 }
 void glTexSubImage2D(U t, U level, U x, U y, U w, U h, U fmt, U type, const void *p) {
-    U bytes = image_bytes(w, h, fmt, type);
+    U bytes = image_bytes(w, h, fmt, type, unpack);
     if (bytes && p) request((Call){15, bytes, {t, level, x, y, w, h, fmt, type, unpack}}, p, 0, 0);
 }
 void glCompressedTexImage2D(U t, U level, U fmt, U w, U h, U border, U n, const void *p) {

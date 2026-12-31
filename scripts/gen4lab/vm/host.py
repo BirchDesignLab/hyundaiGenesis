@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import threading
 
 from . import board, live
 
@@ -12,7 +13,7 @@ ROOT = board.HERE.parents[2]
 LAB = ROOT / "private/gen4/arm-lab"
 KERNEL = LAB / "kernel/arm-3.18"
 QEMU = LAB / "vm/usr/bin/qemu-system-arm"
-MACHINE = ["-machine", "virt", "-cpu", "cortex-a15", "-m", "1024", "-smp", "2"]
+MACHINE = ["-machine", "virt", "-cpu", "cortex-a15", "-m", "1024", "-smp", "4"]
 HEADLESS = ["-no-user-config", "-nodefaults", "-display", "none", "-nic", "none", "-monitor", "none"]
 LIBS = "/vm/usr/lib/x86_64-linux-gnu:/vm/lib/x86_64-linux-gnu"
 
@@ -63,7 +64,8 @@ def peripherals(run, mesa, interactive=False):
                        env=env, cwd=run, check=True)
     gpu = None
     if mesa:
-        from .mesa import scalar_wrappers
+        from .mesa import batch_header, scalar_wrappers
+        (run / "gl_batch.inc").write_text(batch_header(), encoding="ascii")
         (run / "gl_calls.inc").write_text("\n".join(scalar_wrappers()) + "\n", encoding="ascii")
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-Wl,-soname,libGLES_lab.so", "-o", "libGLES_lab.so",
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
@@ -154,6 +156,33 @@ def graphics(log, enabled):
             raise RuntimeError("Mesa worker failed, inspect the private .mesa file")
 
 
+@contextmanager
+def log_pipe(path):
+    """Keep emulated UART writes off the Windows filesystem hot path."""
+    errors = []
+    with path.open("xb", buffering=8192) as target:
+        reader, writer = os.pipe()
+
+        def drain():
+            try:
+                with os.fdopen(reader, "rb", buffering=0) as source:
+                    while chunk := source.read(65536):
+                        target.write(chunk)
+            except OSError as exc:
+                errors.append(exc)
+
+        with os.fdopen(writer, "wb", buffering=0) as stream:
+            pump = threading.Thread(target=drain)
+            pump.start()
+            try:
+                yield stream
+            finally:
+                stream.close()
+                pump.join()
+        if errors:
+            raise errors[0]
+
+
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None):
     device_tree(run)
     driver, sink, coldboot, gpu, touch = peripherals(run, mesa, session is not None)
@@ -162,7 +191,7 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
     (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home, gpu, touch))
-    with (log.open("xb") as output, log.with_suffix(".reads").open("xb") as reads,
+    with (log_pipe(log) as output, log_pipe(log.with_suffix(".reads")) as reads,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)

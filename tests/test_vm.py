@@ -14,6 +14,19 @@ from gen4lab.vm import board, host, media, mesa, panel
 
 
 class BoardTests(unittest.TestCase):
+    def test_serial_pipe_keeps_partial_tail_and_refuses_overwrite(self):
+        payload = b"\x00log\xff" * 30001
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "serial"
+            with host.log_pipe(path) as target:
+                # A pipe can accept a partial write.
+                remaining = memoryview(payload)
+                while remaining:
+                    remaining = remaining[target.write(remaining):]
+            self.assertEqual(path.read_bytes(), payload)
+            with self.assertRaises(FileExistsError), host.log_pipe(path):
+                self.fail("overwrote a capture")
+
     def test_panel_rejects_partial_frames_and_preserves_rgb_order(self):
         with self.assertRaises(ValueError):
             panel.png(bytes(panel.SIZE - 1))
@@ -95,6 +108,31 @@ class BoardTests(unittest.TestCase):
 
 
 class GraphicsTests(unittest.TestCase):
+    def test_batch_order_bounds_and_synchronous_calls(self):
+        def packet(op, body=b""):
+            return mesa.HEADER.pack(op, len(body), *range(10)) + body
+
+        data = packet(40, b"odd") + packet(44) + packet(41)
+        self.assertEqual([(op, payload) for op, _, payload in mesa.unpack_batch(data)],
+                         [(40, b"odd"), (44, b""), (41, b"")])
+        for bad in (b"", data[:-1], packet(40, b"data")[:-1], packet(50, data),
+                    packet(51), packet(52), packet(5), packet(9999), packet(40, bytes(mesa.BATCH_LIMIT))):
+            with self.assertRaises(ValueError):
+                list(mesa.unpack_batch(bad))
+        for op, (name, _) in enumerate(mesa.SCALARS, 100):
+            self.assertEqual(op in mesa.BATCHABLE, name not in ("Flush", "Finish"))
+
+    def test_window_format_matches_the_guest_truncation_and_row_order(self):
+        row = bytes(c for v in range(800) for c in (v % 256, (v * 5) % 256, (v * 7) % 256, 127))
+        rgba = row + bytes(479 * 800 * 4)
+        self.assertEqual(mesa.window_pixels(rgba, 1), bytes(479 * 800 * 4) + row)
+        expected = b"".join(struct.pack("<H", ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
+                            for r, g, b, _ in struct.iter_unpack("4B", row))
+        self.assertEqual(mesa.window_pixels(rgba, 4), bytes(479 * 800 * 2) + expected)
+        for data, fmt in ((rgba[:-1], 4), (rgba, 3)):
+            with self.assertRaises(ValueError):
+                mesa.window_pixels(data, fmt)
+
     def test_same_frames_can_rule_out_three_control_palettes(self):
         stock = b"\xff" * panel.SIZE
         edited = b"\x00\xf8" + stock[2:]
@@ -207,6 +245,22 @@ class GraphicsTests(unittest.TestCase):
 
 
 class MediaTests(unittest.TestCase):
+    def test_prefetched_blocks_keep_fragment_order_and_support_cancellation(self):
+        card = object.__new__(media.VirtualCard)
+        card.csize, card.data_off = 2, 0
+        card.chain = lambda _: iter(range(21, 1, -1))
+        source = bytes(range(40))
+        with tempfile.TemporaryFile() as card.f, media.ThreadPoolExecutor(3) as pool:
+            def read_at(fd, size, offset):
+                self.assertEqual(fd, card.f.fileno())
+                return source[offset:offset + size]
+
+            with patch.object(media.os, "pread", read_at, create=True):
+                result = list(card.blocks(21, 39, pool))
+                self.assertEqual(result, [source[i:i+2] for i in range(38, 0, -2)] + [source[:1]])
+                with self.assertRaises(InterruptedError):
+                    list(card.blocks(21, 39, pool, Path.cwd()))
+
     def test_mbr_is_for_a_single_32gb_virtual_file(self):
         mbr = media.mbr()
         self.assertEqual(len(mbr), 512)
@@ -239,6 +293,13 @@ class MediaTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
+    def test_live_gate_and_controller_stages_are_independent(self):
+        raw = b"LAB_TTY_HELLO\nFUNC : CPU_BOOT_MODE(0x3)\nLAB_DESKTOP_ON\nLAB_BOOT_TIMEOUT"
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["ttyGreeting"] and result["desktopPowered"] and result["bootWaitExpired"])
+        self.assertEqual(result["bootModeRequests"], 1)
+        self.assertFalse(result["supplyReceived"] or result["bootReady"] or result["launcherRequested"])
+
     def test_replies_do_not_prove_consumption_or_hide_errors(self):
         raw = b"LAB_DESKTOP_REPLY\n" + 4 * b"LAB_VOLUME_REPLY\n"
         result = gen4_vm.observations(raw)

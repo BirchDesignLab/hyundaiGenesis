@@ -3,6 +3,7 @@ import ctypes as c
 import os
 import struct
 import sys
+import time
 
 
 I, P, F = c.c_int, c.c_void_p, c.c_float
@@ -33,6 +34,31 @@ def require(condition):
     if not condition:
         raise ValueError("invalid graphics command payload")
 
+
+# Same truncation as the ARM window copy, with one lookup per channel.
+RED = bytes(v & 0xf8 for v in range(256))
+GREEN_HI = bytes(v >> 5 for v in range(256))
+GREEN_LO = bytes((v & 0x1c) << 3 for v in range(256))
+BLUE = bytes(v >> 3 for v in range(256))
+
+
+def window_pixels(rgba, fmt):
+    """Flip the fixed ES surface into Android row order and pack its window format."""
+    require(len(rgba) == 800 * 480 * 4 and fmt in (1, 4))
+    width = 800 * 4
+    rows = b"".join(rgba[end - width:end] for end in range(len(rgba), 0, -width))
+    if fmt == 1:
+        return rows
+    size = 800 * 480
+    data = bytearray(2 * size)
+    green = rows[1::4]
+    lo = int.from_bytes(rows[2::4].translate(BLUE), "little") | int.from_bytes(green.translate(GREEN_LO), "little")
+    hi = int.from_bytes(rows[::4].translate(RED), "little") | int.from_bytes(green.translate(GREEN_HI), "little")
+    data[::2] = lo.to_bytes(size, "little")
+    data[1::2] = hi.to_bytes(size, "little")
+    return data
+
+
 # Fixed API, no guest-specified symbols, addresses or function signatures.
 SCALARS = (
     ("ClearColor", "ffff"), ("Clear", "i"), ("Viewport", "iiii"),
@@ -55,6 +81,30 @@ SCALARS = (
     ("BlendEquationSeparate", "ii"), ("SampleCoverage", "fi"),
     ("VertexAttrib4f", "iffff"), ("CopyTexSubImage2D", "iiiiiiii"),
 )
+
+
+BATCH_LIMIT = 256 * 1024
+BATCHABLE = {11, 12, 13, 14, 15, 16, 22, 27, 30, 31, 32, 40, 41, 42, 43, 44}
+BATCHABLE.update(op for op, (name, _) in enumerate(SCALARS, 100) if name not in ("Finish", "Flush"))
+
+
+def batch_header():
+    # Share the list with the ARM driver. Queries and barriers always wait.
+    entries = ", ".join(f"[{op}]=1" for op in sorted(BATCHABLE))
+    return (f"static const unsigned char can_batch[] = {{{entries}}};\n"
+            f"static unsigned char queue[{BATCH_LIMIT}];\n")
+
+
+def unpack_batch(data):
+    require(0 < len(data) <= BATCH_LIMIT)
+    pos = 0
+    while pos < len(data):
+        require(len(data) - pos >= HEADER.size)
+        op, size, *args = HEADER.unpack_from(data, pos)
+        pos += HEADER.size
+        require(op in BATCHABLE and size <= len(data) - pos)
+        yield op, args, data[pos:pos + size]
+        pos += size
 
 
 def scalar_wrappers():
@@ -97,6 +147,8 @@ class Renderer:
         self.ctx = self.surface = None
         self.frames = 0
         self.draws = 0
+        self.commands = self.requests = self.returned = self.repeats = 0
+        self.first_frame = None
         self.uploads = {}
 
     def fn(self, name, result, *args):
@@ -118,6 +170,7 @@ class Renderer:
 
     def start(self, rgba, depth, stencil, samples):
         self.close()
+        self.previous = None
         self.uploads.clear()
         if rgba not in (0, 1) or depth not in (0, 16, 24, 32) or stencil not in (0, 8) or samples not in (0, 4):
             return 0
@@ -281,22 +334,50 @@ class Renderer:
             return 1, b""
         if not self.ctx:
             raise ValueError("missing ES context")
+        if op == 50:
+            for code, args, body in unpack_batch(data):
+                self.execute(code, args, body)
+                self.commands += 1
+            return 1, b""
         if op == 3:
             self.fn("glFinish", None)()
             self.frames += 1
+            if self.first_frame is None:
+                self.first_frame = time.monotonic()
             if self.frames <= 3 or self.frames % 100 == 0:
-                log("frame", self.frames, "draws", self.draws)
+                log("frame", self.frames, "draws", self.draws, "seconds", round(time.monotonic() - self.first_frame, 3),
+                    "requests", self.requests, "commands", self.commands)
             return 1, b""
         if op == 4:
             label = self.fn("glGetString", c.c_char_p, I)(a[0]) or b""
             return 1, label[:8191] + b"\0"
         if op == 5:
             return self.fn("glGetError", I)(), b""
-        if op == 6:
+        if op == 52:
+            # ES client readback for the launcher preview, in GL row order.
+            x, y, w, h, fmt, dtype, pack = a[:7]
+            require(not data and w and h and x + w <= 800 and y + h <= 480)
+            size = pixel_size(w, h, fmt, dtype, pack)
+            dst = c.create_string_buffer(size)
+            self.fn("glPixelStorei", None, I, I)(0x0d05, pack)
+            self.fn("glReadPixels", None, I, I, I, I, I, I, P)(x, y, w, h, fmt, dtype, dst)
+            self.fn("glPixelStorei", None, I, I)(0x0d05, 4)
+            return 1, dst.raw
+        if op in (6, 51):
             # A single, fixed-size read from our own offscreen color buffer.
             dst = c.create_string_buffer(800 * 480 * 4)
             self.fn("glReadPixels", None, I, I, I, I, I, I, P)(0, 0, 800, 480, 0x1908, 0x1401, dst)
-            return 1, dst.raw
+            pixels = dst.raw
+            if op == 6:
+                return 1, pixels
+            require(not data and a[0] in (1, 4))
+            # Reuse only an exact match in the same context and format.
+            current = (a[0], pixels)
+            if self.previous == current:
+                self.repeats += 1
+                return 2, b""
+            self.previous = current
+            return 1, window_pixels(pixels, a[0])
         if op in (7, 8, 9):
             name = ("glGetIntegerv", "glGetFloatv", "glGetBooleanv")[op - 7]
             out = c.create_string_buffer(4096)
@@ -339,21 +420,23 @@ class Renderer:
 
 def main():
     gpu = Renderer()
-    commands = 0
     try:
         while True:
             op, n, *args = HEADER.unpack(read(HEADER.size))
-            if n > LIMIT:
+            if n > (BATCH_LIMIT if op == 50 else LIMIT):
                 raise ValueError("oversize graphics transfer")
             result, output = gpu.execute(op, args, read(n))
-            commands += 1
+            gpu.requests += 1
+            gpu.commands += int(op != 50)
+            gpu.returned += len(output)
             send(struct.pack("<II", result & 0xffffffff, len(output)))
             send(output)
     except (EOFError, BrokenPipeError, ConnectionResetError):
         # QEMU can reach its wall-clock limit in the middle of a transfer.
         pass
     finally:
-        log("complete commands", commands, "draws", gpu.draws, "swaps", gpu.frames)
+        log("complete commands", gpu.commands, "draws", gpu.draws, "swaps", gpu.frames,
+            "requests", gpu.requests, "returned", gpu.returned, "repeats", gpu.repeats)
         gpu.close()
 
 

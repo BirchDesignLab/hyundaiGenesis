@@ -1,5 +1,9 @@
 """Build and read back only a new private, regular-file FAT32 guest image."""
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -55,7 +59,7 @@ class VirtualCard(Fat32):
         # Only used for directory entries and the release manifest.
         return super().read(first, size, min(limit or (1 << 20), 1 << 20))
 
-    def blocks(self, first, size):
+    def extents(self, first, size):
         if size == 0 and first == 0:
             return
         start = count = 0
@@ -64,7 +68,7 @@ class VirtualCard(Fat32):
                 length = count * self.csize
                 if size <= length:
                     raise ValueError("excess FAT chain")
-                yield self._read(self.data_off + (start - 2) * self.csize, length)
+                yield self.data_off + (start - 2) * self.csize, length
                 size -= length
                 count = 0
             if not count:
@@ -72,7 +76,23 @@ class VirtualCard(Fat32):
             count += 1
         if not (count - 1) * self.csize < size <= count * self.csize or count == 0:
             raise ValueError("guest file and cluster count disagree")
-        yield self._read(self.data_off + (start - 2) * self.csize, size)
+        yield self.data_off + (start - 2) * self.csize, size
+
+    def blocks(self, first, size, pool=None, stop=None):
+        # DrvFS round trips dominate large files. Read ahead at most eight
+        # 4 MiB runs. Only the caller walks the FAT and combines CRCs.
+        pending = deque()
+        for i, (offset, length) in enumerate(self.extents(first, size)):
+            if pool is None or (not i and length == size):
+                yield self._read(offset, length)
+                continue
+            if i % 32 == 0 and stop is not None and stop.exists():
+                raise InterruptedError("live session closed during card read-back")
+            pending.append(pool.submit(os.pread, self.f.fileno(), length, offset))
+            if len(pending) == 8:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
 
     def files(self, cluster, folder=""):
         if folder.count("/") > 12:
@@ -92,8 +112,9 @@ def verify(pack, path=CARD, stop=None):
     manifest = pack.manifest.read_bytes()
     manifest_name = pack.manifest.name.casefold()
     expected[manifest_name] = len(manifest), zlib.crc32(manifest)
+    # Always drain in-flight reads before closing the card, including on cancellation.
     fs = VirtualCard(path)
-    try:
+    with fs.f, (ThreadPoolExecutor(6) if hasattr(os, "pread") else nullcontext()) as pool:
         for name, first, size in fs.files(fs.root):
             if stop is not None and stop.exists():
                 raise InterruptedError("live session closed during card read-back")
@@ -102,15 +123,13 @@ def verify(pack, path=CARD, stop=None):
             if name == manifest_name and fs.read(first, size) != manifest:
                 raise ValueError("virtual card manifest changed")
             crc = length = 0
-            for block in fs.blocks(first, size):
+            for block in fs.blocks(first, size, pool, stop):
                 length += len(block)
                 crc = zlib.crc32(block, crc)
             if expected.pop(name) != (length, crc):
                 raise ValueError(f"virtual card read-back mismatch: {name}")
         if expected:
             raise ValueError(f"missing {len(expected)} files on virtual card")
-    finally:
-        fs.f.close()
     print(f"Read back stock manifest and all {len(pack.entries)} payloads from FAT32.", flush=True)
 
 
