@@ -44,13 +44,13 @@ class PanelTests(unittest.TestCase):
     def test_virtual_touchscreen_is_opt_in(self):
         so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         exe = so[:16] + b"\x02\0\x28\0"
-        self.assertNotIn(b"labtouch", board.additions(so, exe, exe))
-        archive = board.additions(so, exe, exe, gpu=so, touch=exe)
+        self.assertNotIn(b"labtouch", board.additions(so, exe, exe, exe))
+        archive = board.additions(so, exe, exe, exe, gpu=so, touch=exe)
         self.assertIn(b"/labcheck.sh live", archive)
         self.assertIn(b"/dev/vport0p3", archive)
         self.assertIn(b"service labtouch /system/bin/sh /labbuttons.sh\n    user shell", archive)
         with self.assertRaises(ValueError):
-            board.additions(so, exe, exe, touch=so)
+            board.additions(so, exe, exe, exe, touch=so)
 
     def test_tk_colors_match_rgb565_for_every_word(self):
         row = struct.pack("<65536H", *range(65536))

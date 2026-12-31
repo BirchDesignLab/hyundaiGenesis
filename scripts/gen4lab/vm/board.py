@@ -68,12 +68,12 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None, touch=None):
+def additions(driver, sink, coldboot, alarm, fstab=None, home=False, gpu=None, touch=None):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
         raise ValueError("expected a 32-bit ARM shared display module")
     files = [("stockhw", b"", 0o40755), ("labhw", b"", 0o40755)]
-    services = [("labcan", sink), ("labboot", coldboot)]
+    services = [("labcan", sink), ("labboot", coldboot), ("labalarm", alarm)]
     if touch is not None:
         services.append(("labtouch", touch))
     for name, binary in services:

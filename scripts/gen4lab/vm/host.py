@@ -54,7 +54,7 @@ def peripherals(run, mesa, interactive=False):
     subprocess.run([*cc, "-fPIC", "-shared", "-Wl,-soname,gralloc.virt.so",
                     "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog"],
                    env=env, cwd=run, check=True)
-    services = [("labcan", "can_sink.c"), ("labboot", "coldboot.c")]
+    services = [("labcan", "can_sink.c"), ("labboot", "coldboot.c"), ("labalarm", "alarm.c")]
     if interactive:
         services.append(("labtouch", "touch.c"))
     for name, source in services:
@@ -71,7 +71,8 @@ def peripherals(run, mesa, interactive=False):
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
         gpu = (run / "libGLES_lab.so").read_bytes()
     return ((run / "gralloc.virt.so").read_bytes(), (run / "labcan").read_bytes(),
-            (run / "labboot").read_bytes(), gpu, (run / "labtouch").read_bytes() if interactive else None)
+            (run / "labboot").read_bytes(), (run / "labalarm").read_bytes(), gpu,
+            (run / "labtouch").read_bytes() if interactive else None)
 
 
 def command(run, card, edited=False, panel_fd=None, gpu_fd=None):
@@ -185,12 +186,12 @@ def log_pipe(path):
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None):
     device_tree(run)
-    driver, sink, coldboot, gpu, touch = peripherals(run, mesa, session is not None)
+    driver, sink, coldboot, alarm, gpu, touch = peripherals(run, mesa, session is not None)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home, gpu, touch))
+    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, alarm, fstab, home, gpu, touch))
     with (log_pipe(log) as output, log_pipe(log.with_suffix(".reads")) as reads,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()

@@ -60,7 +60,7 @@ class BoardTests(unittest.TestCase):
         driver = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         for config in (None, "dev_mount extsd /mnt/extsd auto /test"):
             sink = driver[:16] + b"\x02\0\x28\0"
-            raw = board.additions(driver, sink, sink, config)
+            raw = board.additions(driver, sink, sink, sink, config)
             files = {}
             cursor = 0
             while cursor < len(raw):
@@ -78,6 +78,8 @@ class BoardTests(unittest.TestCase):
             self.assertFalse(any(n.startswith(("system/", "init.rc", "/")) for n in files))
             self.assertEqual(files["labhw/gralloc.virt.so"], driver)
             self.assertEqual(files["labcan"], sink)
+            self.assertEqual(files["labalarm"], sink)
+            self.assertIn(b"service labalarm /labalarm\n    disabled\n    user system", files["init.virt.rc"])
             self.assertIn(b"service micomd /system/bin/micomd /dev/hvc0", files["init.virt.rc"])
             self.assertEqual("labvolume.sh" in files, bool(config))
             self.assertEqual(b"labvold.fstab" in files["init.virt.rc"], bool(config))
@@ -87,7 +89,7 @@ class BoardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 board.stock_ramdisk(data)
         with self.assertRaises(ValueError):
-            board.additions(b"", b"", b"")
+            board.additions(b"", b"", b"", b"")
         for name in ("../init", "/etc/foo", "lab/../init"):
             with self.assertRaises(ValueError):
                 board.entry(name, b"", 1)
@@ -209,16 +211,16 @@ class GraphicsTests(unittest.TestCase):
     def test_opt_in_driver_and_isolated_worker(self):
         so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         exe = so[:16] + b"\x02\0\x28\0"
-        default = board.additions(so, exe, exe)
+        default = board.additions(so, exe, exe, exe)
         self.assertNotIn(b"/labegl", default)
         self.assertIn(b"setprop debug.egl.hw 0", default)
-        graphics = board.additions(so, exe, exe, gpu=so)
+        graphics = board.additions(so, exe, exe, exe, gpu=so)
         self.assertIn(b"setprop debug.egl.hw 1", graphics)
         self.assertIn(b"labegl/libGLES_lab.so", graphics)
         self.assertIn(b"/stockegl/libGLES_android.so", graphics)
         self.assertIn(b"0 0 android\n0 1 lab\n", graphics)
         with self.assertRaises(ValueError):
-            board.additions(so, exe, exe, gpu=exe)
+            board.additions(so, exe, exe, exe, gpu=exe)
         args = list(map(str, host.command(Path("run"), None, gpu_fd=8)))
         self.assertIn("socket,id=gpu,fd=8", args)
         self.assertFalse(any("listen=" in arg or "host=" in arg for arg in args))
@@ -314,6 +316,21 @@ class MediaTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
+    def test_alarm_and_phone_evidence_are_independent(self):
+        raw = (b"LAB_ALARM_DEVICE\nLAB_ALARM_OPEN\nLAB_ALARM_SET\n"
+               b"Broadcasting: Intent { act=android.intent.action.PHONE_START\n")
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["alarmDevice"] and result["alarmOpened"] and result["alarmSet"])
+        self.assertFalse(result["alarmFired"] or result["minuteTicks"])
+        self.assertTrue(result["phoneStartRequested"])
+        self.assertFalse(result["phonePublished"] or result["phoneIdle"])
+        raw += (b"LAB_ALARM_FIRED\nPhoneInterfaceManager publish: com.android.phone.PhoneInterfaceManager\n"
+                b"BT PHONE STATE - IDLE\nBLUELINK PHONE STATE - IDLE\n"
+                b"PowerOffService\0BroadcastReceiver action: android.intent.action.TIME_TICK\n")
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["alarmFired"] and result["minuteTicks"] == 1)
+        self.assertTrue(result["phonePublished"] and result["bluetoothPhoneIdle"] and result["phoneIdle"])
+
     def test_phone_state_and_alarm_warnings_are_distinct_from_carplay_volume(self):
         raw = (b"MZ_VLS_SERVICE\x00java.lang.NullPointerException\n at VLSService.phoneStateCheck_Start()\n"
                b"AlarmManager\x00Failed to open alarm driver. Falling back to a handler.")
