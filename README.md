@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-31** · The [PC emulator](docs/head-unit-vm.md#open-the-live-panel) now opens the factory Home tiles and shows G45's map preview. [All four edited road palettes](docs/head-unit-vm.md#four-palette-test) have rendered in the original navigation app. The car still runs E483.
+> **2026-12-31** · The [PC emulator](docs/head-unit-vm.md#open-the-live-panel) starts on factory Home with a working clock. The edited Milk roads appear in [Home’s map tile](docs/head-unit-vm.md#home-screen-comparison). [All four edited palettes](docs/head-unit-vm.md#four-palette-test) have rendered in full-screen G45. The car still runs E483.
 
 ## Run the offline studio
 
@@ -76,7 +76,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
-| **Navigation display** | The [PC emulator](docs/head-unit-vm.md#desktop-performance) shows the factory Home preview and responds to taps. G45 rendered the edited Milk, Caffé Latte, Mocha and Night roads with thousands of exact matches per view. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Navigation display** | [Factory Home on the PC](docs/head-unit-vm.md#desktop-performance) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its preview. Full-screen G45 rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -120,6 +120,7 @@ timeline
                : Live display and touch opened factory Setup and All Menus on the PC
                : Matched G45 views verified Caffé Latte, Mocha and forced Night
     2026-12-31 : Factory Home opened All Menus, Places and My Menu in the faster VM
+               : Factory Home clock advanced and its map tile displayed edited roads
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
@@ -150,7 +151,8 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 | [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
 | [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
 | [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
-| [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare two private VM captures against a studio recipe and create an offline slider. |
+| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel) or the full map, tap the factory menus and save private captures. |
+| [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare two private VM captures against a studio recipe and create an offline slider. Use `--home` for the launcher preview. |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
 | [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |
 | [`scripts/diagnostics/`](scripts/diagnostics) | `stick-report.sh`: a read-only log report for an existing shell. Draft; never run on a unit. |

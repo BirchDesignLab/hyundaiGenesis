@@ -2,6 +2,13 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · Factory Home as the desktop workbench
+
+- Made Home the default in [the live viewer](docs/head-unit-vm.md#open-the-live-panel). The [Home comparison](docs/head-unit-vm.md#home-screen-comparison) found 3,970 exact Milk road changes, zero matches for the other palettes and identical tiles on the right. The card trace covered all 54 edited bytes of the default skin.
+- Added a guest-only alarm device and timed the stock phone receiver after cold resume. One Windows stock and two edited boots showed alarm delivery, both phone checks idle and no repeat of the alarm fallback or VLS phone exception. Two consecutive Home clock changes were 60.03 seconds apart. G45 selected Eastern at its default map location.
+- Read the reserved framebuffer directly on the host and verified the whole virtual card in Windows with a second inventory check in WSL. The card was ready in 19.6–22.5 seconds. The edited launcher showed its map in 85–97 seconds from startup. The most recent run opened the full map from Home, toggled its menu four times and returned to Home.
+- One edited boot logged a separate CarPlay speech-volume exception before its service restarted and received all four levels. The report now separates retries from clean starts. Recheck that intermittent failure and measure sustained motion before judging hardware speed. The original download, car and physical card were untouched.
+
 ## 2026-12-31 · Faster PC emulator and working Home screen
 
 - Fixed the guest controller's first-packet parsing. The real Android launcher now sees desktop power and handles taps on All Menus, My Menu, Places and the map preview. Stock and edited boots each received four virtual CarPlay volume levels with no repeat of the startup exception. No phone or audio device was attached.

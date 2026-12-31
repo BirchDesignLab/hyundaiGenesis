@@ -186,7 +186,8 @@ What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: 
 ## Current work (2026-12-31)
 
 - Confirm the direct stock upgrade path with Hyundai or a matching documented installation. Keep firmware, navigation package and map versions separate in every result.
-- The [four palettes](head-unit-vm.md#four-palette-test) passed the stationary G45 test. The [faster desktop VM](head-unit-vm.md#desktop-performance) also renders the factory launcher preview and accepts taps on the Home tiles. Moving maps and real phone audio remain untested. [V]
+- The [four palettes](head-unit-vm.md#four-palette-test) passed the stationary full-map G45 test. The [Home preview](head-unit-vm.md#home-screen-comparison) showed 3,970 exact Milk road color changes. The desktop viewer starts there by default and the factory clock advances. [V]
+- Android scheduled minute ticks through the virtual alarm device and both phone-state checks returned idle. One edited boot logged a separate CarPlay speech-volume exception before recovering all four levels. Sustained guidance and real phone audio remain untested. [V]
 - Use the factory image to test the readers across versions. The original card is outside the experiment.
 - Treat performance improvements as unmeasured until there is a repeatable baseline. Radio, climate display, navigation and the rear camera all need to keep working.
 

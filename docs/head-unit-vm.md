@@ -1,32 +1,51 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-31 · The factory Home tiles and G45 preview now work on the PC.** The original E543 Android app has also displayed all four edited road palettes using the factory menus. [Open the live panel](#open-the-live-panel), [check the latest timing tests](#desktop-performance) or [repeat the comparison](#repeat-locally). [V]
+**2026-12-31 · The desktop viewer starts on factory Home.** The clock advances, the tiles respond and the [map preview shows edited roads](#home-screen-comparison). The original E543 navigation app also displayed all four edited road palettes in full screen. [Open the live panel](#open-the-live-panel) or [repeat the comparison](#repeat-locally). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
 ## Desktop performance
 
-On December 31 the Windows viewer booted stock and edited E543 guests from clean RAM disks. In both runs Android received the boot mode on the first request, initialized MicomService and loaded all five G45 libraries. Neither serial log showed an Android broadcast, service, launch, idle or pause timeout, a navigation process exit, a system server crash or an unimplemented GL call. Logs can interleave or lose records. These are individual cold starts on the test PC. [V]
+The December 31 Windows tests started with disposable data on each boot. The stock and two edited Home sessions initialized MicomService, loaded G45 and drew the preview without a full-screen launch request. No broadcast, service, launch, idle or pause timeout, navigation exit or missing GL call appeared in their serial logs. Messages can interleave or be lost. These timings are examples from one PC. [V]
 
-| Check | Earlier measurement | Latest measurement |
+| Check | Previous build | Home workbench |
 |---|---|---|
-| Full card verification | 120.1 and 122.4 seconds | 49.5 seconds stock, 50.5 seconds edited |
-| G45 Menu open and close | 0.80–0.97 seconds | 0.19–0.24 seconds stock, 0.19–0.27 seconds edited |
-| Home | Taps ignored, empty map, media stuck on “Preparing…” | Preview opens the map. All Menus, Places and My Menu respond to taps. Media shows “Radio/Media Off”. |
-| CarPlay volume initialization | Exception in the audio service proxy | Android logged four levels. No matching exception in either run. |
+| Full FAT check | 49.5–50.5 s through WSL | Verified by 19.6 s stock and 21.1–22.5 s edited, measured from viewer startup |
+| G45 Menu, four taps per run | 0.19–0.27 s | 0.14–0.18 s in the first edited test and 0.13–0.23 s in the Windows repeat |
+| All Menus, five round trips | Median 0.65 s to open and 0.43 s to return | Stock 0.53 s and 0.39 s. Edited 0.61 s and 0.36 s. First opening took 1.34–1.37 s. |
+| Launcher clock | Stuck on the startup minute | Stock and edited clocks advanced without input. The pixels below row 63 stayed identical across the minute. |
+| Phone state | Null pointer in `VLSService.phoneStateCheck_Start` | The phone interface registered and both Bluetooth and Blue Link checks returned idle. |
 
-The edited viewer took 118.6 seconds from session creation to the full map controls, including verification and board assembly. The first nonblank frame appeared at 88.3 seconds. The menu test timed four successive taps at (42, 442) per run from writing the input event to a substantial change in the private framebuffer. The earlier two-CPU comparison already used buffered logging. Times exclude the final Tk repaint. A 1.27-second map drag produced 17 distinct observed framebuffer timestamps. The map panned, zoomed and recentered. This measures responsiveness on a stationary map. Sustained frame rate during guidance remains unknown. The Home clock stayed at its startup minute even as the navigation clock advanced. [V]
+The first edited Windows run showed the first nonblank frame at 59.1 seconds and the completed Home preview at 85.1 seconds. A second edited run reached that same preview at 96.8 seconds. These include the full card check and board assembly. The previous viewer opened the full map at 118.6 seconds, a different endpoint. [V]
 
-The new stock and edited default views had the same camera at 300 ft. Of 241,200 map pixels, 7,547 changed and **6,863** matched the Milk recipe exactly. The other three recipes scored zero. The edited crop matched a same-camera pre-batching run byte for byte. The earlier four-palette series below used a different vertical framing, so the counts differ. [V]
+The second edited run displayed 2:08, 2:09 and 2:10 on Home. The last two minute changes were **60.03 seconds apart** on the PC’s monotonic timer, sampled every 32 ms. Both appeared about 1.5 seconds before the Windows minute boundary. The guest used Eastern time and the Windows desktop used Central. This measures a single interval while awake. [V]
 
-Android also logged an alarm driver fallback and a separate nonfatal null pointer exception in `VLSService.phoneStateCheck_Start`. Both messages predate the changes. The runner reports them separately from the CarPlay volume exception. The cause of the stale launcher clock is unconfirmed. [V]
+The menu tests start when the viewer writes a touch. All Menus waits for the actual grid or Home tile region to match. The map test waits for a substantial framebuffer change at each toggle. Times exclude the final Tk repaint. The preview opened the full map, which panned and recentered. One 1.27-second drag produced 13 distinct framebuffer timestamps versus 17 in an earlier run. The trials do not establish a higher sustained frame rate or performance during guidance. [V]
+
+**Separate CarPlay issue.** One edited start logged a null pointer exception during the speech-volume call after the telephony level arrived. The first speech request never appeared on the virtual controller. The restarted service then received all four levels. The stock and repeated edited starts received the levels without that exception. An audio exception still produces exit status 3 even after recovery. No phone, audio routing or playback was tested. [V]
+
+### Home screen comparison
+
+At the default 300 ft scale, the preview above the street banner had 5,238 changed pixels out of 131,140. **3,970** matched exact stock-to-edited Milk color pairs. All three other palettes scored zero on those same pixels. The right half below the status bar was identical. The earlier full-screen test at that scale had 6,863 exact matches out of 241,200 pixels. The two rectangles cover different views. Only Milk has been verified in the Home widget. [V]
+
+The stock and first edited boots stayed on the launcher and its menus. The card trace covered all 105,654 bytes of the Milk skin, including all 54 edited bytes on the overlay. The other three skin files had no reads in those sessions. [V]
+
+Save a stock and an edited frame with the same street geometry. This command uses the first frame of each, compares x = 4–398 and y = 78–409 and centers the slider over the map tile.
+
+```powershell
+python -I scripts/gen4_compare_panels.py STOCK.rgb565 EDITED.rgb565 private/gen4/experiments/EXPERIMENT/recipe.json --home --check-themes --viewer
+```
 
 ### What changed
 
 - The guest separates the daemon's short greeting from its first poll. It models a desktop power supply and a remembered AV-off state. The launcher previously reported power off when a tile was tapped. Android now handles the actual taps. The four phone, speech, guidance and ring volume queries get a fixed virtual level of 10. No actual phone, audio routing or playback was tested.
-- The [live startup script](../scripts/gen4lab/vm/labcheck.sh) waits for Android to report boot completion, allows 12 seconds for startup receivers and requests G45 once. The live probe reports `bootWaitExpired` if the boot checks run out. It leaves manual controls available. The timed headless probe keeps its separate schedule.
+- The [live startup script](../scripts/gen4lab/vm/labcheck.sh) leaves Android in control of Home and the preview. With `--start map` it waits for boot completion, allows 12 seconds for receivers and requests navigation once. A timeout leaves manual controls available. The headless probe keeps its separate schedule.
 - The [Mesa bridge](../scripts/gen4lab/vm/mesa.py) groups up to 256 KiB of ordered drawing calls. Queries and synchronization still wait. The host packs Android window pixels in display order and skips retransmitting identical images. Every swap still posts through Android. The launcher requests a separate 396 × 395 GL image for its preview. The driver now supplies that image in GL row order.
-- The [card reader](../scripts/gen4lab/vm/media.py) overlaps positional reads of FAT runs while checking lengths and CRCs in order. The viewer shows byte progress and only reports completion after the full inventory and manifest match. Buffered pipes keep the virtual serial port and block trace off the Windows filesystem during individual writes.
+- The [card reader](../scripts/gen4lab/vm/media.py) checks the release manifest and all 680 payloads on every live boot. Windows reads the FAT32 image directly. A private pipe carries progress, measured lengths and CRCs to the WSL runner, which checks its release inventory, manifest bytes, directory entries, cluster lengths, image size and modification time. It also compares all four original skins before creating any overlay. Linux-only launches still read all payloads locally.
+- The [live panel](../scripts/gen4lab/vm/live.py) maps only the reserved 768,000-byte framebuffer region of QEMU’s anonymous RAM read-only. It compares two samples 2 ms apart before publishing a changed frame. This removes the old full-screen transfer through Android’s virtual serial port. Touch and launcher buttons still go through the guest.
+- The guest [alarm device](../scripts/gen4lab/vm/alarm.c) implements the [Android 2.3.4 alarm interface](https://raw.githubusercontent.com/aosp-mirror/platform_bionic/android-2.3.4_r1/libc/kernel/common/linux/android_alarm.h) used by [AlarmManager](https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/android-2.3.4_r1/services/jni/com_android_server_AlarmManagerService.cpp). It uses [Linux 3.18 CUSE](https://raw.githubusercontent.com/torvalds/linux/v3.18/fs/fuse/cuse.c) and its [request structures](https://raw.githubusercontent.com/torvalds/linux/v3.18/include/uapi/linux/fuse.h) inside the guest. The service schedules wall and elapsed deadlines while the VM is awake. Android sends its own minute broadcasts. There is no suspend wakeup or clock write support.
+- Windows seeds QEMU’s virtual RTC from PC time, accounting for the observed WSL clock lag. G45 selects the time zone. In a trial with Central time set at boot, navigation selected Eastern (code 103) when the default map loaded. The viewer leaves this choice to the factory software. Neither the Windows nor the WSL clock is changed. [V]
+- After the simulated cold resume, [Android init](../scripts/gen4lab/vm/init.virt.rc) sends the stock phone startup action to the installed receiver. That gives the real phone service time to register before the voice service queries it. No call state is injected.
 
 ## Four-palette test
 
@@ -53,7 +72,7 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 |---|---|
 | Virtual board | [QEMU virt](https://www.qemu.org/docs/master/system/arm/virt.html), four emulated Cortex-A15 CPUs, 1 GiB of RAM, [Google's ARM 3.18 emulator kernel](https://android.googlesource.com/platform/prebuilts/qemu-kernel.git/+/refs/heads/android10-qpr1-c-release/arm/). The physical i.MX53 uses one Cortex-A8 and a different kernel. |
 | Android | The stock E543 root archive, original init, Zygote, Android 2.3.4 framework, package manager and read-only system image. A second in-memory archive describes the virtual board, temporary data and cache, serial log and launcher. |
-| Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. Android starts the process for a pre-boot receiver. A normal MAIN/LAUNCHER intent then opens `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
+| Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. The stock service starts in the background for the launcher preview. A normal MAIN/LAUNCHER intent can open `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
 | Display | An 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger uses PixelFlinger. The optional Mesa driver provides the ES2 context for navigation. |
 | Interactive panel | A [desktop viewer](../scripts/gen4_live.py) displays the guest framebuffer. The [virtual touchscreen](../scripts/gen4lab/vm/touch.c) reports one contact through the guest kernel's input subsystem. The ordinary headless probe has no touchscreen. |
 | Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold` during cold boot. No SD identity is supplied. |
@@ -157,16 +176,18 @@ python -I scripts/gen4_live.py "UPDATE" --stock
 python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json
 ```
 
-1. Allow about two minutes on the test PC for the full card read-back and Android boot. Slower hosts may need longer. Wait for the automatic transition from the Home preview to the full map before tapping.
+1. Allow about 90 seconds on the test PC for verification, boot and the Home map tile. Wait for “Starting navigation” to clear. Home stays open until you select a tile. Use `--start map` to request the full map automatically. Slower hosts may need longer.
 2. Click to tap or drag with the left button to swipe. The four buttons above the display request **Home**, **Map**, **All Menus** or **Setup** through Android. You can also use the Home icon on the map and then tap a tile. If Android restarted navigation during boot, allow time for its service to recover before pressing **Map**.
 3. **Save frame** writes the displayed pixels as a PNG and a one-frame `.rgb565` file. On Windows, **Open folder** shows this session under `private/gen4/arm-lab/runs/live-…/`. Use `--frames 1 1` with the comparison command below for two manual captures.
 4. **Stop VM** or close the window to finish. The default limit is one hour after verification. Use `--seconds` for 90 to 7,200 seconds. Settings live only in this boot. The temporary data and overlay disappear on exit. Screenshots, touch coordinates, traces and logs stay private.
 
-The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A connected virtual serial port accepts frame requests, bounded press, move and release events and four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh). There is no network listener, remote shell, desktop capture or host input device. The kernel creates a virtual `sec_touchscreen` in Android. E543's InputReader ignored a generic device name and reported the board profile as a touchscreen. [V]
+The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A virtual serial port accepts bounded press, move and release events and four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh). There is no network listener, remote shell, desktop capture or host input device. The guest kernel creates a virtual `sec_touchscreen`. E543’s InputReader recognized this board profile. [V]
 
 In a stock run the native navigation touch handler received both the press and the release from the desktop viewer. Tapping **Menu → Map Display** exposed Heading Up, North Up, 3D Map and 3D Buildings. The magnifying glass opened the factory keyboard. On Home, **All Menus** opens the scrollable factory grid, **Places** opens search, and **My Menu** opens the shortcuts. Tap the preview to return to the full map. The separate toolbar buttons still work. [V]
 
-The desktop launcher keeps its output and build diagnostics in separate `live-…` logs. After a normal shutdown the session folder includes `report.json` with verification time, the run name, service observations and per-skin disk coverage. Check `bootWaitExpired` if automatic launch failed, and `volumeLevelsReceived` and `audioVolumeException` for the CarPlay queries. A timeout or other warning can appear even when the map opens. [V]
+The launcher keeps output and build diagnostics in separate `live-…` logs. A Windows card error may also produce a `.readback.log`. After shutdown the session’s `report.json` records verification time, run name, service observations and per-skin coverage. Home requires a bound launcher, initialized navigation, a pixel request and preview delivery. A full-screen frame is only required in Map mode.
+
+Check `alarmOpened`, `alarmSet`, `alarmFired` and `minuteTicks` for scheduling. Allow time for a full minute. Check `phonePublished`, `bluetoothPhoneIdle` and `phoneIdle` for service readiness. The warning flags are `alarmDriverFallback`, `phoneStateException` and `audioVolumeException`. The last two audio fields `volumeExceptions` and `levelsAfterLastException` identify failed calls and later replies. The runner preserves earlier failures even when the screen opens. [V]
 
 ### Changing map colors
 
