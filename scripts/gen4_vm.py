@@ -16,12 +16,13 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import compatibility, resources
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel
+from gen4lab.vm import board, host, live, media, panel, stability
 
 
 def observations(raw):
     """Record positive observations only. Serial logging can interleave or drop messages."""
-    log = re.sub(rb"[^ -~\n]", b" ", raw).decode("ascii")
+    log = stability.serial_text(raw)
+    history = stability.summarize(log)
     probe = re.search(r"LAB_MEDIA_READ(.*?)LAB_MEDIA_END", log, re.DOTALL)
     volumes = ("Telephony", "TTS", "Navi", "Ring")
     failures = list(re.finditer(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay(\w+)Volume\(", log))
@@ -33,7 +34,8 @@ def observations(raw):
         "touchRecognized": "name=sec_touchscreen, sources=00001002" in log,
         "panelReply": "LAB_PANEL_REPLY" in log,
         "nightRequested": "changeDayNight(bNight:1" in log,
-        "systemServerCrash": ">>> system_server <<<" in log,
+        "stability": history,
+        "systemServerCrash": bool(history["serverCrashes"]),
         "softwareGL": "Android PixelFlinger" in log,
         "mesaLoaded": "LabEGL offscreen driver ready" in log,
         "mesaContext": "LabEGL Mesa context ready" in log,
@@ -86,7 +88,7 @@ def observations(raw):
         "alarmOpened": "LAB_ALARM_OPEN" in log,
         "alarmSet": "LAB_ALARM_SET" in log,
         "alarmFired": "LAB_ALARM_FIRED" in log,
-        "minuteTicks": log.count("PowerOffService BroadcastReceiver action: android.intent.action.TIME_TICK"),
+        "minuteTicks": history["minutes"],
         "navigationZoneCodes": [int(code) for code in
                                 re.findall(r"Send to System : TimeZoneCode \[ (\d{1,3}) \]", log)],
         "micomInitialized": "Micom initialized" in log,
@@ -97,13 +99,13 @@ def observations(raw):
         "displayModeException": "ModeManagerState.convertToMicomAVMode(" in log,
         "canClientException": "CanSocketClient.sendCommand(" in log,
         "packageManager": "Service package: found" in log,
-        "navigationProcess": "Start proc com.mnsoft.navi " in log,
+        "navigationProcess": bool(history["navigationStarts"]),
         "cardMount": bool(re.search(r"/dev/block/vold/\d+:\d+ /mnt/extsd vfat ro,", log)),
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
         "stayHome": "LAB_STAY_HOME" in log,
         "homeBound": "Launcher finishBindingItems" in log,
-        "homePreview": "send completed navi widget image to Launcher" in log,
+        "homePreview": bool(history["previews"]),
         "launcherRequested": "LAB_LAUNCH" in log,
         "launcherRetried": "LAB_REOPEN" in log,
         "activityCreated": "NaviApp onCreate entered." in log,
@@ -217,8 +219,11 @@ def main():
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
     parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
+    if args.unattended and (not args.live or args.start != "home"):
+        parser.error("unattended testing requires a live Home session")
     if not args.live and args.start == "home":
         parser.error("--start home requires a live viewer")
     if args.desktop_readback and not args.live:
@@ -287,11 +292,17 @@ def main():
                                 clock_offset=clock_offset)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
+                  "budgetSeconds": args.seconds,
                   "observed": observations(log.read_bytes())}
         observed = result["observed"]
+        history = observed["stability"]
         if args.live:
             result["session"] = args.live
             result["start"] = args.start
+            result["inputBytes"] = (folder / "touch").stat().st_size
+            if args.unattended:
+                result["homeWarnings"] = stability.home_warnings(
+                    history, args.seconds, expired, result["inputBytes"])
             result["readbackHost"] = "windows" if args.desktop_readback else "linux"
             if clock_offset is not None:
                 result["rtcOffsetSeconds"] = round(clock_offset, 2)
@@ -305,7 +316,9 @@ def main():
                 or observed["navigationCrash"] or observed["canClientException"]
                 or observed["eglConfigCrash"]):
             result["status"] = "crash observed"
-        elif observed["navigationExited"]:
+        elif history["serverRestarted"] or history["serverExits"]:
+            result["status"] = "system server interrupted"
+        elif history["navigationStarts"] > 1 or observed["navigationExited"]:
             result["status"] = "navigation process exited"
         elif observed["nativeInitFailure"] or observed["graphicsTransportError"]:
             result["status"] = "initialization failed"
@@ -321,6 +334,10 @@ def main():
             result["status"] = "startup observed with a separate audio exception"
         elif observed["phoneStateException"] or observed["alarmDriverFallback"]:
             result["status"] = "startup observed with a phone or alarm warning"
+        elif history["javaFailures"] or observed["appNotResponding"]:
+            result["status"] = "Android application failure observed"
+        elif result.get("homeWarnings"):
+            result["status"] = "incomplete unattended Home test"
         else:
             result["status"] = "startup observed"
         with log.with_suffix(".json").open("x", encoding="utf-8") as out:

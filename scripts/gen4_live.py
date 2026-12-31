@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the E543 guest in a local, single-touch desktop window."""
+"""Open the E543 desktop panel or run the same virtual board unattended."""
 import argparse
 import os
 from pathlib import Path
@@ -32,6 +32,8 @@ def command(args, key):
            "--live", key, "--start", args.start, "--mesa", "--seconds", str(args.seconds)]
     if sys.platform == "win32":
         cmd.append("--desktop-readback")
+    if args.unattended:
+        cmd.append("--unattended")
     if args.reference:
         cmd += ["--reference", path(args.reference.resolve())]
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
@@ -212,17 +214,22 @@ def main():
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")
     parser.add_argument("--seconds", type=int, default=3600, help="90–7200, excluding verification")
+    parser.add_argument("--unattended", action="store_true",
+                        help="leave Home untouched, skip Tk and wait for the full report and exit code")
     args = parser.parse_args()
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
-    import tkinter as tk
+    if args.unattended and args.start != "home":
+        parser.error("--unattended tests factory Home")
     runs = host.LAB / "runs"
     key = secrets.token_hex(8)
     folder = live.directory(runs, key)
     if not runs.is_dir():
         parser.error("set up the lab and build the virtual card first")
     cmd = command(args, key)
-    root = tk.Tk()
+    if not args.unattended:
+        import tkinter as tk
+        root = tk.Tk()
     folder.mkdir(mode=0o700)
     print(f"Private session: {folder}", flush=True)
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -236,6 +243,15 @@ def main():
     try:
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
+        if args.unattended:
+            result = process.wait()
+            report = folder / "report.json"
+            if report.is_file():
+                print(report.read_text(encoding="utf-8"))
+            else:
+                print("Missing report. Check the private build and read-back logs.", file=sys.stderr)
+                return result or 3
+            return result
         Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card")
         root.mainloop()
     finally:
@@ -244,4 +260,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

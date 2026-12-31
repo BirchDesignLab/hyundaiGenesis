@@ -30,7 +30,26 @@ In a separate one-hour edited run, the touch log remained empty. About 42 minute
 
 Android started a new system server, G45 initialized again and the launcher received more map previews. The log recorded 40 minute broadcasts before the crash and 16 after it. The runner correctly reported `crash observed` even though the session reached its time limit. A successful cold boot alone does not establish stability. [V]
 
-For the next comparison, use the [live panel](#open-the-live-panel) with `--start home --seconds 3600`. Run stock and edited sessions separately without input. Check the final `report.json` for `systemServerCrash` and the serial log for a second system server, renewed preview delivery and minute broadcasts. Record the first failure time and any recovery separately.
+Replaying the complete serial log places the tombstone between **41:49 and 41:50** from the guest RTC boot line. The debugger reported thread 1208. Ten subsequent Dalvik dumps of that thread showed Binder dispatch in `ITM_HSCANService$Stub.onTransact`. Dalvik also reported a fatal wait for thread suspension. The telematics worker exception appeared later. These observations identify a thread and a time interval. They do not show what caused the fault. [V]
+
+There were **1,160** preview deliveries before the tombstone and **44 more** before the replacement system server started. The new server's first preview appeared at **44:08–44:09**. Both starts got a cold reply, last power state and four volume replies. Only the first start got an explicit supply-on notification. The radio manager logged 90,812 connection retries, and the telematics socket logged 400 failed setup calls across the two starts. [V]
+
+### Repeat an unattended Home test
+
+Use the same [verified inputs](#repeat-locally) and run one session at a time. Both commands use the live board, Mesa and the desktop read-back path on Windows. They omit the Tk window and wait for the full report. Save the printed session path and exit code for each run.
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock --unattended --seconds 3600
+python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --unattended --seconds 3600
+```
+
+Inspect `report.json` in each private session. Under `observed.stability`, each server entry covers the interval from that process creation marker until the next. `serverCrashes` separately records the counts **before** the crash. `serverExits`, repeated starts and Java exceptions survive a successful recovery. A time pair gives the preceding and following guest clock samples in seconds since RTC boot. The parser uses the guest's named zone, skips ambiguous clock histories and leaves missing bounds null. The serial stream can drop or interleave messages.
+
+The unattended test also checks for an early stop, input, missing controller replies and gaps in logged previews over 30 seconds or minute broadcasts over 90 seconds. The last clock sample must reach within 15 seconds of the budget. These are diagnostic thresholds. A warning can reflect a logging gap. Review `homeWarnings` even if the viewer stopped on a healthy screen. Exit 3 preserves failures and incomplete observations. To inspect earlier runs without modifying any files, supply one or more private serial logs.
+
+```powershell
+python -I scripts/gen4lab/vm/stability.py private/gen4/arm-lab/runs/guest-EXAMPLE.log
+```
 
 ### Home screen comparison
 
