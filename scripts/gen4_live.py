@@ -33,6 +33,18 @@ def command(args, key):
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
 
 
+def readback_percent(folder):
+    try:
+        data = (folder / "readback").read_bytes()
+        # A newly appended line can be only partly visible across WSL.
+        last = data.rpartition(b"\n")[0].rpartition(b"\n")[-1]
+        if last.isdigit() and len(last) <= 3 and int(last) <= 100:
+            return int(last)
+    except (FileNotFoundError, PermissionError):
+        pass
+    return 0
+
+
 class Window:
     def __init__(self, tk, root, folder, process, label):
         self.tk, self.root, self.folder, self.process = tk, root, folder, process
@@ -62,10 +74,12 @@ class Window:
         self.screen = tk.Canvas(root, width=panel.WIDTH, height=panel.HEIGHT, bg="#060a0f",
                                 highlightthickness=0, borderwidth=0)
         self.screen.pack()
-        self.screen.create_text(400, 220, text="Preparing the virtual head unit", fill="white",
-                                font=("Segoe UI", 17))
-        self.screen.create_text(400, 263, text="Checking the virtual card and starting Android can take several minutes.",
-                                fill="#92a6bd", font=("Segoe UI", 10))
+        self.stage = self.screen.create_text(400, 200, text="Preparing the virtual head unit", fill="white",
+                                             font=("Segoe UI", 17))
+        self.screen.create_rectangle(220, 242, 580, 248, fill="#263b49", outline="")
+        self.progress = self.screen.create_rectangle(220, 242, 220, 248, fill="#90dcd3", outline="")
+        self.screen.create_text(400, 279, text="Navigation opens automatically after Android starts.",
+                                fill="#b5c7d3", font=("Segoe UI", 10))
         self.display = self.screen.create_image(0, 0, anchor="nw")
         self.screen.bind("<ButtonPress-1>", lambda e: self.pointer(live.DOWN, e))
         self.screen.bind("<B1-Motion>", lambda e: self.pointer(live.MOVE, e))
@@ -156,16 +170,20 @@ class Window:
                 self.modified = stamp
         except (FileNotFoundError, PermissionError):
             pass
-        if time.monotonic() - self.saved > 5:
-            info = "Verifying the read-only virtual card…"
-            if (self.folder / "verified").exists():
-                info = "Card verified. Building the virtual board…"
-            if (self.folder / "touch").exists():
-                info = "Android is starting. Navigation will open automatically."
-            if self.raw is not None:
-                info = "Click to tap. Drag to swipe. Use Home or Map to switch views."
+        if self.raw is None:
+            verified = (self.folder / "verified").exists()
+            percent = 100 if verified else readback_percent(self.folder)
+            title = f"Reading the virtual card   {percent}%"
+            info = "Checking every file against the update manifest."
+            if verified:
+                title = "Starting Android" if (self.folder / "touch").exists() else "Building the virtual board"
+                info = "Card verified. Waiting for the first display frame."
+            self.screen.itemconfigure(self.stage, text=title)
+            self.screen.coords(self.progress, 220, 242, 220 + 3.6 * percent, 248)
             self.status.configure(text=info)
-        self.root.after(33, self.poll)
+        elif time.monotonic() - self.saved > 5:
+            self.status.configure(text="Click to tap. Drag to swipe. Use Home or Map to switch views.")
+        self.root.after(33 if self.raw is not None else 150, self.poll)
 
 
 def main():

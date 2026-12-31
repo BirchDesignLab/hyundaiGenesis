@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -70,6 +71,9 @@ def observations(raw):
         "sdPowerReset": "SDCardMonitor Power Reset" in log,
         "eglConfigCrash": "libEGL.so (eglChooseConfig)" in log,
         "audioVolumeException": bool(re.search(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay\w*Volume\(", log)),
+        "phoneStateException": bool(re.search(r"MZ_VLS_SERVICE +java.lang.NullPointerException"
+                                              r".{0,256}VLSService\.phoneStateCheck_Start\(", log, re.S)),
+        "alarmDriverFallback": "Failed to open alarm driver. Falling back to a handler." in log,
         "micomInitialized": "Micom initialized" in log,
         "bootCompleted": bool(re.search(r"\bBoot=1\b", log)),
         "bootReady": "LAB_BOOT_READY" in log,
@@ -112,6 +116,8 @@ def read_counts(trace, spans, control):
             device, first, length = match.groups()
             sector, sectors = int(first), int(length)
             start, end = sector * 512, (sector + sectors) * 512
+            if not sectors or end > media.SIZE:
+                return {"overlaps": None}
             stats = devices.setdefault(device, {"intervals": [], "controlReads": 0,
                                                  "overlaps": dict.fromkeys(spans, 0)})
             stats["intervals"].append((sector, sector + sectors))
@@ -120,10 +126,16 @@ def read_counts(trace, spans, control):
             for name, (offset, original, _) in spans.items():
                 if start < offset + len(original) and end > offset:
                     stats["overlaps"][name] += 1
-    matching = [s for s in devices.values() if s["controlReads"]]
-    if malformed or len(devices) != 2 or len(matching) != 1:
+    # Both disks can read the same sector number. Only the virtual card
+    # can service a read past the independently checked system.img size.
+    large = [s for s in devices.values()
+             if any(end * 512 > compatibility.IMAGE_SIZE for _, end in s["intervals"])]
+    matching = [s for s in (large or devices.values()) if s["controlReads"]]
+    if malformed or len(devices) != 2 or len(large) > 1 or len(matching) != 1:
         return {"overlaps": None}
     result = matching[0]
+    result["devicesReadingControl"] = sum(s["controlReads"] > 0 for s in devices.values())
+    result["pastSystemDisk"] = bool(large)
     intervals = result.pop("intervals")
     # Compare order as well as coverage, independent of QEMU pointer values.
     result["requests"] = len(intervals)
@@ -207,9 +219,15 @@ def main():
         with_card = bool(args.stock or args.recipe)
         spans = {}
         if with_card:
-            media.verify(pack, stop=folder / "stop" if args.live else None)
+            start = time.monotonic()
             if args.live:
+                with (folder / "readback").open("x", encoding="ascii") as output:
+                    media.verify(pack, stop=folder / "stop",
+                                 progress=lambda value: print(value, file=output, flush=True))
                 (folder / "verified").touch(exist_ok=False)
+            else:
+                media.verify(pack)
+            verify_seconds = time.monotonic() - start
             spans = media.ranges(pack, args.recipe)
         import resource
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -235,6 +253,7 @@ def main():
         result["captures"] = [log.with_suffix(suffix).name for suffix in (".png", ".late.png", ".final.png")
                               if log.with_suffix(suffix).is_file()]
         if with_card:
+            result["verificationSeconds"] = round(verify_seconds, 2)
             result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
         if (observed["systemServerCrash"] or observed["micomCrash"]
                 or observed["navigationCrash"] or observed["canClientException"]

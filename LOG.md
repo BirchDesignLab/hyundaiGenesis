@@ -2,6 +2,13 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · Faster PC emulator and working Home screen
+
+- Fixed the guest controller's first-packet parsing. The real Android launcher now sees desktop power and handles taps on All Menus, My Menu, Places and the map preview. Stock and edited boots each received four virtual CarPlay volume levels with no repeat of the startup exception. No phone or audio device was attached.
+- Batched ES2 calls, added the GL readback used by the launcher and reduced repeated window transfers. Overlapped FAT reads and waited for Android boot completion in the live viewer. The [timing checks](docs/head-unit-vm.md#desktop-performance) saw the edited map in 119 seconds including verification. Four map menu taps took 0.19–0.27 seconds each. A drag moved the map and the recenter button returned to the marker.
+- The full Windows stock and edited runs loaded five G45 libraries. The edited Milk view had 6,863 exact matches and none for the other palettes. Both disks read the control sector number in one session. Replaying its trace with the known system disk size identified the card independently and confirmed full default skin coverage.
+- The launcher clock can stay on its startup minute. The navigation clock advanced. Further work could check the guest alarm driver and measure longer map drags. The PC tests establish neither real audio playback nor installation on E483. No physical card or vehicle access.
+
 ## 2026-12-30 · Interactive factory panel
 
 - Added a [Windows viewer](docs/head-unit-vm.md#open-the-live-panel) with live 800 × 480 scanout, touch and private frame saves. Android recognized the emulated panel. G45 handled the press and release, opened Map Display and showed its search keyboard. The factory Home screen had an unresponsive All Menus tile, so the viewer also has fixed Android launcher buttons. [V]

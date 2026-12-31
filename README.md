@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-30** · [All four edited road palettes rendered in G45 on the PC](docs/head-unit-vm.md#four-palette-test). The [interactive panel](docs/head-unit-vm.md#open-the-live-panel) lets you navigate the factory menus with a mouse and save the actual Android display. The car still runs E483.
+> **2026-12-31** · The [PC emulator](docs/head-unit-vm.md#open-the-live-panel) now opens the factory Home tiles and shows G45's map preview. [All four edited road palettes](docs/head-unit-vm.md#four-palette-test) have rendered in the original navigation app. The car still runs E483.
 
 ## Run the offline studio
 
@@ -76,7 +76,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
-| **Navigation display** | G45 rendered the edited Milk, Caffé Latte, Mocha and Night roads in the [head-unit VM](docs/head-unit-vm.md#four-palette-test). Each view produced thousands of exact matches and zero matches for the other palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Navigation display** | The [PC emulator](docs/head-unit-vm.md#desktop-performance) shows the factory Home preview and responds to taps. G45 rendered the edited Milk, Caffé Latte, Mocha and Night roads with thousands of exact matches per view. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -119,6 +119,7 @@ timeline
                : Matching map captures verified the edited SIMPLEWHITE road colors
                : Live display and touch opened factory Setup and All Menus on the PC
                : Matched G45 views verified Caffé Latte, Mocha and forced Night
+    2026-12-31 : Factory Home opened All Menus, Places and My Menu in the faster VM
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

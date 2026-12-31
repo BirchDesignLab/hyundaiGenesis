@@ -14,6 +14,15 @@ from gen4lab.vm import board, live, panel
 
 
 class PanelTests(unittest.TestCase):
+    def test_panel_shows_only_complete_progress_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertEqual(gen4_live.readback_percent(folder), 0)
+            for data, value in ((b"7", 0), (b"7\n8", 7), (b"8\n100\n", 100),
+                                (b"101\n", 0), (b"error\n", 0)):
+                (folder / "readback").write_bytes(data)
+                self.assertEqual(gen4_live.readback_percent(folder), value)
+
     def test_display_ack_is_not_a_night_map(self):
         raw = b"DisplaySensitivityPreView onItemClick, mDim => 2\nLAB_PANEL_REPLY\n"
         result = gen4_vm.observations(raw)

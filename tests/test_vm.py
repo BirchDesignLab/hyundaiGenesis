@@ -1,5 +1,6 @@
 """Synthetic checks only. No emulator, guest code, card or private inputs."""
 from pathlib import Path
+from types import SimpleNamespace
 import struct
 import sys
 import tempfile
@@ -245,6 +246,26 @@ class GraphicsTests(unittest.TestCase):
 
 
 class MediaTests(unittest.TestCase):
+    def test_progress_cannot_reach_completion_on_a_bad_card(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = Path(temp) / "test.ver"
+            manifest.write_bytes(b"release")
+            pack = SimpleNamespace(manifest=manifest, entries={"map": (3, zlib.crc32(b"abc"))})
+            for body in (b"abc", b"xyz"):
+                with patch.object(media, "VirtualCard") as factory:
+                    card = factory.return_value
+                    card.files.return_value = [("test.ver", 1, 7), ("map", 2, 3)]
+                    card.read.return_value = b"release"
+                    card.blocks.side_effect = [[b"release"], [body]]
+                    values = []
+                    if body == b"abc":
+                        media.verify(pack, progress=values.append)
+                        self.assertEqual(values, [70, 99, 100])
+                    else:
+                        with self.assertRaisesRegex(ValueError, "read-back mismatch"):
+                            media.verify(pack, progress=values.append)
+                        self.assertEqual(values, [70, 99])
+
     def test_prefetched_blocks_keep_fragment_order_and_support_cancellation(self):
         card = object.__new__(media.VirtualCard)
         card.csize, card.data_off = 2, 0
@@ -293,6 +314,13 @@ class MediaTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
+    def test_phone_state_and_alarm_warnings_are_distinct_from_carplay_volume(self):
+        raw = (b"MZ_VLS_SERVICE\x00java.lang.NullPointerException\n at VLSService.phoneStateCheck_Start()\n"
+               b"AlarmManager\x00Failed to open alarm driver. Falling back to a handler.")
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["phoneStateException"] and result["alarmDriverFallback"])
+        self.assertFalse(result["audioVolumeException"])
+
     def test_live_gate_and_controller_stages_are_independent(self):
         raw = b"LAB_TTY_HELLO\nFUNC : CPU_BOOT_MODE(0x3)\nLAB_DESKTOP_ON\nLAB_BOOT_TIMEOUT"
         result = gen4_vm.observations(raw)
@@ -387,6 +415,30 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(count(valid + event("B", 9, 2) + event("B", 11, 1)), {"theme": 2})
             self.assertIsNone(count(valid + event("A", 2, 1)))
             self.assertIsNone(count(valid + "virtio_blk_handle_read truncated"))
+
+    def test_shared_control_sector_requires_independent_disk_size_evidence(self):
+        def event(device, sector, length=1):
+            return f"virtio_blk_handle_read vdev {device} req x sector {sector} nsectors {length}\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.reads"
+            def read(trace):
+                path.write_text(trace, encoding="ascii")
+                return gen4_vm.read_counts(path, {"theme": (5120, bytes(512), b"")}, 1024)
+
+            limit = gen4_vm.compatibility.IMAGE_SIZE // 512
+            both = event("A", 2) + event("B", 2) + event("B", 10)
+            self.assertIsNone(read(both + event("A", limit - 1))["overlaps"])
+            result = read(both + event("B", limit))
+            self.assertEqual(result["overlaps"], {"theme": 1})
+            self.assertEqual(result["devicesReadingControl"], 2)
+            self.assertTrue(result["pastSystemDisk"])
+            self.assertEqual(read(both + event("A", limit))["overlaps"], {"theme": 0})
+            for invalid in (both + event("A", limit) + event("B", limit),
+                            event("A", 2) + event("B", limit),
+                            both + event("A", media.SIZE // 512),
+                            both + event("A", limit, 0)):
+                self.assertIsNone(read(invalid)["overlaps"])
 
     def test_prefetch_can_touch_a_skin_but_miss_all_of_its_edits(self):
         trace = (b"virtio_blk_handle_read vdev A req x sector 2 nsectors 2\n"

@@ -183,10 +183,10 @@ Road 3, replacing the brain, is out: too involved. The goal is the factory softw
 
 What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: doable on a bench unit from a root shell; nothing enforces the app set; the unit re-makes its own boot snapshot after a cold boot; the app-signing certificates are the chip vendor's published development ones, so our own apps can be system apps; the heavy apps (voice, telematics) are wired in and need trying one by one. Not applicable to the car as it stands. [T][M]
 
-## Current work (2026-12-30)
+## Current work (2026-12-31)
 
 - Confirm the direct stock upgrade path with Hyundai or a matching documented installation. Keep firmware, navigation package and map versions separate in every result.
-- Repeat the [G45 comparison](head-unit-vm.md#visible-road-color-changes) with each of the three other palettes selected through normal controls.
+- The [four palettes](head-unit-vm.md#four-palette-test) passed the stationary G45 test. The [faster desktop VM](head-unit-vm.md#desktop-performance) also renders the factory launcher preview and accepts taps on the Home tiles. Moving maps and real phone audio remain untested. [V]
 - Use the factory image to test the readers across versions. The original card is outside the experiment.
 - Treat performance improvements as unmeasured until there is a repeatable baseline. Radio, climate display, navigation and the rear camera all need to keep working.
 

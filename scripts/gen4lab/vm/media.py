@@ -107,11 +107,13 @@ class VirtualCard(Fat32):
                 yield path, first, size
 
 
-def verify(pack, path=CARD, stop=None):
+def verify(pack, path=CARD, stop=None, progress=None):
     expected = {name.casefold(): entry for name, entry in pack.entries.items()}
     manifest = pack.manifest.read_bytes()
     manifest_name = pack.manifest.name.casefold()
     expected[manifest_name] = len(manifest), zlib.crc32(manifest)
+    total = sum(length for length, _ in expected.values())
+    consumed = reported = 0
     # Always drain in-flight reads before closing the card, including on cancellation.
     fs = VirtualCard(path)
     with fs.f, (ThreadPoolExecutor(6) if hasattr(os, "pread") else nullcontext()) as pool:
@@ -126,10 +128,18 @@ def verify(pack, path=CARD, stop=None):
             for block in fs.blocks(first, size, pool, stop):
                 length += len(block)
                 crc = zlib.crc32(block, crc)
+                if progress is not None:
+                    consumed += len(block)
+                    percent = min(99, consumed * 100 // max(total, 1))
+                    if percent > reported:
+                        progress(percent)
+                        reported = percent
             if expected.pop(name) != (length, crc):
                 raise ValueError(f"virtual card read-back mismatch: {name}")
         if expected:
             raise ValueError(f"missing {len(expected)} files on virtual card")
+    if progress is not None:
+        progress(100)
     print(f"Read back stock manifest and all {len(pack.entries)} payloads from FAT32.", flush=True)
 
 
