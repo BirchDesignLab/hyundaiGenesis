@@ -119,6 +119,19 @@ class GraphicsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     panels.frame(raw, i)
 
+    def test_viewer_embeds_only_local_captures_and_counts(self):
+        raw = bytes(panel.SIZE)
+        metrics = {"box": [80, 75, 800, 410], "matched": 5, "changed": 8, "pixels": 241200}
+        page = panels.viewer(raw, raw, metrics, "SIMPLEWHITE")
+        self.assertEqual(page.count("data:image/png;base64,"), 2)
+        self.assertIn("241,200", page)
+        self.assertIn("default-src 'none'", page)
+        self.assertNotIn("{{", page)
+        self.assertNotIn("https://", page)
+        self.assertNotIn("http://", page)
+        with self.assertRaises(ValueError):
+            panels.viewer(raw, raw, metrics, "<script>")
+
     def test_texture_sizes_and_transfer_guards(self):
         self.assertEqual(mesa.pixel_size(3, 2, 0x1907, 0x1401, 4), 21)
         self.assertEqual(mesa.pixel_size(7, 3, 0x1907, 0x8363, 1), 42)
@@ -254,9 +267,10 @@ class ObservationTests(unittest.TestCase):
 
     def test_os_restart_is_detected_without_native_crash_marker(self):
         raw = (b"ActivityManager Process com.mnsoft.navi (pid 79) has died.\n"
-               b"LabEGL posted first frame\nLAB_LATE\n")
+               b"LabEGL posted first frame\nLAB_LATE\nLAB_REOPEN\n")
         result = gen4_vm.observations(raw)
         self.assertTrue(result["navigationExited"] and result["framePosted"] and result["lateProbeFinished"])
+        self.assertTrue(result["launcherRetried"])
         self.assertFalse(result["navigationCrash"] or result["finalProbeFinished"])
 
     def test_sector_overlap_and_positive_control(self):

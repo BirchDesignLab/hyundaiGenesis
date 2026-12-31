@@ -1,3 +1,7 @@
+open_navigation() {
+    sh /system/bin/am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.mnsoft.navi/.NaviApp
+}
+
 echo LAB_START
 ticks="5 15 15 15 15 15"
 case "$1" in
@@ -30,7 +34,7 @@ echo
 echo LAB_MEDIA_END
 echo LAB_LAUNCH
 sh /system/bin/pm path com.mnsoft.navi
-sh /system/bin/am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.mnsoft.navi/.NaviApp
+open_navigation
 sleep 12
 service check activity
 dumpsys window windows
@@ -39,6 +43,19 @@ echo LAB_DONE
 sleep 30
 dd if=/dev/graphics/fb0 of=/dev/vport0p1 bs=1600 count=480
 echo LAB_LATE
+# If Android has returned to its launcher during startup, request the normal
+# navigation activity once more. Never interact with a dialog or system UI.
+dumpsys window windows | while read line
+do
+    case "$line" in
+        mCurrentFocus=*) echo "$line"
+            case "$line" in
+                *com.android.launcher/*) echo LAB_REOPEN
+                    open_navigation ;;
+            esac
+            break ;;
+    esac
+done
 sleep 40
 dd if=/dev/graphics/fb0 of=/dev/vport0p1 bs=1600 count=480
 echo LAB_FINAL

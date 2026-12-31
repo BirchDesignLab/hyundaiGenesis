@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-30 · The original navigation app reached G45 and the guest fetched the complete SIMPLEWHITE file in both runs.** That includes all 54 edited bytes on the modified card. MicomService initialized, navigation reported successful native initialization and the display driver posted a frame. The other three skins had no measured reads. There is still no visual proof that G45 drew the custom roads. [V]
+**2026-12-30 · The original G45 navigation software displayed the edited SIMPLEWHITE roads on the PC.** At the same location and scale, 6,676 map pixels changed exactly as predicted by the road-color recipe. Both virtual cards reached a map through Android's ordinary launcher. The other three palettes had no measured reads. [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -13,7 +13,7 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 | Virtual board | [QEMU virt](https://www.qemu.org/docs/master/system/arm/virt.html), two emulated Cortex-A15 CPUs, 1 GiB of RAM, [Google's ARM 3.18 emulator kernel](https://android.googlesource.com/platform/prebuilts/qemu-kernel.git/+/refs/heads/android10-qpr1-c-release/arm/). The physical i.MX53 uses one Cortex-A8 and a different kernel. |
 | Android | The stock E543 root archive, original init, Zygote, Android 2.3.4 framework, package manager and read-only system image. A second in-memory archive describes the virtual board, temporary data and cache, serial log and launcher. |
 | Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. Android starts the process for a pre-boot receiver. A normal MAIN/LAUNCHER intent then opens `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
-| Display | A headless 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger reports Android PixelFlinger. The board lacks the Freescale GPU, the physical display link and vehicle controllers. |
+| Display | A headless 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger uses PixelFlinger. The optional Mesa driver provides the ES2 context for navigation. |
 | Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold` during cold boot. No SD identity is supplied. |
 | Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
 
@@ -45,11 +45,28 @@ This is a partial graphics implementation for a single 800 × 480 context. The r
 
 After adding the [ES2 drawing calls](../scripts/gen4lab/vm/gles.inc) for shaders, textures, uniforms and geometry, the stock app displayed an 800 × 480 road map at 300 ft. Road labels, streets, a position marker and the navigation controls were visible. Mesa counted 35 draw submissions before the first swap. The first screenshot showed the loading spinner. At 30 and 70 seconds after that capture, all 241,200 pixels of the central map area matched across the two stock frames. No navigation crash or missing GL call was logged in this run. There was a separate CarPlay volume exception. [V]
 
-The first repeat with edited media experienced a navigation process restart during Android startup. The runner records that separately from native crash reports. A complete comparison requires matching views.
+Two trials with edited media lost the navigation activity during startup. Android recorded broadcast timeouts and restarted the process. One of those trials used Home first. The runner reports a process exit separately from a native crash. If the active window after the second capture belongs to the Android launcher, the probe requests the navigation activity one more time. The report records that as `launcherRetried`. It never presses a button in a dialog. [V]
 
-### What G45 read with Mesa
+### Visible road color changes
 
-The original app selected configuration 12 and created an ES2 context. In both runs Android reported the first stage of native initialization complete, the app resumed and the virtual driver posted to an Android window. Neither navigation process reproduced the EGL crash. The graphics layer reported unimplemented ES calls. A separate DIPO service hit a CarPlay volume exception. The timed capture could precede the first swap. [V]
+The successful pair used the direct launcher and a fresh RAM disk each time. Both reached Android boot complete, Micom initialization, all five G45 library registrations, successful native initialization and a frame posted to the guest window. Neither needed a second launch. Both still logged a separate CarPlay volume exception. The comparison used the same labeled intersection, orientation, marker position and 300 ft scale in the default view. It required no GPS input or specially chosen map scene. [V]
+
+The [comparison script](../scripts/gen4_compare_panels.py) used the raw RGB565 display output at x = 80–799, y = 75–409. This rectangle excludes the clock and controls at the edges. Comparing the second and third captures 40 guest seconds apart gave **zero** changes in that rectangle within each run. Across the two runs, **7,358 of 241,200 pixels changed**. Of those, **6,676** made one of four exact transitions in the recipe. The remaining 682 changes are outside that exact count. [V]
+
+| Stock RGB565 | Edited RGB565 | Matching positions |
+|---|---|---:|
+| `b5d8` | `3a6c` | 1,153 |
+| `b5d8` | `5b8f` | 841 |
+| `c67a` | `534f` | 2,959 |
+| `c67a` | `7c52` | 1,723 |
+
+For example, a horizontal road at (197, 338) changed from `c67a` to `534f`. A crossing road at (556, 210) changed from `c67a` to `7c52`. Two source colors can share a 16-bit value, so these counts establish the visible palette change without uniquely identifying every style record. The private slider contains the two original final frames. Captures, raw data and logs stay out of Git.
+
+These runs still used the unmodified E543 system and G45 release `STD4.NAM.HMC.260811.e7025f2`. The only input changes on the virtual card were the 216 RGB bytes across four skins. The guest fetched every edited SIMPLEWHITE position and no bytes of the other three themes. This result applies to SIMPLEWHITE in this VM. Hardware installation, other palettes, audio, route guidance and driving behavior remain outside the result.
+
+### What G45 read with the initial Mesa driver
+
+The original app selected configuration 12 and created an ES2 context. With the first version of the driver, Android reported the first stage of native initialization complete, the app resumed and the virtual driver posted to an Android window. Neither navigation process reproduced the EGL crash. That early graphics layer reported unimplemented ES calls. A separate DIPO service hit a CarPlay volume exception. The timed capture could precede the first swap. [V]
 
 | Theme | Stock bytes fetched | Edited bytes fetched | Changed bytes fetched on the edited card |
 |---|---:|---:|---:|
@@ -97,14 +114,14 @@ The following **explicit download step** gets Ubuntu packages and the public emu
 bash scripts/gen4lab/vm/setup.sh
 ```
 
-Use the original Navigation Updater download and an optional separately saved `.ver`. Replace the paths below. Omit the `--reference` pair if no independent copy exists.
+Use the original Navigation Updater download and an optional separately saved `.ver`. Replace the paths below. Omit the `--reference` pair if no independent copy exists. **Use `--mesa` for a map.** Omitting it repeats the original Android graphics control that crashed in EGL. Skip `--build-card` if the stock image already exists.
 
 ```bash
 update="/path/to/complete/download"
 ref="/path/to/saved/2014_16_Genesis_8_in_touch_USA.ver"
 lab=(python3 -I -u scripts/gen4_vm.py "$update" --reference "$ref")
 "${lab[@]}" --build-card
-"${lab[@]}" --stock
+"${lab[@]}" --stock --mesa --seconds 360
 ```
 
 The build accepts no device or destination argument. It creates `private/gen4/arm-lab/media/stock.img` once and refuses to overwrite it. Each boot with a card repeats the FAT32 comparison. `--verify-card` runs only the comparison and works in Windows Python as well.
@@ -112,19 +129,14 @@ The build accepts no device or destination argument. It creates `private/gen4/ar
 Use an existing [four-theme studio experiment](studio.md#compare-real-roads) for the second run.
 
 ```bash
-"${lab[@]}" --recipe private/gen4/experiments/EXPERIMENT/recipe.json
+"${lab[@]}" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --mesa --seconds 360
 ```
 
 Omit both `--stock` and `--recipe` for a no-card control. Add `--home-first` to try Home before launching navigation. The VM uses fixed waits and stops on a wall-clock budget, 200 seconds by default. Use `--seconds 300` on a slow host. The time budget is separate from host file verification. Linker warnings about legacy symbol tables can appear when building the display module.
 
 The runner saves a new serial log, read trace, framebuffer file and JSON summary under `private/gen4/arm-lab/runs/`. Each complete 800 × 480 RGB565 frame produces a PNG. The second and third captures are named `.late.png` and `.final.png`. Keep these private. A captured frame may show a dialog, launcher or blank panel. The guest and its temporary overlay are discarded. Exit 3 signals an exception or incomplete probe, including a separate audio exception even when a map appeared. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
 
-For the graphics experiment, use a longer time budget and inspect the separate `.mesa` diagnostics, coverage and panel capture. Missing graphics calls and failed initialization are reported separately from file access.
-
-```bash
-"${lab[@]}" --stock --mesa --seconds 300
-"${lab[@]}" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --mesa --seconds 300
-```
+For the graphics experiment, run one VM at a time and allow a longer time budget. Inspect the separate `.mesa` diagnostics, file coverage and panel captures. Missing graphics calls and failed initialization are reported separately from file access.
 
 Run the standalone software renderer test with `python3 -I tests/mesa_smoke.py`. It draws a green indexed triangle, reads the entire image back and checks the coverage and GL error state. It requires the Ubuntu lab but no firmware.
 
@@ -132,5 +144,7 @@ To check the [same roads and palette](compatibility.md#a-visible-test-for-an-act
 
 ```bash
 python3 -I scripts/gen4_compare_panels.py STOCK.rgb565 EDITED.rgb565 \
-  private/gen4/experiments/EXPERIMENT/recipe.json --frames 3 3
+  private/gen4/experiments/EXPERIMENT/recipe.json --frames 3 3 --viewer
 ```
+
+The optional viewer is a self-contained local HTML file under `private/gen4/arm-lab/runs/`. It embeds two screenshots and the counts. Use the slider, arrow keys or view buttons to compare the pixels. Keep the viewer out of public commits along with the original captures.

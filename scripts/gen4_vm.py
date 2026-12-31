@@ -60,6 +60,7 @@ def observations(raw):
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
         "launcherRequested": "LAB_LAUNCH" in log,
+        "launcherRetried": "LAB_REOPEN" in log,
         "activityCreated": "NaviApp onCreate entered." in log,
         "activityResumed": "NaviApp onResume returned" in log,
         "serviceCreated": "NaviService onCreate entered." in log,

@@ -59,4 +59,4 @@ With `--save` the runner leaves a new private JSON measurement file and a compan
 
 **Follow-up.** The [Android VM](head-unit-vm.md) subsequently reached the actual G45 loader. The stock and edited disk traces both stopped short of reading any of the four skins.
 
-A conclusive PC test needs the matching G45 software running through its normal loading path in a supported environment. A vendor test build with known provenance or a matched observation from that exact release could also supply new evidence. A stock screenshot alone cannot prove acceptance of edits. The four modified files still differ from their stock manifest entries. Keep the official update and experiments separate.
+A subsequent [whole-VM test](head-unit-vm.md#visible-road-color-changes) ran the matching G45 software through its normal loading path and verified the SIMPLEWHITE edits onscreen. The four modified files still differ from their stock manifest entries. Keep the official update and experiments separate.

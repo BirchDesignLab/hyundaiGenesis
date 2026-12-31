@@ -183,5 +183,5 @@ def report(pack, root, recipe_path):
         for label, shifts in (("RGB888", (0, 0, 0)), ("RGB666", (2, 2, 2)), ("RGB565", (3, 2, 3))):
             unique, count, stock = palette_counts(skins, recipe, shifts)
             print(f"{label}: {unique}/{count} distinct edit colors absent from {stock} stock style colors.")
-    print("Unobserved: E483 installer decision, stock navigation on replacement media,"
-          " G45 opening or rendering edited skins.")
+    print("These offline checks cannot determine the E483 installer decision or behavior on physical media.")
+    print("See docs/head-unit-vm.md for the separate G45 rendering results.")

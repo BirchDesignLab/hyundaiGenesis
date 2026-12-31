@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Count recipe color changes in registered pairs of private VM panel frames."""
 import argparse
+import base64
 from collections import Counter
 import json
 from pathlib import Path
 import struct
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import skins
-from gen4lab.vm import panel
+from gen4lab.vm import host, panel
 
 
 def word(rgb):
@@ -58,12 +60,26 @@ def compare(stock, edited, edits, box):
             "matched": sum(m["count"] for m in matches), "transitions": matches}
 
 
+def viewer(stock, edited, result, theme):
+    """Return a self-contained local comparison. Never embed paths or raw recipe text."""
+    if theme not in skins.THEMES:
+        raise ValueError("unknown theme")
+    template = Path(__file__).with_name("gen4lab") / "vm" / "compare.html"
+    page = template.read_text(encoding="utf-8")
+    for key, data in (("STOCK", stock), ("EDITED", edited)):
+        page = page.replace("{{" + key + "}}", base64.b64encode(panel.png(data)).decode("ascii"))
+    for key in ("pixels", "changed", "matched"):
+        page = page.replace("{{" + key + "}}", f"{result[key]:,}")
+    return page.replace("{{theme}}", theme).replace("{{box}}", ", ".join(map(str, result["box"])))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock", type=Path)
     parser.add_argument("edited", type=Path)
     parser.add_argument("recipe", type=Path)
     parser.add_argument("--theme", choices=skins.THEMES, default="SIMPLEWHITE")
+    parser.add_argument("--viewer", action="store_true", help="save a local comparison slider in the private lab")
     parser.add_argument("--frames", type=int, nargs=2, default=(3, 3), metavar=("STOCK", "EDITED"))
     parser.add_argument("--box", type=int, nargs=4, default=(80, 75, 800, 410),
                         metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
@@ -75,10 +91,20 @@ def main():
         groups = [g for g in recipe["themes"] if g["theme"] == args.theme]
         if recipe["format"] != skins.FORMAT or len(groups) != 1:
             raise ValueError("expected one matching theme in a studio recipe")
-        result = compare(frame(args.stock, args.frames[0]), frame(args.edited, args.frames[1]),
-                         groups[0]["edits"], args.box)
+        stock = frame(args.stock, args.frames[0])
+        edited = frame(args.edited, args.frames[1])
+        result = compare(stock, edited, groups[0]["edits"], args.box)
         print(json.dumps({"theme": args.theme, "frames": args.frames, **result}, indent=2))
         print("Check that both frames show the same map, scale and camera. Colors alone cannot identify a road.")
+        if args.viewer:
+            runs = host.LAB / "runs"
+            if runs.resolve() != runs or not runs.is_dir():
+                raise ValueError("expected a private VM output directory without links")
+            page = viewer(stock, edited, result, args.theme)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".html",
+                                             prefix="compare-", dir=runs, delete=False) as out:
+                out.write(page)
+                print(f"Private comparison: {out.name}")
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.error(str(exc))
 

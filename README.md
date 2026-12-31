@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-30** · [Running the head unit on a PC](docs/head-unit-vm.md) — MicomService initialized, G45 started and the guest read the full SIMPLEWHITE skin, including all 54 modified bytes. A visible change on a G45 map remains unverified. The car still runs E483.
+> **2026-12-30** · [The original G45 map on a PC](docs/head-unit-vm.md) — E543 Android started MicomService and displayed the edited SIMPLEWHITE roads. On the same map, 6,676 pixels changed exactly as the recipe predicted. The other three palettes remain untested in G45. The car still runs E483.
 
 ## Run the offline studio
 
@@ -76,7 +76,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
-| **Navigation display** | On the PC, G45 initialized with both virtual cards. Both read SIMPLEWHITE in full. The other three skins had zero reads. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Navigation display** | G45 rendered the custom SIMPLEWHITE roads in the [head-unit VM](docs/head-unit-vm.md#visible-road-color-changes). The three other palettes had no measured reads. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -116,6 +116,7 @@ timeline
                : A virtual cold boot brought MicomService online in the PC guest
                : G45 initialized and the guest read all 54 edited SIMPLEWHITE bytes
                : The original G45 app rendered an 800 × 480 map on the virtual board
+               : Matching map captures verified the edited SIMPLEWHITE road colors
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
@@ -146,6 +147,7 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 | [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
 | [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
 | [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
+| [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare two private VM captures against a studio recipe and create an offline slider. |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
 | [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |
 | [`scripts/diagnostics/`](scripts/diagnostics) | `stick-report.sh`: a read-only log report for an existing shell. Draft; never run on a unit. |

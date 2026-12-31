@@ -11,9 +11,9 @@ The car runs build E483. Observations from the E543 download describe that packa
 - **Integrity.** 680 payloads plus the manifest total 24,938,755,386 bytes. Every path, byte count and CRC32 matches. The previous local subset has the same manifest and 59 matching payloads by SHA-256. These checks establish local consistency. [V]
 - **Media.** [Hyundai bulletin 20-BE-010H](https://static.nhtsa.gov/odi/tsbs/2020/MC-10180990-0001.pdf) allows aftermarket 32 GB SD media and recommends Class 10, UHS-I or higher. It advises against microSD adapters. Use the available adapter only for desktop tests. The earlier [E509 package was 13.5 GB](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=3) and its [troubleshooting table](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=13) discusses authentication and original cards. The release at which replacement media became usable on this model remains unknown. [P]
 - **Stock update.** A direct installation on the recommended replacement media looks likely. [Hyundai's earlier DH bulletin](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=7) specifically notes that the navigation authentication warning can appear before an update. The clone test left both the E483 installer decision and post-update stock navigation untested. The factory card image contains no E483 rollback. [C][P][M]
-- **G45 startup.** The [compatibility check](compatibility.md) matched the public vehicle code to the stock system image. In the E543 navigation app the Hyundai branch for region 101 selects G45, compares an external and internal navigation version and requests five libraries. The two firmware checksum lists name only paths under `update/`. The download manifest includes all four skins. Whether G45 opens and renders the modified files remains unknown. [T][V]
+- **G45 startup.** The [compatibility check](compatibility.md) matched the public vehicle code to the stock system image. In the E543 navigation app the Hyundai branch for region 101 selects G45, compares an external and internal navigation version and requests five libraries. The two firmware checksum lists name only paths under `update/`. The download manifest includes all four skins. [T][V]
 
-- **PC launch.** The [head-unit VM](head-unit-vm.md) started the original Android application. Dalvik added all five G45 libraries. The virtual controller and Mesa allowed MicomService and native navigation to initialize. Both runs fetched the entire SIMPLEWHITE file, including all 54 color edits on the modified input. No other skin reads or visible road changes were verified. This PC result cannot establish how the physical unit would behave. [V]
+- **PC launch.** The [head-unit VM](head-unit-vm.md#visible-road-color-changes) started the original Android application. Dalvik added all five G45 libraries. The virtual controller and Mesa allowed MicomService and native navigation to initialize. G45 rendered the modified SIMPLEWHITE roads. Matching views showed 6,676 exact pixel transitions from the recipe. The other three files had no measured reads. The physical unit remains untested. [V]
 
 ### Navigation resources
 
@@ -35,7 +35,7 @@ The [road sample](map-features.md#roads-from-the-download) uses four adjacent ti
 
 The [PC test](renderer-emulation.md) exercised original instructions from E543's `system/lib/libredEngine3D.so`. With the filenames supplied to the reader, all four current stock skins and their road edits loaded. The missing-file control failed as expected. All 1,376 keys and 1,509 styles in each file matched in memory, as did the 630-entry texture directory. All 356 paired pen lookups and 220 paired shadow lookups changed as predicted. [V]
 
-The pictured map, vehicle integration and the separately packaged `BIN/G45` program were outside this experiment. A stock G45 capture could test the palette mapping. Only evidence involving changed data could test G45 acceptance of the edits. [M]
+The pictured map, vehicle integration and the separately packaged `BIN/G45` program were outside this older reader experiment. The later [matched VM views](head-unit-vm.md#visible-road-color-changes) confirmed the SIMPLEWHITE change in G45. [V]
 
 ### G45 resource checks (2026-12-30)
 
@@ -71,7 +71,7 @@ The three most common opaque RGB values cover 53.9%, 53.6% and 55.4% of the prev
 
 Returning to Auto after loading queues the latest saved value immediately. The cache starts at 1. In Auto while loading, the listener saves illumination changes without queuing them. `doFirstInitProcess` sends the cached value. `doSecodeInitProcess` (spelling in the app) checks again and sends another request if that value changed. Selecting a forced setting queues its own value even during loading. The trace evaluates 24 setting events and 48 illumination events across both cached values, loading states and speech-handler states. Startup and dispatch are checked at their call sites. No firmware was run. [T][V]
 
-**Limits.** The system copy of `DH_45NA.expkg` has 15 resources and two 249 × 96 previews. Its companion `libvitnavijni_45.so` names the older `VIT_NA_STD_THEME_1_D.skn`, `1_N` and `2_D` files. The newer download supplies `BIN/G45/libvitnavijni_45.enc`. There is no observed G45 file-open trace. We cannot tell whether the renderer preloads palettes, opens a file on every switch, or applies additional changes at night. The precise physical source of the illumination flag also remains unknown. All findings here concern the download and E543 system extraction. The car still runs E483. [T][M]
+**Limits.** The system copy of `DH_45NA.expkg` has 15 resources and two 249 × 96 previews. Its companion `libvitnavijni_45.so` names the older `VIT_NA_STD_THEME_1_D.skn`, `1_N` and `2_D` files. The newer download supplies `BIN/G45/libvitnavijni_45.enc`. The VM measured SIMPLEWHITE disk reads and observed the matching road colours in the default view. We have yet to observe palette switching, night behaviour or the physical source of the illumination flag. The car still runs E483. [T][V][M]
 
 ### Junction artwork
 
@@ -186,7 +186,7 @@ What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: 
 ## Current work (2026-12-30)
 
 - Confirm the direct stock upgrade path with Hyundai or a matching documented installation. Keep firmware, navigation package and map versions separate in every result.
-- Compare any available matched G45 captures against the [road pen colours](compatibility.md#a-visible-test-for-an-actual-g45-capture). The existing desktop render is a reference only.
+- Repeat the [G45 comparison](head-unit-vm.md#visible-road-color-changes) with each of the three other palettes selected through normal controls.
 - Use the factory image to test the readers across versions. The original card is outside the experiment.
 - Treat performance improvements as unmeasured until there is a repeatable baseline. Radio, climate display, navigation and the rear camera all need to keep working.
 
