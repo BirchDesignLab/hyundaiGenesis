@@ -112,11 +112,11 @@ class PanelTests(unittest.TestCase):
             (folder / "touch").write_bytes(down + up)
             port, guest = Mock(), Mock()
             guest.poll.side_effect = [None, None, 0]
-            port.recv.side_effect = [b"\0", b"\1", b"r", bytes(panel.SIZE - 1), b"\0", b"\0"]
+            port.recv.side_effect = [b"\0", b"\0", b"\1", b"r", bytes(panel.SIZE - 1)]
             live.serve(folder, port, guest)
             self.assertEqual((folder / "screen.rgb565").read_bytes(), b"r" + bytes(panel.SIZE - 1))
             self.assertEqual([c.args[0] for c in port.sendall.call_args_list],
-                             [down, bytes(6), up, bytes(6)])
+                             [down, up, bytes(6)])
 
     def test_drop_out_of_order_and_unknown_commands_before_guest(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -163,9 +163,9 @@ class Window:
             if (self.folder / "touch").exists():
                 info = "Android is starting. Navigation will open automatically."
             if self.raw is not None:
-                info = "Click to tap. Drag to swipe. Wait for the guest to respond."
+                info = "Click to tap. Drag to swipe. Use Home or Map to switch views."
             self.status.configure(text=info)
-        self.root.after(75, self.poll)
+        self.root.after(33, self.poll)
 
 
 def main():

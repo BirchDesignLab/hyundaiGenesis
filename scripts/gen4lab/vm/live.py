@@ -95,12 +95,15 @@ def serve(folder, port, guest):
                 if receive(1) != b"\0":
                     raise ValueError("unexpected touch response")
                 if op == DOWN:
-                    time.sleep(0.05)
-                if not pressed:
+                    # Let Android see the press. Service a queued release before
+                    # spending another round trip on a full framebuffer poll.
+                    time.sleep(0.04)
+                    refresh = time.monotonic() + 0.015
+                elif not pressed:
                     refresh = 0
                 last = time.monotonic()
             elif time.monotonic() < refresh:
-                time.sleep(0.02)
+                time.sleep(0.01)
             if time.monotonic() >= refresh:
                 port.sendall(PACKET.pack(POLL, 0, 0))
                 status = receive(1)
@@ -108,7 +111,8 @@ def serve(folder, port, guest):
                     publish(folder, receive(panel.SIZE))
                 elif status != b"\0":
                     raise ValueError("unexpected display response")
-                refresh = time.monotonic() + (0.12 if time.monotonic() - last < 3 else 0.8)
+                now = time.monotonic()
+                refresh = now + (0.04 if now - last < 2 else 0.35)
 
 
 def run(folder, args, **options):

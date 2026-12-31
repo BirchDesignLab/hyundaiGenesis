@@ -67,7 +67,7 @@ void _start(void) {
     int index = 0, first = 1;
     NOTE("LAB_TOUCH_READY");
     /* Leave the CPU to Android during pre-boot. */
-    sleep(75);
+    sleep(25);
     for (;;) {
         struct { unsigned short op, x, y; } req;
         transfer(port, &req, sizeof(req), 0);

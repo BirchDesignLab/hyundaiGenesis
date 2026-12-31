@@ -6,6 +6,7 @@ echo LAB_START
 ticks="5 15 15 15 15 15"
 case "$1" in
     home) ticks="5 15 15 12 15 15 15 15" ;;
+    live) ticks="5 15 10 5 5 5 5 5 5 5 5 5 5" ;;
 esac
 for sec in $ticks
 do
@@ -17,17 +18,31 @@ do
     echo MicomDaemon=$(getprop init.svc.micomd)
     echo CanSink=$(getprop init.svc.labcan)
     echo BootPeer=$(getprop init.svc.labboot)
-    echo Boot=$(getprop sys.boot_completed)
+    boot=$(getprop sys.boot_completed)
+    echo Boot=$boot
     echo Qemu=$(getprop ro.kernel.qemu)
     service check SurfaceFlinger
     service check media.audio_policy
     service check package
     service check activity
+    # The old Android shell has case, but no working [ command.
+    case "$1:$boot" in
+        live:1)
+            # Give pending startup receivers and G45's background service a turn.
+            echo LAB_BOOT_READY
+            sleep 12
+            break ;;
+    esac
     case "$sec" in
         12) echo LAB_HOME
             sh /system/bin/am start -a android.intent.action.MAIN -c android.intent.category.HOME ;;
     esac
 done
+case "$1:$(getprop sys.boot_completed)" in
+    live:1) ;;
+    live:*) echo LAB_BOOT_TIMEOUT
+            exit 1 ;;
+esac
 echo LAB_MEDIA_READ
 cat /mnt/extsd/BIN/G45/Navi_Version_New.txt
 echo
@@ -51,10 +66,11 @@ do
         mCurrentFocus=*) echo "$line"
             case "$line" in
                 *com.android.launcher/*)
-                    if [ "$1" != live ]; then
-                        echo LAB_REOPEN
-                        open_navigation
-                    fi ;;
+                    case "$1" in
+                        live) ;;
+                        *) echo LAB_REOPEN
+                           open_navigation ;;
+                    esac ;;
             esac
             break ;;
     esac
