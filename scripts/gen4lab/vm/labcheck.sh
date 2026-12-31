@@ -5,6 +5,7 @@ open_navigation() {
 echo LAB_START
 ticks="5 15 15 15 15 15"
 case "$1" in
+    live) ticks="5 15 15 15 15" ;;
     home) ticks="5 15 15 12 15 15 15 15" ;;
 esac
 for sec in $ticks
@@ -50,8 +51,11 @@ do
     case "$line" in
         mCurrentFocus=*) echo "$line"
             case "$line" in
-                *com.android.launcher/*) echo LAB_REOPEN
-                    open_navigation ;;
+                *com.android.launcher/*)
+                    if [ "$1" != live ]; then
+                        echo LAB_REOPEN
+                        open_navigation
+                    fi ;;
             esac
             break ;;
     esac

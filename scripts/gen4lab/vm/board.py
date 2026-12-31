@@ -68,14 +68,17 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None):
+def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None, touch=None):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
         raise ValueError("expected a 32-bit ARM shared display module")
     files = [("stockhw", b"", 0o40755), ("labhw", b"", 0o40755)]
-    for name, binary in (("labcan", sink), ("labboot", coldboot)):
+    services = [("labcan", sink), ("labboot", coldboot)]
+    if touch is not None:
+        services.append(("labtouch", touch))
+    for name, binary in services:
         if binary[:6] != driver[:6] or binary[16:20] != b"\x02\0\x28\0":
-            raise ValueError("expected a 32-bit ARM local socket service")
+            raise ValueError("expected a 32-bit ARM guest service")
         files.append((name, binary, 0o100755))
     for name in HARDWARE:
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
@@ -95,7 +98,24 @@ def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None):
                                 "    mount none /system/lib/egl /stockegl bind\n"
                                 "    mount none /labegl /system/lib/egl bind\n"
                                 "    mount none /system/lib/hw")
-    if home:
+    if touch is not None:
+        config = config.replace("on boot\n", """on boot
+    chown root graphics /dev/vport0p3
+    chmod 0660 /dev/vport0p3
+    chown root input /dev/uinput
+    chmod 0660 /dev/uinput
+    chown root input /dev/input/uinput
+    chmod 0660 /dev/input/uinput
+""")
+        config = config.replace("service labvolume ", """service labtouch /labtouch
+    user shell
+    group input graphics
+    console
+    oneshot
+
+service labvolume """)
+        config = config.replace("/labcheck.sh\n", "/labcheck.sh live\n")
+    elif home:
         config = config.replace("/labcheck.sh\n", "/labcheck.sh home\n")
     if fstab is None:
         config = config.split("service labvolume ")[0]

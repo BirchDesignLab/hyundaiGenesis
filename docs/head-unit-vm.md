@@ -13,7 +13,8 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 | Virtual board | [QEMU virt](https://www.qemu.org/docs/master/system/arm/virt.html), two emulated Cortex-A15 CPUs, 1 GiB of RAM, [Google's ARM 3.18 emulator kernel](https://android.googlesource.com/platform/prebuilts/qemu-kernel.git/+/refs/heads/android10-qpr1-c-release/arm/). The physical i.MX53 uses one Cortex-A8 and a different kernel. |
 | Android | The stock E543 root archive, original init, Zygote, Android 2.3.4 framework, package manager and read-only system image. A second in-memory archive describes the virtual board, temporary data and cache, serial log and launcher. |
 | Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. Android starts the process for a pre-boot receiver. A normal MAIN/LAUNCHER intent then opens `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
-| Display | A headless 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger uses PixelFlinger. The optional Mesa driver provides the ES2 context for navigation. |
+| Display | An 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger uses PixelFlinger. The optional Mesa driver provides the ES2 context for navigation. |
+| Interactive panel | A [desktop viewer](../scripts/gen4_live.py) displays the guest framebuffer. The [virtual touchscreen](../scripts/gen4lab/vm/touch.c) reports one contact through the guest kernel's input subsystem. The ordinary headless probe has no touchscreen. |
 | Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold` during cold boot. No SD identity is supplied. |
 | Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
 
@@ -103,6 +104,24 @@ Each run starts with fresh RAM. The [image reader](../scripts/gen4lab/vm/media.p
 In the original Home-first pair the ordered requests matched, down to each starting sector and length. Each run covered the same 21,483 distinct sectors. The highest sector was 83,456, while the first skin started at sector 27,507,520. Those positions describe this particular image layout. The runner resolves them again for each build. Compare `requestOrderSha256` across reports to check the sequence independently of device addresses.
 
 Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields `null`. A zero in these traces means the guest never fetched the skin bytes during the observed interval.
+
+## Open the live panel
+
+First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
+
+Start one session at a time from the repository root. Replace the input paths. For an edited run use a verified four-theme studio experiment. An optional `--reference` takes the same independent version file as the headless probe.
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock
+python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json
+```
+
+1. Allow several minutes for the full card read-back and Android boot. The guest requests navigation once. Leave the startup screens alone until the map appears.
+2. Click the screen to tap and hold the left button to drag. The emulated CPU is slow. Wait for the resulting screen before tapping again.
+3. **Save frame** writes the displayed pixels as a PNG and a one-frame `.rgb565` file. On Windows, **Open folder** shows this session under `private/gen4/arm-lab/runs/live-…/`. Use `--frames 1 1` with the comparison command below for two manual captures.
+4. **Stop VM** or close the window to finish. The default limit is one hour after verification. Use `--seconds` for 90 to 7,200 seconds. Settings live only in this boot. The temporary data and overlay disappear on exit. Screenshots, touch coordinates, traces and logs stay private.
+
+The viewer and WSL exchange a single current frame and fixed-size contact records in a new private directory. The guest never mounts that directory. A connected virtual serial port accepts only frame requests and bounded press, move and release events. There is no network listener, remote shell, desktop capture or host input device. The kernel creates a virtual `sec_touchscreen` in Android. E543's InputReader ignored a generic device name and reported the board profile as a touchscreen. [V]
 
 ## Repeat locally
 

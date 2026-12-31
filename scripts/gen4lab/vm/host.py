@@ -5,7 +5,7 @@ from pathlib import Path
 import socket
 import subprocess
 
-from . import board
+from . import board, live
 
 
 ROOT = board.HERE.parents[2]
@@ -32,7 +32,7 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def peripherals(run, mesa):
+def peripherals(run, mesa, interactive=False):
     # Only ABI dependencies from this exact system.img are used for linking.
     libraries = ["libdl.so", "libc.so", "liblog.so"]
     if mesa:
@@ -53,7 +53,10 @@ def peripherals(run, mesa):
     subprocess.run([*cc, "-fPIC", "-shared", "-Wl,-soname,gralloc.virt.so",
                     "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog"],
                    env=env, cwd=run, check=True)
-    for name, source in (("labcan", "can_sink.c"), ("labboot", "coldboot.c")):
+    services = [("labcan", "can_sink.c"), ("labboot", "coldboot.c")]
+    if interactive:
+        services.append(("labtouch", "touch.c"))
+    for name, source in services:
         subprocess.run([*cc, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
                         "-o", name, board.HERE / source, "-L.", "-lc"],
                        env=env, cwd=run, check=True)
@@ -65,7 +68,7 @@ def peripherals(run, mesa):
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
         gpu = (run / "libGLES_lab.so").read_bytes()
     return ((run / "gralloc.virt.so").read_bytes(), (run / "labcan").read_bytes(),
-            (run / "labboot").read_bytes(), gpu)
+            (run / "labboot").read_bytes(), gpu, (run / "labtouch").read_bytes() if interactive else None)
 
 
 def command(run, card, edited=False, panel_fd=None, gpu_fd=None):
@@ -150,21 +153,28 @@ def graphics(log, enabled):
             raise RuntimeError("Mesa worker failed, inspect the private .mesa file")
 
 
-def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False):
+def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None):
     device_tree(run)
-    driver, sink, coldboot, gpu = peripherals(run, mesa)
+    driver, sink, coldboot, gpu, touch = peripherals(run, mesa, session is not None)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home, gpu))
+    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home, gpu, touch))
     with (log.open("xb") as output, log.with_suffix(".reads").open("xb") as reads,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)
-        outcome = subprocess.run(["timeout", "-k", "2", str(seconds), *args],
-                                 stdin=subprocess.DEVNULL, stdout=output, stderr=reads,
-                                 pass_fds=(fd,) if gpu_fd is None else (fd, gpu_fd))
+        timed = ["timeout", "-k", "2", str(seconds), *args]
+        options = dict(stdin=subprocess.DEVNULL, stdout=output, stderr=reads,
+                       pass_fds=(fd,) if gpu_fd is None else (fd, gpu_fd))
+        if session is None:
+            outcome = subprocess.run(timed, **options)
+        else:
+            folder = live.directory(LAB / "runs", session)
+            outcome = live.run(folder, timed, **options)
+            if (folder / "stop").exists() and outcome.returncode in (-15, 143):
+                return False
     if outcome.returncode not in (0, 124):
         raise RuntimeError(f"VM exit {outcome.returncode}, inspect {log} and the accompanying .reads file")
     return outcome.returncode == 124

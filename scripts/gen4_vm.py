@@ -15,7 +15,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import compatibility, resources
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, media, panel
+from gen4lab.vm import board, host, live, media, panel
 
 
 def observations(raw):
@@ -25,6 +25,9 @@ def observations(raw):
     return {
         "zygote": "Zygote Accepting command socket connections" in log,
         "screen": "LabDisplay 800x480 RGB565" in log,
+        "touchReady": "LAB_TOUCH_READY" in log,
+        "touchRecognized": "name=sec_touchscreen, sources=00001002" in log,
+        "systemServerCrash": ">>> system_server <<<" in log,
         "softwareGL": "Android PixelFlinger" in log,
         "mesaLoaded": "LabEGL offscreen driver ready" in log,
         "mesaContext": "LabEGL Mesa context ready" in log,
@@ -152,12 +155,16 @@ def main():
     action.add_argument("--verify-card", action="store_true", help="only read back the FAT32 image, also works on Windows")
     parser.add_argument("--home-first", action="store_true", help="try Android's Home intent before launching navigation")
     parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
-    parser.add_argument("--seconds", type=int, default=200, help="VM wall-clock budget, 90 to 600 seconds")
+    parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
+    parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
     if not args.verify_card and (sys.platform != "linux" or os.geteuid() == 0):
         parser.error("run as an ordinary user inside the Ubuntu lab")
-    if not 90 <= args.seconds <= 600:
-        parser.error("expected 90 to 600 seconds")
+    if args.live is not None and (not args.mesa or args.home_first or not (args.stock or args.recipe)):
+        parser.error("live mode requires --mesa and --stock or --recipe, without --home-first")
+    maximum = 7200 if args.live is not None else 600
+    if not 90 <= args.seconds <= maximum:
+        parser.error(f"expected 90 to {maximum} seconds")
     update = args.update.resolve()
     if host.LAB.resolve() != host.LAB or update == host.LAB or update in host.LAB.parents or host.LAB in update.parents:
         parser.error("use a separate stock input and a private lab without links")
@@ -169,17 +176,23 @@ def main():
             media.verify(pack)
             return
         os.umask(0o077)
+        runs = host.LAB / "runs"
+        if args.live is not None:
+            folder = live.directory(runs, args.live)
+            if not folder.is_dir() or any(folder.iterdir()):
+                raise ValueError("start with gen4_live.py and a fresh session")
         if args.build_card:
             media.build(pack)
             return
         with_card = bool(args.stock or args.recipe)
         spans = {}
         if with_card:
-            media.verify(pack)
+            media.verify(pack, stop=folder / "stop" if args.live else None)
+            if args.live:
+                (folder / "verified").touch(exist_ok=False)
             spans = media.ranges(pack, args.recipe)
         import resource
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        runs = host.LAB / "runs"
         runs.mkdir(exist_ok=True)
         if runs.resolve() != runs:
             raise ValueError("refusing linked output directory")
@@ -191,17 +204,20 @@ def main():
             log = run.with_suffix(".log")
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
-                                args.seconds, bool(args.recipe), args.home_first, args.mesa)
+                                args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "observed": observations(log.read_bytes())}
         observed = result["observed"]
+        if args.live:
+            result["session"] = args.live
         observed["panelCaptured"] = panel.save(log)
         result["captures"] = [log.with_suffix(suffix).name for suffix in (".png", ".late.png", ".final.png")
                               if log.with_suffix(suffix).is_file()]
         if with_card:
             result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
-        if (observed["micomCrash"] or observed["navigationCrash"] or observed["canClientException"]
+        if (observed["systemServerCrash"] or observed["micomCrash"]
+                or observed["navigationCrash"] or observed["canClientException"]
                 or observed["eglConfigCrash"]):
             result["status"] = "crash observed"
         elif observed["navigationExited"]:
@@ -215,6 +231,8 @@ def main():
               or (with_card and (not observed["cardMount"] or not observed["shellReadVersion"]
                                  or result["reads"]["overlaps"] is None))):
             result["status"] = "incomplete probe"
+        elif args.live and not (observed["touchReady"] and observed["touchRecognized"]):
+            result["status"] = "incomplete touch probe"
         elif observed["audioVolumeException"]:
             result["status"] = "startup observed with a separate audio exception"
         else:
@@ -225,7 +243,7 @@ def main():
         print("Compare matching map captures to verify a color change. Reads and window posts alone are insufficient.")
         if result["status"] != "startup observed":
             return 3
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError, zipfile.BadZipFile) as exc:
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.error(str(exc))
 
 

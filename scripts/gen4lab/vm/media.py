@@ -87,7 +87,7 @@ class VirtualCard(Fat32):
                 yield path, first, size
 
 
-def verify(pack, path=CARD):
+def verify(pack, path=CARD, stop=None):
     expected = {name.casefold(): entry for name, entry in pack.entries.items()}
     manifest = pack.manifest.read_bytes()
     manifest_name = pack.manifest.name.casefold()
@@ -95,6 +95,8 @@ def verify(pack, path=CARD):
     fs = VirtualCard(path)
     try:
         for name, first, size in fs.files(fs.root):
+            if stop is not None and stop.exists():
+                raise InterruptedError("live session closed during card read-back")
             if name not in expected or size != expected[name][0]:
                 raise ValueError(f"unexpected file, duplicate or length mismatch in virtual card: {name}")
             if name == manifest_name and fs.read(first, size) != manifest:
