@@ -13,6 +13,7 @@ do
     sleep $sec
     echo LAB_STATE_$sec
     echo Product=$(getprop ro.build.product)
+    echo TimeZone=$(getprop persist.sys.timezone)
     echo Zygote=$(getprop init.svc.zygote)
     echo Dipo=$(getprop init.svc.dipod)
     echo MicomDaemon=$(getprop init.svc.micomd)

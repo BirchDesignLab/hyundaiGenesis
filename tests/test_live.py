@@ -15,6 +15,10 @@ from gen4lab.vm import board, live, panel
 
 
 class PanelTests(unittest.TestCase):
+    def test_g45_selects_the_zone_for_the_preview(self):
+        state = gen4_vm.observations(b"TimeZone=America/New_York\nSend to System : TimeZoneCode [ 103 ]")
+        self.assertEqual(state["navigationZoneCodes"], [103])
+
     def test_home_probe_checks_preview_instead_of_full_window(self):
         raw = (b"LAB_STAY_HOME\nLauncher finishBindingItems\ndoFirstInit() completed\n"
                b"LabEGL read pixels 396x395\n")
@@ -60,6 +64,7 @@ class PanelTests(unittest.TestCase):
         archive = board.additions(so, exe, exe, exe, gpu=so, touch=exe)
         self.assertIn(b"/labcheck.sh live", archive)
         self.assertIn(b"/labcheck.sh live map\n", archive)
+        self.assertNotIn(b"setprop persist.sys.timezone", archive)
         self.assertIn(b"/labcheck.sh live home\n",
                       board.additions(so, exe, exe, exe, gpu=so, touch=exe, start="home"))
         with self.assertRaises(ValueError):

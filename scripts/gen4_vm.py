@@ -83,6 +83,8 @@ def observations(raw):
         "alarmSet": "LAB_ALARM_SET" in log,
         "alarmFired": "LAB_ALARM_FIRED" in log,
         "minuteTicks": log.count("PowerOffService BroadcastReceiver action: android.intent.action.TIME_TICK"),
+        "navigationZoneCodes": [int(code) for code in
+                                re.findall(r"Send to System : TimeZoneCode \[ (\d{1,3}) \]", log)],
         "micomInitialized": "Micom initialized" in log,
         "bootCompleted": bool(re.search(r"\bBoot=1\b", log)),
         "bootReady": "LAB_BOOT_READY" in log,
@@ -210,10 +212,13 @@ def main():
     parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
     parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
+    parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
     if not args.live and args.start == "home":
         parser.error("--start home requires a live viewer")
+    if args.desktop_readback and not args.live:
+        parser.error("desktop read-back needs the Windows viewer")
     if not args.verify_card and (sys.platform != "linux" or os.geteuid() == 0):
         parser.error("run as an ordinary user inside the Ubuntu lab")
     if args.live is not None and (not args.mesa or args.home_first or not (args.stock or args.recipe)):
@@ -241,17 +246,25 @@ def main():
             media.build(pack)
             return
         with_card = bool(args.stock or args.recipe)
+        clock_offset = None
         spans = {}
         if with_card:
             start = time.monotonic()
             if args.live:
                 with (folder / "readback").open("x", encoding="ascii") as output:
-                    media.verify(pack, stop=folder / "stop",
-                                 progress=lambda value: print(value, file=output, flush=True))
+                    def progress(value):
+                        print(value, file=output, flush=True)
+
+                    if args.desktop_readback:
+                        clock_offset, verify_seconds = media.receive_readback(
+                            pack, sys.stdin.buffer, folder / "stop", progress)
+                    else:
+                        media.verify(pack, stop=folder / "stop", progress=progress)
                 (folder / "verified").touch(exist_ok=False)
             else:
                 media.verify(pack)
-            verify_seconds = time.monotonic() - start
+            if not args.desktop_readback:
+                verify_seconds = time.monotonic() - start
             spans = media.ranges(pack, args.recipe)
         import resource
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -266,7 +279,8 @@ def main():
             log = run.with_suffix(".log")
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
-                                args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start)
+                                args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
+                                clock_offset=clock_offset)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "observed": observations(log.read_bytes())}
@@ -274,6 +288,9 @@ def main():
         if args.live:
             result["session"] = args.live
             result["start"] = args.start
+            result["readbackHost"] = "windows" if args.desktop_readback else "linux"
+            if clock_offset is not None:
+                result["rtcOffsetSeconds"] = round(clock_offset, 2)
         observed["panelCaptured"] = panel.save(log)
         result["captures"] = [log.with_suffix(suffix).name for suffix in (".png", ".late.png", ".final.png")
                               if log.with_suffix(suffix).is_file()]

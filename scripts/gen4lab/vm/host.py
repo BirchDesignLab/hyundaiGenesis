@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import subprocess
 import threading
+import time
 
 from . import board, live
 
@@ -184,7 +185,8 @@ def log_pipe(path):
             raise errors[0]
 
 
-def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None, start="map"):
+def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
+         start="map", clock_offset=None):
     device_tree(run)
     driver, sink, coldboot, alarm, gpu, touch = peripherals(run, mesa, session is not None)
     fstab = None
@@ -197,6 +199,10 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)
+        if clock_offset is not None:
+            # WSL's wall clock can lag the desktop. Seed only QEMU's virtual RTC.
+            utc = time.gmtime(time.time() + clock_offset)
+            args += ["-rtc", "base=" + time.strftime("%Y-%m-%dT%H:%M:%S", utc)]
         timed = ["timeout", "-k", "2", str(seconds), *args]
         options = dict(stdin=subprocess.DEVNULL, stdout=output, stderr=reads,
                        pass_fds=(fd,) if gpu_fd is None else (fd, gpu_fd))

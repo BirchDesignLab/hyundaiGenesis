@@ -6,10 +6,12 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen4lab.vm import host, live, panel
+from gen4lab.snapshot import Download
+from gen4lab.vm import host, live, media, panel
 
 
 def mounted(path):
@@ -28,9 +30,23 @@ def command(args, key):
     vm = host.ROOT / "scripts/gen4_vm.py"
     cmd = [*launcher, "-I", "-u", path(vm), path(args.update.resolve()),
            "--live", key, "--start", args.start, "--mesa", "--seconds", str(args.seconds)]
+    if sys.platform == "win32":
+        cmd.append("--desktop-readback")
     if args.reference:
         cmd += ["--reference", path(args.reference.resolve())]
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
+
+
+def check_card(args, folder, stream):
+    try:
+        with stream:
+            pack = Download(args.update.resolve(), args.reference)
+            media.send_readback(pack, stream, folder / "stop")
+    except (BrokenPipeError, InterruptedError):
+        pass
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        with folder.with_suffix(".readback.log").open("x", encoding="utf-8") as out:
+            print(str(exc), file=out)
 
 
 def readback_percent(folder):
@@ -214,9 +230,12 @@ def main():
     # the session report otherwise compete for the same Windows file offset.
     with (folder.with_suffix(".log").open("xb") as output,
           folder.with_suffix(".build.log").open("xb") as diagnostics):
-        process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=output,
+        pipe = subprocess.PIPE if sys.platform == "win32" else subprocess.DEVNULL
+        process = subprocess.Popen(cmd, stdin=pipe, stdout=output,
                                    stderr=diagnostics, creationflags=flags)
     try:
+        if process.stdin is not None:
+            threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
         Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card")
         root.mainloop()
     finally:

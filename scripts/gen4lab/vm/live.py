@@ -113,8 +113,7 @@ def serve(folder, port, guest, screen):
                     pressed = op != UP
                 acknowledge()
                 if op == DOWN:
-                    # Let Android see the press. Service a queued release before
-                    # spending another round trip on a full framebuffer poll.
+                    # Give Android time to register a short press before release.
                     time.sleep(0.018)
                     refresh = time.monotonic() + 0.005
                 elif not pressed:

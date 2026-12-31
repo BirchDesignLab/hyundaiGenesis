@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import zlib
 
 from card.fat_ls import Fat32
@@ -83,11 +84,11 @@ class VirtualCard(Fat32):
         # 4 MiB runs. Only the caller walks the FAT and combines CRCs.
         pending = deque()
         for i, (offset, length) in enumerate(self.extents(first, size)):
+            if i % 32 == 0 and stop is not None and stop.exists():
+                raise InterruptedError("live session closed during card read-back")
             if pool is None or (not i and length == size):
                 yield self._read(offset, length)
                 continue
-            if i % 32 == 0 and stop is not None and stop.exists():
-                raise InterruptedError("live session closed during card read-back")
             pending.append(pool.submit(os.pread, self.f.fileno(), length, offset))
             if len(pending) == 8:
                 yield pending.popleft().result()
@@ -107,11 +108,17 @@ class VirtualCard(Fat32):
                 yield path, first, size
 
 
-def verify(pack, path=CARD, stop=None, progress=None):
+def inventory(pack):
     expected = {name.casefold(): entry for name, entry in pack.entries.items()}
     manifest = pack.manifest.read_bytes()
     manifest_name = pack.manifest.name.casefold()
     expected[manifest_name] = len(manifest), zlib.crc32(manifest)
+    return expected, manifest_name, manifest
+
+
+def verify(pack, path=CARD, stop=None, progress=None):
+    expected, manifest_name, manifest = inventory(pack)
+    checked = {}
     total = sum(length for length, _ in expected.values())
     consumed = reported = 0
     # Always drain in-flight reads before closing the card, including on cancellation.
@@ -136,11 +143,77 @@ def verify(pack, path=CARD, stop=None, progress=None):
                         reported = percent
             if expected.pop(name) != (length, crc):
                 raise ValueError(f"virtual card read-back mismatch: {name}")
+            checked[name] = [length, crc]
         if expected:
             raise ValueError(f"missing {len(expected)} files on virtual card")
     if progress is not None:
         progress(100)
     print(f"Read back stock manifest and all {len(pack.entries)} payloads from FAT32.", flush=True)
+    return checked
+
+
+def card_stamp():
+    info = CARD.stat()
+    return [info.st_size, info.st_mtime_ns]
+
+
+def send_readback(pack, stream, stop):
+    """Read every payload natively. The one-use pipe terminates at the WSL runner."""
+    def update(percent):
+        if percent < 100:
+            stream.write(f"{percent}\n".encode("ascii"))
+            stream.flush()
+
+    started = time.monotonic()
+    stamp = card_stamp()
+    checked = verify(pack, path=CARD, stop=stop, progress=update)
+    if card_stamp() != stamp:
+        raise ValueError("virtual card changed during read-back")
+    message = dict(card=stamp, files=checked, epoch=time.time(), elapsed=time.monotonic() - started)
+    stream.write(json.dumps(message).encode("ascii") + b"\n")
+    stream.flush()
+
+
+def receive_readback(pack, stream, stop, progress):
+    """Cross-check Windows results against WSL's own release, FAT and card identity."""
+    stamp = card_stamp()
+    last = 0
+    while True:
+        line = stream.readline(1 << 20)
+        if stop.exists():
+            raise InterruptedError("live session closed during card read-back")
+        if not line.endswith(b"\n"):
+            raise ValueError("incomplete desktop read-back")
+        if len(line) <= 3 and line[:-1].isdigit() and last < int(line) <= 99:
+            last = int(line)
+            progress(last)
+        else:
+            break
+    result = json.loads(line)
+    now = time.time()
+    received = time.monotonic()
+    if (last != 99 or not isinstance(result, dict) or result.get("card") != stamp or
+            not isinstance(result.get("files"), dict) or type(result.get("epoch")) is not float or
+            type(result.get("elapsed")) is not float or not 0 <= result["elapsed"] < 86400 or
+            not abs(result["epoch"] - now) <= 300 or stream.read(1)):
+        raise ValueError("invalid desktop read-back or PC clock out of range")
+    expected, manifest_name, manifest = inventory(pack)
+    files = result["files"]
+    fs = VirtualCard(CARD)
+    with fs.f:
+        for name, first, size in fs.files(fs.root):
+            measured = files.pop(name, None)
+            entry = expected.pop(name, None)
+            if (not entry or measured != list(entry) or size != entry[0] or
+                    sum(n for _, n in fs.extents(first, size)) != size):
+                raise ValueError(f"desktop read-back differs from release or FAT: {name}")
+            if name == manifest_name and fs.read(first, size) != manifest:
+                raise ValueError("virtual card manifest changed")
+    if files or expected or card_stamp() != stamp:
+        raise ValueError("incomplete inventory or virtual card changed")
+    progress(100)
+    print(f"Confirmed Windows read-back of manifest and {len(pack.entries)} payloads.", flush=True)
+    return result["epoch"] - now, result["elapsed"] + (time.monotonic() - received)
 
 
 def build(pack):

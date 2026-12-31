@@ -1,4 +1,6 @@
 """Synthetic checks only. No emulator, guest code, card or private inputs."""
+import io
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import struct
@@ -248,6 +250,48 @@ class GraphicsTests(unittest.TestCase):
 
 
 class MediaTests(unittest.TestCase):
+    def test_windows_full_readback_and_runner_cross_check(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = Path(temp) / "test.ver"
+            manifest.write_bytes(b"release")
+            pack = SimpleNamespace(manifest=manifest, entries={"MAP": (3, zlib.crc32(b"abc"))})
+            stop = manifest.with_name("stop")
+            stream = io.BytesIO()
+            with (patch.object(media, "VirtualCard") as factory,
+                  patch.object(media, "card_stamp", return_value=[media.SIZE, 12]),
+                  patch.object(media.time, "time", return_value=600.0)):
+                card = factory.return_value
+                card.files.return_value = [("test.ver", 1, 7), ("map", 2, 3)]
+                card.read.return_value = b"release"
+                card.extents.side_effect = lambda first, size: [(first, size)]
+                card.blocks.side_effect = [[b"release"], [b"abc"]]
+                media.send_readback(pack, stream, stop)
+                self.assertEqual(card.blocks.call_count, 2)
+                data = stream.getvalue()
+                values = []
+                with patch.object(media.time, "time", return_value=588.5):
+                    offset, elapsed = media.receive_readback(pack, io.BytesIO(data), stop, values.append)
+                self.assertEqual(offset, 11.5)
+                self.assertGreaterEqual(elapsed, 0)
+                self.assertEqual(values, [70, 99, 100])
+                message = json.loads(data.splitlines()[-1])
+                invalid = [data[:-1], data + b"x", b"99\n", data.replace(b"99\n", b"70\n")]
+                for wrong in (dict(files={}), dict(card=[media.SIZE, 13]), dict(epoch=12.0),
+                              dict(files=dict(message["files"], map=[3, 0])),
+                              dict(files=dict(message["files"], extra=[0, 0]))):
+                    invalid.append(b"99\n" + json.dumps(dict(message, **wrong)).encode() + b"\n")
+                for sample in invalid:
+                    values = []
+                    with self.assertRaises(ValueError):
+                        media.receive_readback(pack, io.BytesIO(sample), stop, values.append)
+                    self.assertNotIn(100, values)
+                card.read.return_value = b"changed"
+                with self.assertRaisesRegex(ValueError, "manifest changed"):
+                    media.receive_readback(pack, io.BytesIO(data), stop, values.append)
+                stop.touch()
+                with self.assertRaises(InterruptedError):
+                    media.receive_readback(pack, io.BytesIO(data), stop, values.append)
+
     def test_progress_cannot_reach_completion_on_a_bad_card(self):
         with tempfile.TemporaryDirectory() as temp:
             manifest = Path(temp) / "test.ver"
