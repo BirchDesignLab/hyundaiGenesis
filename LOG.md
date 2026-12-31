@@ -2,6 +2,67 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-30 · Native ARM skin reader on the PC
+
+- Ran the older E543 system renderer in the existing Ghidra ARM emulator. [Method and results](docs/renderer-emulation.md). Supplied only the selected skin and shared texture file in memory. The reader rejected a missing skin.
+- All eight files loaded with 1,376 keys, 1,509 styles and 630 texture directory entries each. The four edited files retained exactly their intended 54 changed bytes each. Checked 356 paired pen and shadow lookups. All 356 pens and 220 shadows changed as expected.
+- Saved the measurements in `private/gen4/system-renderer-psb6ljjt.json` and an interactive report beside them. Exercised all 712 field comparisons in Chrome at desktop and phone widths. Confirmed every returned value against the source files independently.
+- 75 Python tests and 10 Node tests passed. The public-file scan found no matches.
+- No new tools, card changes, firmware changes or vehicle tests. The selected filenames and display levels were supplied by the test. The remaining question is how the separately packaged G45 runtime selects and accepts modified resources.
+
+## 2026-12-30 · E483 update evidence and G45 startup
+
+- [Compared the car, official guidance, owner reports and local files](docs/compatibility.md). The 2016 U.S. 8-inch model matches E543. A direct update on a new full-size 32 GB FAT32 SDHC card looks likely. No source identified an E509 requirement. The earlier clone failure tested the old navigation data only. A matching installation or confirmation from Hyundai is still missing.
+- Added `gen4.py compatibility`. Rechecked all 680 payloads against the saved manifest and matched the navigation app and build properties to the plain stock system image. The North American Hyundai startup path selects G45 and requests five libraries. No runtime skin file open was observed.
+- The road files each change 54 bytes, retain their layout and texture references, and differ from their stock CRCs. All 40 edited colours remain distinct from the decoded stock style colours at six bits per channel. Documented the Eisenhower Expy comparison for matched captures. The predicted expressway pen change appeared at 8,241 pixels by day and 7,158 by night in the studio's interchange PNG pairs.
+- 69 Python tests and 10 Node tests passed. Kept the car, original SD, spare media, download and isolated experiments unchanged. The [support question](docs/compatibility.md#media-and-the-earlier-authentication-error) is drafted and unsent.
+
+## 2026-12-30 · Street names, map areas and road contrast
+
+- Extended the [offline studio](docs/studio.md#compare-real-roads) with a searchable road list, a Chicago River view and switches for water, land, buildings and labels. The Chicago sample has 3,194 paths, 304 distinct street names and 2,444 polygons. The same name can occur in several display classes. No connectivity is inferred.
+- Checked the background and name readers on 648 tiles around eight city centres. The sample had 379,779 roads, 156,723 named paths and 108,867 polygons. Also exercised sparse locations. Text placement and polygon colours are desktop estimates.
+- Rechecked all 680 payloads against the matching saved manifest. All four skins name the [same 630-texture library](docs/the-unit.md#g45-resource-checks-2026-12-30). All 2,736 candidate image references fit. The browser recipe matched the previous four-skin road preset. Each output still differs by exactly 54 RGB bytes, with no image reference changes or file growth.
+- [Panel comparison](docs/map-features.md#contrast-at-panel-resolution) across 576 desktop views found higher median road contrast in each. The repeated measurements cover 12,095,153 sampled pen pixels in the saved run. Montréal had two unmatched road edge positions. The viewer leaves them separate. Private results are in `private/gen4/contrast-2026-12-30.json` and previews in `private/gen4/map-*.png`.
+- 64 Python tests and 10 Node tests passed. Rechecked layer toggles, search, Undo and the stock/edited switch in Chrome. No download, card or vehicle changes. The road files still differ from the official CRCs.
+- Next useful evidence is a matching stock G45 display capture with known map mode, location and scale. The desktop work cannot establish vehicle acceptance, actual file selection or frame time. The car is still on E483.
+
+## 2026-12-29 · Roads from the current map
+
+- Added a read-only [road decoder](docs/map-features.md#roads-from-the-download) and a [desktop comparison at 800 × 480](docs/studio.md#compare-real-roads). The default four Chicago tiles have 3,194 paths, 23,936 vertices and 125 matched edge positions with none unmatched. A custom latitude and longitude can select a different sample.
+- Checked the line parser on 72 tiles across eight cities, with 57,936 paths. A separate sample of 4,200 grid locations exercised sparse and empty tiles. The browser recipe matched the compiled four-skin experiment. Switching back from stock reproduced every pixel of each tested desktop view.
+- Rechecked the original 680 payloads and all four edited files. Each skin stayed at 105,654 bytes with 54 RGB bytes changed. The desktop work adds no code to the vehicle. All edited CRCs differ from stock. No release, card or vehicle changes.
+- The next useful comparison is a known vehicle view against the same downloaded roads. G45 file choice, acceptance of changes and actual rendering cost remain unverified.
+
+## 2026-12-29 · Feature guide and road contrast
+
+- Traced the graphics lookup path in the E543 system renderer and North American controller. Decoded 1,271 families per current skin and tied 101 to specific code references. [Findings and reproduction notes](docs/map-features.md).
+- Corrected the offline scene's roof, background, water and label bindings. Added draw-level selection, a searchable feature guide, road pen and shadow controls, and a roads-only palette for each skin.
+- Compiled and independently checked 18 RGB edits per skin. The road-only browser recipe matched the staged recipe. All 356 stored pen/background comparisons improved against the original fields. No changes to the release, cards or car.
+- Next evidence needed is a matching map view with known road categories. The older code does not establish the exact street categories in G45 or the visibility of a changed field in the vehicle.
+
+## 2026-12-29 · Map colour and illumination
+
+- Decoded the three labelled G45 previews. The [palette comparison](docs/the-unit.md#map-colour-and-illumination) favours Milk → Simple White, Caffé Latte → Simple Brown and Mocha → Smart Brown. Simple Night is the likely common night file. The native file opens remain unobserved.
+- Traced 72 setting and illumination cases through the E543 app callbacks. Auto follows vehicle illumination. Forced modes remember changes for the return to Auto. The app queues message 112 with day (1) or night (2) and rechecks Auto during startup.
+- Added **Map modes** to the [offline studio](docs/studio.md#check-map-colour-and-illumination). Verified all 18 combinations in the browser, including opening the predicted skin in the editor. The stock download, car and cards were untouched.
+- A useful independent check would be six same-view screenshots from a matching G45 system, one per colour in each forced mode. They could test palette appearance but would leave file-open timing unresolved.
+
+## 2026-12-29 · First working offline studio
+
+- Built the [Gen4 studio](docs/studio.md). Four real 7200 skins supply 1,509 records each. The 13 feature assignments and geometry in the test map are illustrative.
+- Compiled day and night experiments, then verified that the browser export compiled to identical files. Day changed 39 bytes and night changed 37. Reversing each edit restored the entire source in memory.
+- Read the manifests directly from all 59 APKs in the extracted E543 system. Twelve apps declare a boot receiver and twelve request persistence. Only two declare both. No claim about runtime cost follows from those counts.
+- The JavaScript folder checker read all 681 download files through Node and matched the Python verification. Chrome automation could not select the local directory. Browser controls were tested with generated input. No physical card or vehicle test.
+- Next, establish which 7200 resources the navigation engine selects. Archive IDs, colour names and a working desktop preview cannot identify the active in-car styles on their own.
+
+## 2026-12-29 · Current U.S. download verified offline
+
+- Verified all 680 payloads against the Hyundai manifest. The previous 59-file subset matched by SHA-256. The download is the working baseline. The factory image stays a comparison source.
+- Corrected the skin reader. Byte patterns previously treated as colour markers also occur inside float fields. Record offsets and global style references now drive comparisons. Fourteen road keys matched across seven distinct skins. Editing three RGB bytes per key in memory, reparsing and undoing restored every original byte.
+- Indexed the three junction artwork archives and compared the day, night and overlay WebPs by ID. The private viewer passed a browser check of 101 entries and 206 displayed images. Seventeen synthetic tests passed.
+- Updated [the evidence on replacement media](docs/the-unit.md#current-download-and-media-2026-12-29). The previous clone failure does not reveal the exact E483 check. No vehicle or card interaction, installation, teardown or purchase.
+- Next, establish how the downloaded navigation UI selects its map skins. The three menu labels and four skins do not establish a mapping by themselves.
+
 ## 2026-12-04: diagrams in every doc
 
 Done

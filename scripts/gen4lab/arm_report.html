@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Genesis Gen4 · ARM renderer results</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182e26;background:#f3f5f0;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main,header div{max-width:1040px;margin:auto;padding:0 28px}
+header{background:#162820;color:#f5f8f2;padding:18px 0}header div,.controls,.row,.pair{display:flex;align-items:center}
+header div{justify-content:space-between;font-weight:600;letter-spacing:.09em;font-size:14px}
+header span{color:#b0efc7}header small{font-weight:400;letter-spacing:0;color:#d5e7dd}
+main{padding-top:32px;padding-bottom:48px}h1,h2,p{margin:0}
+h1{font-size:clamp(27px,4vw,40px);letter-spacing:-.04em;line-height:1.15;margin:6px 0 12px}
+.scope{max-width:850px;color:#3a5349}.eyebrow,.row.head,dt{font-size:12px;text-transform:uppercase;letter-spacing:.09em;font-weight:650;color:#466456}
+.controls{gap:16px;flex-wrap:wrap;margin:24px 0 15px}
+label{display:flex;gap:9px;align-items:center;font-size:14px;font-weight:600}
+select{font:inherit;padding:8px 12px;background:white;border:1px solid #b8c7bf;color:inherit;border-radius:8px}
+fieldset{display:flex;gap:4px;border:0;padding:3px;margin:0 0 0 auto;border-radius:9px;background:#dfe7df}
+button{padding:7px 15px;font:600 14px "Segoe UI",sans-serif;color:inherit;background:transparent;cursor:pointer;border:0;border-radius:7px}
+button[aria-pressed=true]{background:#214b3b;color:white}
+:focus-visible{outline:3px solid #308b6b;outline-offset:3px}
+section{background:white;border:1px solid #d5dfd6;border-radius:16px;overflow:hidden}
+.row{padding:16px 23px;gap:20px;border-top:1px solid #e2e8e2;display:grid;grid-template-columns:1fr 1.6fr 1.6fr}
+.head{padding-block:11px;background:#e9eee9;border-top:0}
+.theme{font-weight:600}.theme small{display:block;color:#52695f;font-weight:400;font-size:13px}
+.pair{gap:16px;font:14px ui-monospace,Consolas,monospace}.swatch{height:39px;flex:1;border-radius:6px;box-shadow:inset 0 0 0 1px #0001}
+#note{font-size:14px;margin:12px 0 24px;color:#435f51;min-height:21px}
+h2{font-size:20px;letter-spacing:-.02em}
+dl{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0;gap:15px}
+dl div{border-top:2px solid #b9c8bd;padding-top:8px}dd{font-size:24px;font-weight:600;margin:2px 0 0}
+footer{font-size:14px;color:#425d51}footer p{margin:6px 0;overflow-wrap:anywhere}code{font-size:13px}
+@media(max-width:730px){main,header div{padding-inline:16px}.controls{gap:10px}fieldset{margin:0}
+ .row{padding:12px;gap:10px;grid-template-columns:1.3fr 1fr 1fr}.pair{display:block;font-size:13px}
+ .swatch{height:26px;margin-bottom:4px}.theme{font-size:14px}.head{font-size:10px}
+ dl{grid-template-columns:1fr 1fr}header small{font-size:11px}}
+</style>
+</head>
+<body>
+<header><div><strong>GENESIS <span>GEN4</span></strong><small>Birch Design Lab · Offline test</small></div></header>
+<main>
+<p class="eyebrow">E543 system renderer · ARM emulation</p>
+<h1>Road colours read from memory</h1>
+<p class="scope">These swatches show the exact RGB values returned by the system renderer using the current map skins. The newer G45 program, graphics hardware and vehicle checks were outside this test.</p>
+<div class="controls">
+  <label>Road key <select id="key"></select></label>
+  <label>Draw level <select id="level"></select></label>
+  <fieldset aria-label="Colour field">
+    <button type="button" aria-pressed="true" id="pen">Pen</button>
+    <button type="button" aria-pressed="false" id="shadow">Shadow</button>
+  </fieldset>
+</div>
+<section aria-label="Colour comparison">
+  <div class="row head"><span>Palette</span><span>Stock</span><span>Edited</span></div>
+  <div id="rows"></div>
+</section>
+<p id="note" role="status"></p>
+<h2>Whole experiment</h2>
+<dl>
+  <div><dt>Files loaded</dt><dd id="files"></dd></div>
+  <div><dt>Styles per file</dt><dd id="styles"></dd></div>
+  <div><dt>Texture entries</dt><dd id="images"></dd></div>
+  <div><dt>Changed lookups</dt><dd id="changes"></dd></div>
+</dl>
+<footer>
+  <p id="checks"></p>
+  <p>Each comparison uses the same road key and draw level. A successful lookup does not establish visibility at that level. The renderer read the texture directory only.</p>
+  <p>System <code id="build"></code> · Navigation data <code id="nav"></code></p>
+  <p>Experiment <code id="experiment"></code> · <a id="json">Raw measurements</a></p>
+</footer>
+</main>
+<script>
+"use strict";
+const test = /*report*/;
+const el = id => document.getElementById(id);
+const names = {SIMPLEWHITE:"Simple White",SIMPLENIGHT:"Simple Night",SIMPLEBROWN:"Simple Brown",SMARTBROWN:"Smart Brown"};
+const trials = Object.entries(test.themes);
+const first = trials[0][1].stock;
+const fmt = value => value.toLocaleString("en-US");
+const total = field => trials.reduce((n, [,t])=>n+field(t),0);
+const pair = hex => {
+  const p = document.createElement("div"), bar = document.createElement("div");
+  p.className="pair"; bar.className="swatch"; bar.style.backgroundColor=hex; p.append(bar,hex);
+  return p;
+};
+let field = "pen";
+function display(){
+  const code = Number(el("key").value), level = Number(el("level").value);
+  const find = result => result.queries.find(q=>q.level===level && q.code===code);
+  const rows = el("rows");
+  rows.replaceChildren();
+  let changed = 0;
+  for (const [name, trial] of trials) {
+    const a = find(trial.stock), b = find(trial.edited);
+    const row = document.createElement("div"), label = document.createElement("div"), id = document.createElement("small");
+    row.className="row"; label.className="theme"; id.textContent="Style #"+a.id;
+    label.append(names[name],id); row.append(label,pair(a[field]),pair(b[field])); rows.append(row);
+    changed += a[field] !== b[field];
+  }
+  el("note").textContent = changed+" of "+trials.length+" palettes changed for this "+field+" field."+
+    (code===8 ? " The desktop map uses this key for the Eisenhower Expressway sample." : "");
+}
+function levels(){
+  const previous = Number(el("level").value) || 14;
+  const levels = first.queries.filter(q=>q.code===Number(el("key").value)).map(q=>q.level);
+  el("level").replaceChildren(...levels.map(i=>new Option(i,i)));
+  if(levels.includes(previous)) el("level").value=previous;
+  display();
+}
+for(const code of new Set(first.queries.map(q=>q.code))) {
+  el("key").add(new Option("2/"+String(code).padStart(4,"0"),code));
+}
+el("key").value="8"; el("key").onchange=levels; el("level").onchange=display;
+for(const fieldName of ["pen","shadow"]) el(fieldName).onclick=()=>{
+  field=fieldName;
+  for(const id of ["pen","shadow"]) el(id).setAttribute("aria-pressed",String(id===field));
+  display();
+};
+el("files").textContent=trials.length*2;
+el("styles").textContent=fmt(first.styles);
+el("images").textContent=fmt(first.textureEntries);
+el("changes").textContent=fmt(total(t=>t.changedQueries))+" / "+fmt(total(t=>t.stock.queryCount));
+el("checks").textContent=fmt(first.keys)+" keys per skin. The missing file was rejected. All "+fmt(total(t=>t.changedBytes))+" changed bytes matched the recipe.";
+el("build").textContent=test.software; el("nav").textContent=test.navigationData;
+el("experiment").textContent=test.experiment; el("json").href=location.pathname.replace(/\.html$/,".json");
+levels();
+</script>
+</body>
+</html>

@@ -3,7 +3,77 @@
 Living page. What is known about the head unit actually in the car, as of the date on each line. Identifiers themselves are in `private/ids.md`.
 Grades: **[C]** read off the car, **[P]** primary source, **[T]** read in Hyundai's update package (build E543, see `update-teardown-2026-12-03.md`), **[F]** forum claim, **[M]** my inference.
 
-The car runs build E483. Every [T] line describes E543, the build the update would install. Hardware facts carry over; software behaviour may not.
+The car runs build E483. Observations from the E543 download describe that package. They cannot establish the software behaviour of E483. **[V]** marks a computation on local files.
+
+## Current download and media (2026-12-30)
+
+- **Baseline.** The [U.S. catalog](https://update.hyundai.com/US/EN/updateNoticeView/software-version) lists the 2014–2016 Genesis 8-inch touchscreen with `ST.DH.USA.E543.250408` and map `NAM.19.47.47.461.001.3` in November 2026. These match the downloaded `.ver` header and `Data/Nation/NA/Map/SDMODULE.bin`. The separate G45 navigation version is `STD4.NAM.HMC.260811.e7025f2`. [P][T]
+- **Integrity.** 680 payloads plus the manifest total 24,938,755,386 bytes. Every path, byte count and CRC32 matches. The previous local subset has the same manifest and 59 matching payloads by SHA-256. These checks establish local consistency. [V]
+- **Media.** [Hyundai bulletin 20-BE-010H](https://static.nhtsa.gov/odi/tsbs/2020/MC-10180990-0001.pdf) allows aftermarket 32 GB SD media and recommends Class 10, UHS-I or higher. It advises against microSD adapters. Use the available adapter only for desktop tests. The earlier [E509 package was 13.5 GB](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=3) and its [troubleshooting table](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=13) discusses authentication and original cards. The release at which replacement media became usable on this model remains unknown. [P]
+- **Stock update.** A direct installation on the recommended replacement media looks likely. [Hyundai's earlier DH bulletin](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=7) specifically notes that the navigation authentication warning can appear before an update. The clone test left both the E483 installer decision and post-update stock navigation untested. The factory card image contains no E483 rollback. [C][P][M]
+- **G45 startup.** The [compatibility check](compatibility.md) matched the public vehicle code to the stock system image. In the E543 navigation app the Hyundai branch for region 101 selects G45, compares an external and internal navigation version and requests five libraries. The two firmware checksum lists name only paths under `update/`. The download manifest includes all four skins. Whether G45 opens and renders the modified files remains unknown. [T][V]
+
+### Navigation resources
+
+| Measurement | Factory image | Current download |
+|---|---|---|
+| Skin location under `Data/Nation/NA` | `STD45/SKIN` and duplicate `STD40/SKIN` | `Res/SKIN` |
+| Distinct skins | 3 | 4 |
+| Keys / styles per skin | 824 / 1,005 | 1,376 / 1,509 |
+| Road-style keys per skin | 17 | 20 |
+| Indexed textures | 2,189 | 630 |
+
+All seven distinct skins have the same two version bytes. Their padding and style positions differ. Fourteen type 2 keys have identical 28-byte bodies in all seven. Only two of those retain the same table index. A three-byte RGB edit at each shared key could be parsed and reversed exactly in memory. [V]
+
+The [feature guide](map-features.md) groups each current skin into 1,271 type/code pairs. The older E543 renderer and its North American controller give specific evidence for 101 families. The road polygon path uses +4 for the pen and +16 for the shadow. Class numbers alone cannot identify a real highway or residential street. The roads-only experiment changed 54 bytes per skin and reversed cleanly. [T][V]
+
+The [road sample](map-features.md#roads-from-the-download) uses four adjacent tiles from the current map. Each experimental skin remains 105,654 bytes. The desktop reader, geometry and 800 × 480 comparison stay on the PC. No additional draw work is expected from changing only RGB. Frame rate, memory use and acceptance of modified data on the car remain open. All four experimental files differ from their manifest CRCs. [T][V][M]
+
+### System renderer under ARM emulation (2026-12-30)
+
+The [PC test](renderer-emulation.md) exercised original instructions from E543's `system/lib/libredEngine3D.so`. With the filenames supplied to the reader, all four current stock skins and their road edits loaded. The missing-file control failed as expected. All 1,376 keys and 1,509 styles in each file matched in memory, as did the 630-entry texture directory. All 356 paired pen lookups and 220 paired shadow lookups changed as predicted. [V]
+
+The pictured map, vehicle integration and the separately packaged `BIN/G45` program were outside this experiment. A stock G45 capture could test the palette mapping. Only evidence involving changed data could test G45 acceptance of the edits. [M]
+
+### G45 resource checks (2026-12-30)
+
+All four current skins name the same 25,940,953-byte image library. The [resource check](../scripts/gen4lab/resources.py) found 630 consecutive IDs, 217 RGB textures and 413 RGBA textures. All entries fit exactly, including every declared mip level. Each skin has 684 nonzero candidate image references in the inspected fields. All fall within the directory. [V]
+
+Two of the 20 road records have a nonzero value at +24. Record #725 has 120. Record #726 has 124 for day and 125 for night. The road preset edits neither record. The ten road styles it touches have zero at that position. Only the RGB channels change. Interpreting the nonzero values as image IDs is an inference. The checks cannot establish what the G45 engine loads. [V][M]
+
+In the earlier system renderer, `CM3DStyle::LoadTheme` (0xF9460) calls `LoadKeyStyleList` (0xF859C) then `ImportBgTexFile` (0xF943C). That last routine passes the texture path to the resource manager. The [names and areas](map-features.md#street-names-and-areas) now visible in the studio were already in the map. The editor adds no new data to the in-car drawing path. File compatibility, runtime selection and vehicle acceptance remain separate questions. [T][M]
+
+### Map colour and illumination
+
+**Best supported mapping for the downloaded G45 package.** The manifest lists exactly four skins in `Data/Nation/NA/Res/SKIN/`. The first two columns come directly from the menu. The third is a strong inference from the artwork. The night assignment is less certain. [T][V][M]
+
+| English label | Preview | Likely daytime file | Individual RGB error | Next closest |
+|---|---|---|---:|---|
+| Milk | `map_st1` | `VIT_NA_STD4_THEME_SIMPLEWHITE_7200.skn` | 5.13 | Simple Brown · 13.93 |
+| Caffé Latte | `map_st2` | `VIT_NA_STD4_THEME_SIMPLEBROWN_7200.skn` | 4.81 | Simple White · 7.93 |
+| Mocha | `map_st3` | `VIT_NA_STD4_THEME_SMARTBROWN_7200.skn` | 3.56 | Simple Brown · 12.48 |
+
+**Likely night file for all three choices** · `VIT_NA_STD4_THEME_SIMPLENIGHT_7200.skn`. The remaining palette has a lower RGB sum than all three daytime palettes for 300 of 305 shared keys. Each colour also has identical nighttime junction artwork at every matching ID. That is supporting evidence for a shared night design. Junctions have their own files. [V][M]
+
+**How to reproduce the match.** The [menu reader](../scripts/gen4lab/map_modes.py) opens `BIN/G45/DH_45NA.expkg` (19 resources). In `Res/eXUI.exlyt` the three preview names occur at byte offsets 1,024,216, 1,024,852 and 1,025,488. Each caption key follows its preview name by 308 bytes. Their controls share the same x position and width. `Res/English.exlag` resolves each key. The second caption spells it “Caffé Latte”. The two 212 × 224 images for Milk and Mocha come from `eXUI0.exats` and Latte comes from `eXUI1.exats`. [T][V]
+
+The three most common opaque RGB values cover 53.9%, 53.6% and 55.4% of the previews respectively. We compared those colours against opaque type 1 records with a single style reference and an identical 28-byte key body across all four skins. For each colour rank we chose the shared key with the lowest total squared RGB error across the previews. We tried all 24 assignments of three different skins to three labels. The winning root mean square error over 27 channel values was **5.78** on a 0–255 scale. The next best was **24.94**. Each channel on its own favoured the same assignment. Scoring each image separately without requiring different skins also gave the same winners. The previews are artwork, so these scores measure resemblance and cannot prove a file open. [V]
+
+**Display requests in E543.** The [offline trace](../scripts/gen4lab/illumination.py) checks the system service and the navigation app when the build includes `--system`. In `framework/com.windriver.odex`, `SystemService.onCarInfo` supplies an illumination flag. `VideoSetupServiceBase` reports the display mode, illumination and rheostat separately. In `app/HKMC_Navi.odex`, `NaviVideoSetupListener` handles mode and illumination changes. `NaviGLThread.proceedVREvent` passes message **112** to `NativeCall.nativePostMessage`. Its first parameter selects day (1) or night (2). The app reports the night flag to the cluster when this parameter is 2. [T]
+
+| Setting | Illumination off | Illumination on | When illumination changes during normal operation |
+|---|---|---|---|
+| 0 · Auto | Day (1) | Night (2) | Saves the new value and queues it |
+| 1 · Daylight | Day (1) | Day (1) | Saves the new value only |
+| 2 · Night | Night (2) | Night (2) | Saves the new value only |
+
+Returning to Auto after loading queues the latest saved value immediately. The cache starts at 1. In Auto while loading, the listener saves illumination changes without queuing them. `doFirstInitProcess` sends the cached value. `doSecodeInitProcess` (spelling in the app) checks again and sends another request if that value changed. Selecting a forced setting queues its own value even during loading. The trace evaluates 24 setting events and 48 illumination events across both cached values, loading states and speech-handler states. Startup and dispatch are checked at their call sites. No firmware was run. [T][V]
+
+**Limits.** The system copy of `DH_45NA.expkg` has 15 resources and two 249 × 96 previews. Its companion `libvitnavijni_45.so` names the older `VIT_NA_STD_THEME_1_D.skn`, `1_N` and `2_D` files. The newer download supplies `BIN/G45/libvitnavijni_45.enc`. There is no observed G45 file-open trace. We cannot tell whether the renderer preloads palettes, opens a file on every switch, or applies additional changes at night. The precise physical source of the illumination flag also remains unknown. All findings here concern the download and E543 system extraction. The car still runs E483. [T][M]
+
+### Junction artwork
+
+The three `VIT_NA_Rendering_*.hafmma` archives in `STD45` each contain 101 indexed entries. Each has 35 pairs of day and night junction images and 66 transparent overlays. The three daytime variants differ for every scene. The night and overlay bytes match across archives at the same ID. Corresponding `STD40` archives match `STD45` byte for byte. [V] The [offline reader](../scripts/firmware/rendering.py) supports these 01.04.04 archives. It reads original WebP artwork separately from the map styles.
 
 ## Identity (2026-12-03)
 
@@ -52,8 +122,8 @@ flowchart LR
     PKG --> SIGN{"which update scheme?"}
     SIGN -->|"E543 · two Hyundai keys"| SHUT["closed"]
     SIGN -->|"older scheme · probably E483"| OPEN["test-key package<br/>unconfirmed"]
-    CARD --> DATA["data only<br/>could restyle the nav screen"]
-    DATA --> CHK["E483 checks the card<br/>copy refused"]
+    CARD --> DATA["factory map data<br/>skin files parsed"]
+    DATA --> CHK["E483 refused one clone<br/>cause unconfirmed"]
     class CON,UBOOT,ETH,SU,FAC,ADB read
     class UC,HELPER,PIN,OPEN unknown
     class SHUT,CHK closed
@@ -82,15 +152,17 @@ Every route as read in E543. Blue: read in the firmware, not tried on a unit. Am
   - E543 accepts only packages signed with two Hyundai-held keys. Closed. [T]
   - Units on the older scheme fall back to unsigned checksums and a test-key-signed package. That test key is the chip vendor's published development key (certificate matches byte for byte), so nothing secret is involved. That is probably why one modder's repacked package flashed from SD. [T][M][F: espectro7844]
   - Which scheme E483 uses is not known. [M: probably the older one]
-- **Map card:** the firmware's card check reads the card's CID for a Hyundai marker and a date code that must match the map edition on the card (decompiled). It does not tie the card to a car, and in E543 it only runs on China-region units. [T] The bulletin's "not the OE SD card from the vehicle" text is not in E543. [T] The car's own card passes that rule in full (computed from its CID and the image), and the check library is older than E483, so E483 very likely contains it. **E483 runs it on this car:** a byte-identical copy of the card on an ordinary SD card was refused with "Failed to authenticate navigation" (2026-12-04, lock tab on and off). [C][T][M]
-- **What the card holds:** data only (map, search, voice data, fonts, sounds, nav skins). Nothing on it is code the unit loads; the nav app file on it is a 2013 leftover the unit only checks for presence. The nav screen colours, icons, fonts and sounds are read from the card, so changed card files could restyle the nav screen without touching the unit. E483 refuses a copy on an ordinary card (above), so that would mean the original card itself, or a unit on E543. Not tried. [C][T][M]
+- **Map card.** On 2026-12-04, this car refused a copy of the factory card with "Failed to authenticate navigation" with the lock tab in either position. The original worked again. [C] The earlier region-specific finding concerns one code path in the E543 system files. It cannot identify the exact mechanism on E483 or establish the behaviour of the downloaded navigation package. [T][M]
+- **Factory card.** The image contains map, search, voice, font, sound and skin resources. Keep the original card intact. Use the current download as the working reference. [V]
 - Brick report: a Gen4 update that failed at stage 2 of 5 left the unit stuck on "Update failed" through resets and other firmware versions. [F]
 
 ## Decision (owner, 2026-12-03)
 
+Historical plan. On 2026-12-29 the owner ruled out disassembly and buying a bench unit. The current approach uses the downloaded package offline.
+
 ```mermaid
 flowchart TB
-    NOW["the car today<br/>E483 · factory 2015"] --> R1["1 · Hyundai update to E543<br/>CarPlay, 2025 maps<br/>one-way door"]
+    NOW["the car<br/>E483 · factory 2015"] --> R1["1 · Hyundai update to E543<br/>CarPlay and updated maps<br/>rollback unverified"]
     NOW --> R2["2 · modified factory firmware<br/>closed on E543<br/>probably open on E483-era"]
     NOW --> R3["3 · replace the brain<br/>keep the screen"]
     R3 --> X["out · too involved"]
@@ -109,15 +181,13 @@ Road 3, replacing the brain, is out: too involved. The goal is the factory softw
 
 What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: doable on a bench unit from a root shell; nothing enforces the app set; the unit re-makes its own boot snapshot after a cold boot; the app-signing certificates are the chip vendor's published development ones, so our own apps can be system apps; the heavy apps (voice, telematics) are wired in and need trying one by one. Not applicable to the car as it stands. [T][M]
 
-## What this means [M]
+## Current work (2026-12-30)
 
-- The lag is a 2011-era Android on a single-core 2011 chip. There is no cheap hardware fix.
-- Three roads, in rising effort:
-  1. **Hyundai's own update**, for Android Auto / CarPlay and 2025 maps. It needs a 32 GB or larger card, so the original card can stay untouched. Costs: a one-way door on the unit (no downgrade, E483 is lost, the older and probably open update scheme is replaced by the signed one), all three micoms and the bootloader are reflashed, and a failed update is the one documented brick.
-  2. **Modified Gen4 firmware.** Closed on E543 without Hyundai's keys. Probably open on E483-era firmware. Bench only, on a spare unit that still has old firmware. What it buys on Gingerbread is small.
-  3. **Replace the brain, keep the screen.** A small computer feeding the factory 800x480 LVDS panel, touch read from the monitor's CAN pair, audio out by SPDIF to the factory amp, amp control on Multimedia-CAN. This is the road that ends with something of our own on that screen, nobody has published it, and it does not care which firmware the unit runs.
-- Before road 1 is ever taken: image the card, and photograph the engineering mode as it is on E483. Neither can be redone afterwards.
+- Confirm the direct stock upgrade path with Hyundai or a matching documented installation. Keep firmware, navigation package and map versions separate in every result.
+- Compare any available matched G45 captures against the [road pen colours](compatibility.md#a-visible-test-for-an-actual-g45-capture). The existing desktop render is a reference only.
+- Use the factory image to test the readers across versions. The original card is outside the experiment.
+- Treat performance improvements as unmeasured until there is a repeatable baseline. Radio, climate display, navigation and the rear camera all need to keep working.
 
 ## Not known
 
-RAM and eMMC size. Everything about E483's software beyond its version screens: update scheme, recovery key, whether its console and ADB are closed, whether it checks the card. Whether the chip enforces signed boot. Whether the front USB port can be switched to device mode. The pinout of the internal debug connector. What else the head unit does for the car beyond climate display and camera (chimes, guidelines).
+RAM and eMMC size. E483's update scheme, recovery path and exact card authentication behaviour. Whether the chip enforces signed boot. Whether the front USB port can be switched to device mode. The pinout of the internal debug connector. What else the head unit does for the car beyond climate display and camera (chimes, guidelines).

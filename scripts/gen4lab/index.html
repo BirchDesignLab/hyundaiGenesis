@@ -1,0 +1,197 @@
+<!doctype html>
+<!-- Gen4 studio snapshot -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self' about:">
+<title>Genesis Gen4 · Birch Design Lab</title>
+<style>/*style.css*/</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true"><path fill="#b0efc7" d="M3 7l14-7v8L3 15zm0 12 14-7v8L3 27zm0 12 14-7v8L3 39zM20 0l11 6v8L20 8zm0 12 11 6v8l-11-6zm0 12 11 6v8l-11-6z"/></svg><div>GENESIS <b>GEN4</b><small>Birch Design Lab</small></div></div>
+  <nav aria-label="Workspace">
+    <button data-view="studio" aria-pressed="true">Map studio</button>
+    <button data-view="guide">Feature guide</button>
+    <button data-view="modes">Map modes</button>
+    <button data-view="art">Junctions</button>
+    <button data-view="apps">Software</button>
+    <button data-view="media">Media</button>
+  </nav>
+  <div class="identity"><span class="dot"></span> Offline <i> / </i> E543 <i> / </i> US</div>
+</header>
+<main id="studio">
+  <div class="tools">
+    <div class="toolgroup">
+      <label class="themeLabel"><span class="eyebrow">Theme</span><select id="theme" aria-label="Theme"></select></label>
+      <button id="roadPreset" title="Boost road pens and shadows in this theme only">Boost roads</button>
+      <button id="preset" class="plain"><span class="three"><i></i><i></i><i></i></span><span id="paletteName">Try Birch Day</span></button>
+    </div>
+    <div class="toolgroup">
+      <button id="undo" class="iconbtn" aria-label="Undo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="redo" class="iconbtn" aria-label="Redo" title="Redo (Ctrl+Y)">↷</button>
+      <button id="review" title="Review all changes">Changes <span id="total" class="count">0</span></button>
+      <button id="open">Open recipe</button><input type="file" id="importFile" accept=".json" hidden>
+      <button id="save" class="solid">Export recipe <span aria-hidden="true">↓</span></button>
+    </div>
+  </div>
+  <div class="workspace">
+    <aside class="left">
+      <div class="head"><h2>Styles</h2><span class="mono" id="styleCount"></span></div>
+      <div class="segments" id="scope"><button aria-pressed="true" data-scope="layers">On map</button><button aria-pressed="false" data-scope="all">All records</button></div>
+      <div id="filters" hidden>
+        <input type="search" id="search" placeholder="ID, feature, hex or offset" aria-label="Search styles">
+        <select id="kind" aria-label="Filter style type"></select>
+      </div>
+      <div id="list" aria-label="Style records"></div>
+      <section id="roadStats" hidden>
+        <h3>Downloaded map</h3>
+        <p id="coverage"></p>
+        <h3 id="auditTheme"></h3>
+        <p id="audit"></p>
+        <p class="hint">Only RGB edits enter the recipe. Vehicle acceptance is untested.</p>
+      </section>
+    </aside>
+    <section class="center" aria-label="Map and source">
+      <div id="canvas">
+        <svg id="map" role="img" viewBox="0 0 800 560" aria-label="Illustrative town using colours from the selected file" preserveAspectRatio="xMidYMid slice"></svg>
+        <div class="maptools"><button id="compare" aria-pressed="false">◐ &nbsp; Compare</button><button id="trace" aria-pressed="false">Trace</button><button id="screenSize" hidden>800 × 480</button></div>
+        <label class="levelPicker" title="Engine draw level, independent of the desktop view zoom">Level <select id="drawLevel" aria-label="Engine draw level"></select></label>
+        <div class="zoom"><button id="plus" title="Zoom in" aria-label="Zoom in">+</button><button id="home" title="Reset map position" aria-label="Reset map position">⌾</button><button id="minus" title="Zoom out" aria-label="Zoom out">−</button></div>
+        <label class="caption"><select id="place" aria-label="Map sample"></select><span id="mapNote"></span></label>
+        <button id="clearRoad" hidden title="Clear road highlight"></button>
+        <div id="probe" hidden></div><div id="split" hidden><span>Original</span><span>Edited</span><input id="wipe" type="range" min="0" max="100" value="50" aria-label="Compare original to edited map"></div>
+      </div>
+      <div id="layerBar" hidden>
+        <button id="findRoad" aria-haspopup="dialog">Find road</button>
+        <div id="overlays" role="group" aria-label="Map layers">
+          <button data-set="water" aria-pressed="true">Water</button>
+          <button data-set="land" aria-pressed="true">Land</button>
+          <button data-set="buildings" aria-pressed="true">Buildings</button>
+          <button data-set="names" aria-pressed="true">Names</button>
+        </div>
+      </div>
+      <section id="binary">
+        <div class="head"><h3>Source bytes</h3><span id="offset" class="mono"></span></div>
+        <div id="byteRow" class="mono"></div>
+        <div class="legend"><span><b>RGB</b> selected</span><span>α preserved</span><span id="byteDelta"></span></div>
+      </section>
+    </section>
+    <aside class="right">
+      <div class="head"><h2 id="role"></h2><button id="reset" class="text">Reset field</button></div>
+      <div class="inspector">
+        <div id="channels" class="segments"></div>
+        <div class="colorline">
+          <label class="picker" title="Choose colour"><input type="color" id="picker" aria-label="Choose colour"></label>
+          <div><label for="hex" class="eyebrow">RGB hex</label><input id="hex" maxlength="7" spellcheck="false" aria-label="RGB hex"></div>
+          <div><span class="eyebrow">Alpha</span><output id="alpha" class="mono"></output></div>
+        </div>
+        <div id="sliders"></div>
+        <div id="meaning"></div>
+        <div class="divider"></div>
+        <h3>Same key in other themes</h3>
+        <div id="matches"></div>
+        <div class="divider"></div>
+        <h3>Record trace</h3>
+        <dl id="record"></dl>
+        <details id="details"><summary>Source file &amp; key</summary><div id="fileInfo"></div></details>
+        <p class="hint">Feature names belong to this test map. The vehicle’s rendering and theme selection remain unverified.</p>
+      </div>
+    </aside>
+  </div>
+</main>
+<main id="guide" class="report" hidden>
+  <div class="head"><h1>Feature guide</h1><select aria-label="Guide theme" id="guideTheme"></select></div>
+  <p>Explore the current 7200 keys using evidence from the older E543 renderer. A reference in that code does not confirm the same behavior in G45.</p>
+  <div class="catalog">
+    <section class="library">
+      <div class="head"><h2 id="familyCount"></h2><button class="text" id="clearFamily">Show all</button></div>
+      <input type="search" id="familySearch" aria-label="Search feature codes and roles" placeholder="Road, water, 1411, #721…">
+      <div class="familyFilters">
+        <select id="familyType" aria-label="Feature type"></select>
+        <select id="grade" aria-label="Evidence">
+          <option value="">All evidence</option><option>E543 lookup</option><option>Palette</option><option>Type only</option>
+        </select>
+      </div>
+      <div id="familyList" aria-label="Matching families"></div>
+    </section>
+    <section id="keyDetail" aria-label="Feature evidence">
+      <div id="familyInfo"></div>
+      <div id="levelGrid"></div>
+      <div id="familySlots"></div>
+      <div id="roadReadout"></div>
+    </section>
+  </div>
+  <div id="guideSummary" class="hint"></div>
+</main>
+<main id="modes" class="report" hidden>
+  <h1>Map color &amp; lighting</h1>
+  <p>Select an original G45 menu preview. The studio uses its colors to predict the daytime skin. File selection is inferred, pending an observed load on the head unit.</p>
+  <div class="modeGrid">
+    <div>
+      <div id="previews"></div>
+      <div id="colourEvidence" class="evidence"></div>
+    </div>
+    <section class="displayTest" aria-label="Display settings">
+      <h2>Display settings</h2>
+      <div class="eyebrow">Display mode</div>
+      <div class="segments" id="displayMode" role="group" aria-label="Display mode">
+        <button>Auto</button><button>Daylight</button><button>Night</button>
+      </div>
+      <div class="eyebrow">Vehicle illumination signal</div>
+      <div class="segments" id="lightSignal" role="group" aria-label="Illumination signal">
+        <button>Off</button><button>On</button>
+      </div>
+      <div class="divider"></div>
+      <div aria-live="polite" id="prediction">
+        <div class="eyebrow">Predicted skin</div>
+        <h2 id="skinName"></h2>
+        <div class="mono" id="skinPath"></div>
+        <div id="signalResult"></div>
+      </div>
+      <button class="solid" id="editSkin">Open in Map studio →</button>
+      <p id="modeInfo" class="hint"></p>
+    </section>
+  </div>
+  <div class="modeNotes">
+    <section><h3>Daytime selection</h3><p id="scoreNote"></p></section>
+    <section><h3>Nighttime selection</h3><p id="nightNote"></p></section>
+    <section><h3>Switching at startup</h3><p id="startNote"></p></section>
+  </div>
+</main>
+<main id="art" hidden><iframe title="Original junction artwork" sandbox="allow-scripts"></iframe></main>
+<main id="apps" class="report" hidden></main>
+<main id="media" class="report" hidden></main>
+<dialog id="roadFinder" aria-labelledby="finderTitle">
+  <div class="head"><h2 id="finderTitle">Find a road</h2><button class="iconbtn" id="dismissFinder" aria-label="Close road search">×</button></div>
+  <input id="streetQuery" type="search" placeholder="Street name or class number" aria-label="Street name or class number" autocomplete="off" autofocus>
+  <p id="streetCount" class="hint" aria-live="polite"></p>
+  <div id="streetList"></div>
+  <p class="hint">Each row groups paths by name and display class. Selecting a row highlights them and opens the shared pen. A color edit affects every road using that key.</p>
+</dialog>
+<dialog id="screenCheck" aria-labelledby="screenLabel">
+  <div class="head"><h2 id="screenLabel">Map at 800 × 480</h2><button class="iconbtn" id="dismissScreen" aria-label="Close screen preview">×</button></div>
+  <div class="head">
+    <span id="screenInfo"></span>
+    <div class="segments"><button id="screenStock">Original</button><button id="screenEdited">Edited</button></div>
+  </div>
+  <canvas id="pixels" width="800" height="480" aria-label="Downloaded map at panel resolution"></canvas>
+  <div id="pixelReport">
+    <button id="measureRoads">Measure road contrast</button>
+    <output id="contrastResult">Compare the road pens with the map beneath them.</output>
+  </div>
+  <p class="hint">A desktop drawing at panel resolution. Scale, layering and label placement are estimates. Guidance and traffic are omitted. Smaller windows scale this preview down.</p>
+</dialog>
+<dialog id="changes">
+  <div class="head"><h2>Review changes</h2><button class="iconbtn" id="close" aria-label="Close">×</button></div>
+  <p id="summary"></p><div id="diffList"></div>
+  <div class="end"><button id="clear">Revert all</button><button class="solid" id="export2">Export recipe ↓</button></div>
+  <p class="hint">A recipe records the source hashes and RGB changes. Use the local compiler to make isolated test files. This editor cannot install anything.</p>
+</dialog>
+<div id="status" role="status" aria-live="polite" hidden></div>
+<script id="snapshot" type="application/json">/*snapshot*/</script>
+<script>/*map.js*/</script>
+<script>/*copy.js*/</script>
+<script>/*studio.js*/</script>
+</body></html>

@@ -26,6 +26,10 @@ Green: current. Grey: partly superseded.
 
 | File | What it is | State |
 |---|---|---|
+| [studio.md](studio.md) | Build the offline map editor, inspect software and media, and verify experimental skins. | **Current** |
+| [compatibility.md](compatibility.md) | Assess the E483 to E543 update on a replacement card and distinguish G45 startup from rendering edited skins. | **Current** |
+| [renderer-emulation.md](renderer-emulation.md) | Run the E543 system skin reader on the PC and inspect the actual road colours returned from memory. | **Current** |
+| [map-features.md](map-features.md) | Decode roads, street names and areas, trace feature lookups and measure road contrast. | **Current** |
 | [the-unit.md](the-unit.md) | Living page on the car's head unit: identity, every way in, the decision, what is not known. | **Current** |
 | [../LOG.md](../LOG.md) | Every session, newest first: done, learned, next. | **Current** |
 | [what-we-know.md](what-we-know.md) | The owner's facts about the car, in their words. Added to, never rewritten. | **Current** |
