@@ -24,6 +24,14 @@ The menu tests start when the viewer writes a touch. All Menus waits for the act
 
 **Separate CarPlay issue.** One edited start logged a null pointer exception during the speech-volume call after the telephony level arrived. The first speech request never appeared on the virtual controller. The restarted service then received all four levels. The stock and repeated edited starts received the levels without that exception. An audio exception still produces exit status 3 even after recovery. No phone, audio routing or playback was tested. [V]
 
+### One-hour Home test
+
+In a separate one-hour edited run, the touch log remained empty. About 42 minutes after guest boot, Android’s `system_server` received `SIGSEGV`. The first reported stack frames were in `libdvm.so`. A telematics worker also logged a null pointer exception during the restart. The logs do not establish the cause of either failure. [V]
+
+Android started a new system server, G45 initialized again and the launcher received more map previews. The log recorded 40 minute broadcasts before the crash and 16 after it. The runner correctly reported `crash observed` even though the session reached its time limit. A successful cold boot alone does not establish stability. [V]
+
+For the next comparison, use the [live panel](#open-the-live-panel) with `--start home --seconds 3600`. Run stock and edited sessions separately without input. Check the final `report.json` for `systemServerCrash` and the serial log for a second system server, renewed preview delivery and minute broadcasts. Record the first failure time and any recovery separately.
+
 ### Home screen comparison
 
 At the default 300 ft scale, the preview above the street banner had 5,238 changed pixels out of 131,140. **3,970** matched exact stock-to-edited Milk color pairs. All three other palettes scored zero on those same pixels. The right half below the status bar was identical. The earlier full-screen test at that scale had 6,863 exact matches out of 241,200 pixels. The two rectangles cover different views. Only Milk has been verified in the Home widget. [V]

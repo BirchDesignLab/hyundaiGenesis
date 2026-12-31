@@ -2,6 +2,12 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · PR #2 handoff and one-hour Home test
+
+- [PR #2](https://github.com/BirchDesignLab/hyundaiGenesis/pull/2) covers the offline studio, isolated Android VM, interactive factory Home and G45 map comparisons. See [the workbench instructions](docs/head-unit-vm.md#open-the-live-panel) and [performance measurements](docs/head-unit-vm.md#desktop-performance).
+- **Next priority is [long-session stability](docs/head-unit-vm.md#one-hour-home-test).** The unattended edited session reported a `system_server` crash about 42 minutes after boot. Android restarted the process and G45 delivered previews again. The cause is open. Compare hour-long stock and edited sessions under the same conditions, starting with stock. Keep the separate CarPlay speech-volume failure visible.
+- Local verification covered 128 Python tests in Linux, 12 Node tests, guest alarm and Mesa smoke tests and the public file scan. No car or physical card access.
+
 ## 2026-12-31 · Factory Home as the desktop workbench
 
 - Made Home the default in [the live viewer](docs/head-unit-vm.md#open-the-live-panel). The [Home comparison](docs/head-unit-vm.md#home-screen-comparison) found 3,970 exact Milk road changes, zero matches for the other palettes and identical tiles on the right. The card trace covered all 54 edited bytes of the default skin.
