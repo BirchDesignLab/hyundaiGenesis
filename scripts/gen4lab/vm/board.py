@@ -99,6 +99,7 @@ def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None, touch=No
                                 "    mount none /labegl /system/lib/egl bind\n"
                                 "    mount none /system/lib/hw")
     if touch is not None:
+        files.append(("labbuttons.sh", (HERE / "labbuttons.sh").read_bytes(), 0o100644))
         config = config.replace("on boot\n", """on boot
     chown root graphics /dev/vport0p3
     chmod 0660 /dev/vport0p3
@@ -107,7 +108,7 @@ def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None, touch=No
     chown root input /dev/input/uinput
     chmod 0660 /dev/input/uinput
 """)
-        config = config.replace("service labvolume ", """service labtouch /labtouch
+        config = config.replace("service labvolume ", """service labtouch /system/bin/sh /labbuttons.sh
     user shell
     group input graphics
     console

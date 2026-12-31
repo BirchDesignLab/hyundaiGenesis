@@ -1,5 +1,6 @@
 """Local panel tests without a display, private assets or guest tools."""
 from pathlib import Path, PureWindowsPath
+from types import SimpleNamespace
 import struct
 import sys
 import tempfile
@@ -29,7 +30,7 @@ class PanelTests(unittest.TestCase):
         archive = board.additions(so, exe, exe, gpu=so, touch=exe)
         self.assertIn(b"/labcheck.sh live", archive)
         self.assertIn(b"/dev/vport0p3", archive)
-        self.assertIn(b"service labtouch /labtouch\n    user shell", archive)
+        self.assertIn(b"service labtouch /system/bin/sh /labbuttons.sh\n    user shell", archive)
         with self.assertRaises(ValueError):
             board.additions(so, exe, exe, touch=so)
 
@@ -56,7 +57,38 @@ class PanelTests(unittest.TestCase):
                 live.directory(Path.cwd(), bad)
         self.assertEqual(live.directory(Path.cwd(), "a"*16).parent, Path.cwd())
 
+    def test_viewer_releases_off_panel_and_on_focus_loss(self):
+        window = object.__new__(gen4_live.Window)
+        window.ended, window.raw, window.pressed = False, b"frame", None
+        window.enqueue = Mock()
+        event = SimpleNamespace(x=10, y=20)
+        window.pointer(live.DOWN, event)
+        window.button(live.HOME)
+        window.pointer(live.UP, SimpleNamespace(x=820, y=-1))
+        window.pointer(live.DOWN, event)
+        window.release()
+        window.release()
+        window.button(live.SETUP)
+        self.assertEqual([live.PACKET.unpack(c.args[0]) for c in window.enqueue.call_args_list],
+                         [(live.DOWN, 10, 20), (live.UP, 799, 0), (live.DOWN, 10, 20),
+                          (live.UP, 10, 20), (live.SETUP, 0, 0)])
+
+    def test_buttons_are_fixed_launcher_requests(self):
+        script = (board.HERE / "labbuttons.sh").read_text("ascii")
+        self.assertEqual(script.count("sh /system/bin/am start"), 4)
+        self.assertNotIn("eval", script)
+        self.assertNotIn("am broadcast", script)
+        for label in ("HOME", "MAP", "MENUS", "SETUP"):
+            self.assertIn(f"LAB_BUTTON_{label})", script)
+        for line in script.splitlines():
+            if "am start" in line:
+                self.assertNotIn("$", line)
+
     def test_bounds_and_short_frames(self):
+        for op in live.BUTTONS:
+            self.assertEqual(live.PACKET.unpack(live.button(op)), (op, 0, 0))
+        with self.assertRaises(ValueError):
+            live.button(9)
         for args in ((0, 0, 0), (4, 1, 2), (1, -1, 2), (2, 800, 0), (3, 0, 480)):
             with self.assertRaises(ValueError):
                 live.touch(*args)
@@ -80,7 +112,7 @@ class PanelTests(unittest.TestCase):
     def test_drop_out_of_order_and_unknown_commands_before_guest(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            for op in (live.UP, live.MOVE, live.POLL, 99):
+            for op in (live.UP, live.MOVE, live.POLL, *live.BUTTONS, 99):
                 (folder / "touch").write_bytes(live.PACKET.pack(op, 12, 34))
                 port, guest = Mock(), Mock()
                 guest.poll.return_value = None

@@ -10,7 +10,8 @@ import time
 from . import panel
 
 
-POLL, DOWN, MOVE, UP = range(4)
+POLL, DOWN, MOVE, UP, HOME, MAP, MENUS, SETUP = range(8)
+BUTTONS = {HOME: "Home", MAP: "Map", MENUS: "All Menus", SETUP: "Setup"}
 PACKET = struct.Struct("<HHH")
 
 
@@ -27,6 +28,12 @@ def touch(op, x, y):
     if op not in (DOWN, MOVE, UP) or not 0 <= x < panel.WIDTH or not 0 <= y < panel.HEIGHT:
         raise ValueError("invalid touch")
     return PACKET.pack(op, x, y)
+
+
+def button(op):
+    if op not in BUTTONS:
+        raise ValueError("unknown panel button")
+    return PACKET.pack(op, 0, 0)
 
 
 def publish(folder, pixels):
@@ -76,15 +83,20 @@ def serve(folder, port, guest):
                 packet = b""
             if packet:
                 op, x, y = PACKET.unpack(packet)
-                if (op == DOWN) == pressed:
-                    raise ValueError("out of order touch")
-                port.sendall(touch(op, x, y))
+                if op in BUTTONS:
+                    if pressed or x or y:
+                        raise ValueError("invalid button press")
+                    port.sendall(button(op))
+                else:
+                    if (op == DOWN) == pressed:
+                        raise ValueError("out of order touch")
+                    port.sendall(touch(op, x, y))
+                    pressed = op != UP
                 if receive(1) != b"\0":
                     raise ValueError("unexpected touch response")
-                pressed = op != UP
                 if op == DOWN:
                     time.sleep(0.05)
-                if op == UP:
+                if not pressed:
                     refresh = 0
                 last = time.monotonic()
             elif time.monotonic() < refresh:
@@ -96,7 +108,7 @@ def serve(folder, port, guest):
                     publish(folder, receive(panel.SIZE))
                 elif status != b"\0":
                     raise ValueError("unexpected display response")
-                refresh = time.monotonic() + (0.12 if time.monotonic() - last < 3 else 0.4)
+                refresh = time.monotonic() + (0.12 if time.monotonic() - last < 3 else 0.8)
 
 
 def run(folder, args, **options):

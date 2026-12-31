@@ -117,11 +117,19 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 ```
 
 1. Allow several minutes for the full card read-back and Android boot. The guest requests navigation once. Leave the startup screens alone until the map appears.
-2. Click the screen to tap and hold the left button to drag. The emulated CPU is slow. Wait for the resulting screen before tapping again.
+2. Click the screen to tap and hold the left button to drag. The emulated CPU is slow. Wait for the resulting screen before tapping again. The four buttons above the display request **Home**, **Map**, **All Menus** or **Setup** through Android. If Android restarted navigation during boot, allow time for its service to recover before pressing **Map**.
 3. **Save frame** writes the displayed pixels as a PNG and a one-frame `.rgb565` file. On Windows, **Open folder** shows this session under `private/gen4/arm-lab/runs/live-…/`. Use `--frames 1 1` with the comparison command below for two manual captures.
 4. **Stop VM** or close the window to finish. The default limit is one hour after verification. Use `--seconds` for 90 to 7,200 seconds. Settings live only in this boot. The temporary data and overlay disappear on exit. Screenshots, touch coordinates, traces and logs stay private.
 
-The viewer and WSL exchange a single current frame and fixed-size contact records in a new private directory. The guest never mounts that directory. A connected virtual serial port accepts only frame requests and bounded press, move and release events. There is no network listener, remote shell, desktop capture or host input device. The kernel creates a virtual `sec_touchscreen` in Android. E543's InputReader ignored a generic device name and reported the board profile as a touchscreen. [V]
+The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A connected virtual serial port accepts frame requests, bounded press, move and release events and four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh). There is no network listener, remote shell, desktop capture or host input device. The kernel creates a virtual `sec_touchscreen` in Android. E543's InputReader ignored a generic device name and reported the board profile as a touchscreen. [V]
+
+In a stock run the native navigation touch handler received both the press and the release from the desktop viewer. Tapping **Menu → Map Display** exposed Heading Up, North Up, 3D Map and 3D Buildings. The magnifying glass opened the factory keyboard. Home returned to the Hyundai launcher, where the right tile continued to say “Preparing…” and the All Menus tile did not respond. The viewer's Map button returned to navigation. [V]
+
+### Changing map colors
+
+Use **Setup** above the panel. Tap **Navigation → Map → Map Color** in the guest. Map is the first tab. Select **Milk**, **Caffé Latte** or **Mocha**. Tap the upper-right back arrow twice, waiting for each screen to change. Once the Setup grid returns, use the viewer's **Map** button. Let the road labels settle before saving. Changing the choice in the menu alone did not demonstrate a file read. [V]
+
+The first interactive stock session reached all three daytime colors after a navigation restart. The trace showed two reads covering the entire 105,654-byte SIMPLEBROWN file on returning to the map for Caffé Latte. Mocha added two more covering SMARTBROWN. The guest's **Setup → Display → Illumination** screen offered Automatic, Daylight and Night. With only a cold-boot response, the display service reported an unknown mode. The Night tap reached Settings but the radio button stayed empty and there were no SIMPLENIGHT reads. [V]
 
 ## Repeat locally
 
@@ -163,7 +171,9 @@ To check the [same roads and palette](compatibility.md#a-visible-test-for-an-act
 
 ```bash
 python3 -I scripts/gen4_compare_panels.py STOCK.rgb565 EDITED.rgb565 \
-  private/gen4/experiments/EXPERIMENT/recipe.json --frames 3 3 --viewer
+  private/gen4/experiments/EXPERIMENT/recipe.json --frames 3 3 --check-themes --viewer
 ```
+
+Set `--theme` to the expected palette. The default is `SIMPLEWHITE`. With `--check-themes` the tool scores the exact same region against the other three lists of color changes too. Check for unintended matches. A positive match is most informative when the other palettes score zero and the road geometry is aligned.
 
 The optional viewer is a self-contained local HTML file under `private/gen4/arm-lab/runs/`. It embeds two screenshots and the counts. Use the slider, arrow keys or view buttons to compare the pixels. Keep the viewer out of public commits along with the original captures.

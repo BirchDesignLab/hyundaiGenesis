@@ -73,6 +73,19 @@ def viewer(stock, edited, result, theme):
     return page.replace("{{theme}}", theme).replace("{{box}}", ", ".join(map(str, result["box"])))
 
 
+def check_themes(stock, edited, recipe, box):
+    """Use the other recipe palettes as controls on the very same two frames."""
+    scores = {}
+    for group in recipe["themes"]:
+        name = group["theme"]
+        if name not in skins.THEMES or name in scores:
+            raise ValueError("unexpected or duplicate control theme")
+        scores[name] = compare(stock, edited, group["edits"], box)["matched"]
+    if set(scores) != set(skins.THEMES):
+        raise ValueError("expected a four-theme recipe for the control comparison")
+    return scores
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock", type=Path)
@@ -80,6 +93,7 @@ def main():
     parser.add_argument("recipe", type=Path)
     parser.add_argument("--theme", choices=skins.THEMES, default="SIMPLEWHITE")
     parser.add_argument("--viewer", action="store_true", help="save a local comparison slider in the private lab")
+    parser.add_argument("--check-themes", action="store_true", help="score all four palettes on these same pixels")
     parser.add_argument("--frames", type=int, nargs=2, default=(3, 3), metavar=("STOCK", "EDITED"))
     parser.add_argument("--box", type=int, nargs=4, default=(80, 75, 800, 410),
                         metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
@@ -94,6 +108,8 @@ def main():
         stock = frame(args.stock, args.frames[0])
         edited = frame(args.edited, args.frames[1])
         result = compare(stock, edited, groups[0]["edits"], args.box)
+        if args.check_themes:
+            result["matchesByTheme"] = check_themes(stock, edited, recipe, args.box)
         print(json.dumps({"theme": args.theme, "frames": args.frames, **result}, indent=2))
         print("Check that both frames show the same map, scale and camera. Colors alone cannot identify a road.")
         if args.viewer:

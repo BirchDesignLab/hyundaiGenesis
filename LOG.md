@@ -2,6 +2,12 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-30 · Interactive factory panel
+
+- Added a [Windows viewer](docs/head-unit-vm.md#open-the-live-panel) with live 800 × 480 scanout, touch and private frame saves. Android recognized the emulated panel. G45 handled the press and release, opened Map Display and showed its search keyboard. The factory Home screen had an unresponsive All Menus tile, so the viewer also has fixed Android launcher buttons. [V]
+- Earlier attempts hit Android broadcast timeouts and two system server crashes. The runner now distinguishes a created input device, Android recognition, navigation exits and system server crashes. Extended the frame comparison to score all four recipes against one image pair.
+- Used the real Setup grid and Navigation Settings to select Caffé Latte and Mocha. Observed the complete reads of SIMPLEBROWN and SMARTBROWN on the stock virtual card and saved both maps locally. Selecting Night required a response from the missing display controller. [V]
+
 ## 2026-12-30 · Virtual board and controller startup
 
 - Rechecked all 680 payloads and the manifest in the virtual card. Started the stock DIPO daemon and added a cold-boot power cycle to the guest board using E543's own resume utility. Android reached boot complete, ModeManager reported ready and MicomService started its packet thread. The original display mode exception disappeared in the stock run. [V]

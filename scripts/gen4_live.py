@@ -52,6 +52,13 @@ class Window:
                  fg="#90dcd3", bg="#111820", padx=16).pack(side="left")
         self.clock = tk.Label(bar, font=("Consolas", 10), fg="#c0cbd7", bg="#111820")
         self.clock.pack(side="right")
+        self.buttons = []
+        for op, text in live.BUTTONS.items():
+            b = tk.Button(bar, text=text, state="disabled", padx=12, relief="flat", cursor="hand2",
+                          font=("Segoe UI", 10), fg="white", bg="#334352",
+                          command=lambda op=op: self.button(op))
+            b.pack(side="left", padx=4)
+            self.buttons.append(b)
         self.screen = tk.Canvas(root, width=panel.WIDTH, height=panel.HEIGHT, bg="#060a0f",
                                 highlightthickness=0, borderwidth=0)
         self.screen.pack()
@@ -90,9 +97,16 @@ class Window:
         self.send(op, max(0, min(panel.WIDTH - 1, event.x)), max(0, min(panel.HEIGHT - 1, event.y)))
 
     def send(self, op, x, y):
-        with (self.folder / "touch").open("ab", buffering=0) as stream:
-            stream.write(live.touch(op, x, y))
+        self.enqueue(live.touch(op, x, y))
         self.pressed = None if op == live.UP else (x, y)
+
+    def button(self, op):
+        if self.pressed is None and self.raw is not None and not self.ended:
+            self.enqueue(live.button(op))
+
+    def enqueue(self, packet):
+        with (self.folder / "touch").open("ab", buffering=0) as stream:
+            stream.write(packet)
 
     def release(self, event=None):
         if self.pressed is not None and not self.ended:
@@ -122,6 +136,8 @@ class Window:
             self.ended = True
             self.status.configure(text=f"VM stopped. See {self.folder.name}.log in the private runs folder.")
             self.end.configure(text="Close")
+            for b in self.buttons:
+                b.configure(state="disabled")
             self.screen.configure(cursor="arrow")
             return
         frame = self.folder / "screen.rgb565"
@@ -134,6 +150,8 @@ class Window:
                     self.screen.itemconfigure(self.display, image=self.photo)
                     self.screen.configure(cursor="hand2")
                     self.save_button.configure(state="normal")
+                    for b in self.buttons:
+                        b.configure(state="normal")
                     self.raw = raw
                 self.modified = stamp
         except (FileNotFoundError, PermissionError):

@@ -5,7 +5,6 @@ open_navigation() {
 echo LAB_START
 ticks="5 15 15 15 15 15"
 case "$1" in
-    live) ticks="5 15 15 15 15" ;;
     home) ticks="5 15 15 12 15 15 15 15" ;;
 esac
 for sec in $ticks

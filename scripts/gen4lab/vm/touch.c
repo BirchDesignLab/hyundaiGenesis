@@ -14,7 +14,7 @@ extern void _exit(int) __attribute__((noreturn));
 enum { WIDTH = 800, HEIGHT = 480, FRAME = WIDTH * HEIGHT * 2 };
 enum { SYN = 0, KEY = 1, ABS = 3, TOUCH = 330, X = 0, Y = 1 };
 enum { SET_EV = 0x40045564, SET_KEY = 0x40045565, SET_ABS = 0x40045567, CREATE = 0x5501 };
-enum { POLL, DOWN, MOVE, UP };
+enum { POLL, DOWN, MOVE, UP, HOME, MAP, MENUS, SETUP };
 
 static int touchscreen(void) {
     static const struct {
@@ -62,12 +62,12 @@ void _start(void) {
         NOTE("LAB_TOUCH_PORT_ERROR");
         _exit(1);
     }
-    /* Register after the stock service has enumerated the board controls. */
-    sleep(75);
     int input = touchscreen(), pressed = 0;
     static unsigned char frames[2][FRAME];
     int index = 0, first = 1;
     NOTE("LAB_TOUCH_READY");
+    /* Leave the CPU to Android during pre-boot. */
+    sleep(75);
     for (;;) {
         struct { unsigned short op, x, y; } req;
         transfer(port, &req, sizeof(req), 0);
@@ -78,6 +78,13 @@ void _start(void) {
             if (first || memcmp(frames[index], frames[index ^ 1], FRAME)) {
                 status = 1;
                 first = 0;
+            }
+        } else if (!pressed && !req.x && !req.y && req.op >= HOME && req.op <= SETUP) {
+            switch (req.op) {
+                case HOME: NOTE("LAB_BUTTON_HOME"); break;
+                case MAP: NOTE("LAB_BUTTON_MAP"); break;
+                case MENUS: NOTE("LAB_BUTTON_MENUS"); break;
+                case SETUP: NOTE("LAB_BUTTON_SETUP"); break;
             }
         } else if (req.op <= UP && req.x < WIDTH && req.y < HEIGHT &&
                    (req.op == DOWN ? !pressed : pressed)) {

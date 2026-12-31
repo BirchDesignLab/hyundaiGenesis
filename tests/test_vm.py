@@ -95,6 +95,18 @@ class BoardTests(unittest.TestCase):
 
 
 class GraphicsTests(unittest.TestCase):
+    def test_same_frames_can_rule_out_three_control_palettes(self):
+        stock = b"\xff" * panel.SIZE
+        edited = b"\x00\xf8" + stock[2:]
+        groups = [{"theme": name, "edits": [{"id": 1, "channel": 0, "before": "#ffffff",
+                   "after": "#ff0000" if name == "SMARTBROWN" else "#000000"}]}
+                  for name in panels.skins.THEMES]
+        check = lambda items: panels.check_themes(stock, edited, {"themes": items}, (0, 0, 5, 1))
+        self.assertEqual(check(groups), {"SIMPLEWHITE": 0, "SIMPLENIGHT": 0, "SIMPLEBROWN": 0, "SMARTBROWN": 1})
+        for bad in (groups[:-1], groups + groups):
+            with self.assertRaises(ValueError):
+                check(bad)
+
     def test_only_count_same_position_color_changes_once_inside_crop(self):
         edits = [{"id": 1, "channel": 0, "before": "#ffffff", "after": "#ff0000"},
                  {"id": 2, "channel": 1, "before": "#fefefe", "after": "#fe0000"}]
