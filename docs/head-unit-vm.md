@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-30 · Android completed boot and MicomService initialized. Navigation reached G45 and crashed in graphics setup.** Neither the stock nor the edited trial has shown a read of the four skin files. We still cannot tell whether G45 would accept them. [V]
+**2026-12-30 · The original navigation app reached G45 and the guest fetched the complete SIMPLEWHITE file in both runs.** That includes all 54 edited bytes on the modified card. MicomService initialized, navigation reported successful native initialization and the display driver posted a frame. The other three skins had no measured reads. There is still no visual proof that G45 drew the custom roads. [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -31,6 +31,29 @@ The next board revision provided three missing pieces.
 
 With the controller attached, the stock daemon accepted the connection and the Android system service logged the incoming boot mode after a retry. **MicomService itself reported initialization.** The runner records the outgoing request, reply, receipt and initialization separately. A boot-mode timeout can precede a successful retry. Neither the CAN client exception nor the display-mode failure appeared. The navigation process still crashed in `eglChooseConfig`. [V]
 
+The controller-enabled pair each made 433 virtual card reads, loading 21,625 distinct sectors with no overlap on the four skins. The order differed. Both added all five libraries and failed in EGL. The edited run captured the Hyundai launcher preparing navigation. The stock snapshot was black. A single timed screenshot can land at a different stage of startup. [V]
+
+## Testing a separate graphics device
+
+The navigation activity asks for EGL configuration 12, an OpenGL ES 2 context and an 800 × 480 pbuffer. The system compositor runs on PixelFlinger ES 1.0. With only that driver available, both navigation crashes above included `eglChooseConfig` in the native backtrace. [T][V]
+
+The optional `--mesa` experiment adds a second [EGL driver](../scripts/gen4lab/vm/egl.c) in the board archive. It leaves the generic Android renderer available for the rest of the system. The new driver sends fixed graphics operations over a private virtual serial port to [Mesa](https://docs.mesa3d.org/egl.html) in a second networkless Bubblewrap process. The [worker](../scripts/gen4lab/vm/mesa.py) gets neither guest disks nor a physical GPU. It uses llvmpipe on the CPU. The window path uses Android's [native window API](https://developer.android.com/ndk/reference/group/a-native-window) to post pixels to the guest compositor.
+
+This is a partial graphics implementation for a single 800 × 480 context. The runner distinguishes the Mesa context, window creation, first swap and engine initialization. A spinner or a successful swap alone cannot establish a map draw. The optional worker requires Ubuntu 22.04's system Python 3.10, libEGL, the GLVND vendor definitions and Mesa's software driver. The setup script does not install these.
+
+### What G45 read with Mesa
+
+The original app selected configuration 12 and created an ES2 context. In both runs Android reported the first stage of native initialization complete, the app resumed and the virtual driver posted to an Android window. Neither navigation process reproduced the EGL crash. The graphics layer reported unimplemented ES calls. A separate DIPO service hit a CarPlay volume exception. The timed capture could precede the first swap. [V]
+
+| Theme | Stock bytes fetched | Edited bytes fetched | Changed bytes fetched on the edited card |
+|---|---:|---:|---:|
+| SIMPLEWHITE | 105,654 | 105,654 | 54 of 54 |
+| SIMPLENIGHT | 0 | 0 | 0 of 54 |
+| SIMPLEBROWN | 0 | 0 | 0 of 54 |
+| SMARTBROWN | 0 | 0 | 0 of 54 |
+
+The first request covered the initial 65,536 bytes. The second covered the remainder, including the edits between file offsets 71,910 and 72,524. The report clips reads to each file and counts each byte once. The measurement establishes disk access during normal startup. It cannot distinguish read-ahead from a later parser lookup or establish which colors reached the screen. [V]
+
 ## Initial runs before the power service
 
 1. The stock card passed a complete read-back of its manifest and 680 payloads by path, length and CRC32. The private studio experiment was rebuilt from its recipe and compared with the staged files. The temporary QCOW2 child differed by exactly 216 bytes across the disk, all in the expected road colours, 54 per file. The manifest remained stock. [V]
@@ -49,10 +72,14 @@ Each run starts with fresh RAM. The [image reader](../scripts/gen4lab/vm/media.p
 | Edited, direct launch | 295 | 1 | 0 |
 | Stock, Home first | 302 | 1 | 0 |
 | Edited, Home first | 302 | 1 | 0 |
+| Stock, controller and stock graphics | 433 | 1 | 0 |
+| Edited, controller and stock graphics | 433 | 1 | 0 |
+| Stock, controller and Mesa | 3,219 | 1 | 2 |
+| Edited, controller and Mesa | 3,219 | 1 | 2 |
 
-With Home first the ordered requests matched, down to each starting sector and length. Each run covered the same 21,483 distinct sectors. The highest sector was 83,456, while the first skin started at sector 27,507,520. Those positions describe this particular image layout. The runner resolves them again for each build. Compare `requestOrderSha256` across reports to check the sequence independently of device addresses.
+In the original Home-first pair the ordered requests matched, down to each starting sector and length. Each run covered the same 21,483 distinct sectors. The highest sector was 83,456, while the first skin started at sector 27,507,520. Those positions describe this particular image layout. The runner resolves them again for each build. Compare `requestOrderSha256` across reports to check the sequence independently of device addresses.
 
-Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields `null`. A positive overlap could include filesystem read-ahead, so it would still take more evidence to establish a draw. A zero in these traces means the guest never fetched the skin bytes during the observed interval. **This test ended too early to classify the edits as accepted or rejected.**
+Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields `null`. A zero in these traces means the guest never fetched the skin bytes during the observed interval.
 
 ## Repeat locally
 
@@ -86,4 +113,11 @@ Omit both `--stock` and `--recipe` for a no-card control. Add `--home-first` to 
 
 The runner saves a new serial log, read trace, framebuffer file and JSON summary under `private/gen4/arm-lab/runs/`. A complete 800 × 480 RGB565 frame also produces a PNG. Keep these private. A captured frame may show a dialog, launcher or blank panel. The guest and its temporary overlay are discarded. Exit 3 signals an observed crash or incomplete probe. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
 
-The next useful milestone is a stock session with vehicle services ready, stable navigation and a measured skin read. A paired view of the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture) could then establish a visible change.
+For the graphics experiment, use a longer time budget and inspect the separate `.mesa` diagnostics, coverage and panel capture. Missing graphics calls and failed initialization are reported separately from file access.
+
+```bash
+"${lab[@]}" --stock --mesa --seconds 300
+"${lab[@]}" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --mesa --seconds 300
+```
+
+The next useful milestone is a paired view of the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture).

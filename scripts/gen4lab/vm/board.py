@@ -68,7 +68,7 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def additions(driver, sink, coldboot, fstab=None, home=False):
+def additions(driver, sink, coldboot, fstab=None, home=False, gpu=None):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
         raise ValueError("expected a 32-bit ARM shared display module")
@@ -81,6 +81,20 @@ def additions(driver, sink, coldboot, fstab=None, home=False):
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
     files.append(("labhw/gralloc.virt.so", driver, 0o100755))
     config = (HERE / "init.virt.rc").read_text(encoding="ascii")
+    if gpu is not None:
+        if gpu[:6] != driver[:6] or gpu[16:20] != driver[16:20]:
+            raise ValueError("expected a 32-bit ARM display driver")
+        files.extend([("stockegl", b"", 0o40755), ("labegl", b"", 0o40755),
+                      ("labegl/egl.cfg", b"0 0 android\n0 1 lab\n", 0o100644),
+                      ("labegl/libGLES_android.so", b"/stockegl/libGLES_android.so", 0o120777),
+                      ("labegl/libGLES_lab.so", gpu, 0o100755)])
+        config = config.replace("    setprop debug.egl.hw 0",
+                                "    chown root inet /dev/vport0p2\n    chmod 0660 /dev/vport0p2\n"
+                                "    setprop debug.egl.hw 1")
+        config = config.replace("    mount none /system/lib/hw",
+                                "    mount none /system/lib/egl /stockegl bind\n"
+                                "    mount none /labegl /system/lib/egl bind\n"
+                                "    mount none /system/lib/hw")
     if home:
         config = config.replace("/labcheck.sh\n", "/labcheck.sh home\n")
     if fstab is None:

@@ -26,6 +26,16 @@ def observations(raw):
         "zygote": "Zygote Accepting command socket connections" in log,
         "screen": "LabDisplay 800x480 RGB565" in log,
         "softwareGL": "Android PixelFlinger" in log,
+        "mesaLoaded": "LabEGL offscreen driver ready" in log,
+        "mesaContext": "LabEGL Mesa context ready" in log,
+        "pbufferRequested": "LabEGL pbuffer 800x480" in log,
+        "windowRequested": "LabEGL window requested" in log,
+        "windowReady": "LabEGL Android window ready" in log,
+        "framePosted": "LabEGL posted first frame" in log,
+        "missingGLCalls": log.count("called unimplemented OpenGL ES API"),
+        "nativeInitFinished": "doFirstInit() completed" in log,
+        "nativeInitFailure": "Navi Boot Failure Reason" in log,
+        "graphicsTransportError": "LabEGL transport failed" in log or "LabEGL port unavailable" in log,
         "dipoReady": "Dipo service is now ready" in log,
         "powerResumed": "LAB_RESUMED" in log,
         "modeManagerReady": "ModeManagerService System Ready" in log,
@@ -39,7 +49,7 @@ def observations(raw):
         "canClientConnected": "LAB_CAN_CLIENT" in log,
         "sdPowerReset": "SDCardMonitor Power Reset" in log,
         "eglConfigCrash": "libEGL.so (eglChooseConfig)" in log,
-        "audioVolumeException": "IMicomAudioService$Stub$Proxy.getCarPlayTelephonyVolume(" in log,
+        "audioVolumeException": bool(re.search(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay\w*Volume\(", log)),
         "micomInitialized": "Micom initialized" in log,
         "bootCompleted": bool(re.search(r"\bBoot=1\b", log)),
         "displayModeException": "ModeManagerState.convertToMicomAVMode(" in log,
@@ -96,6 +106,19 @@ def read_counts(trace, spans, control):
         covered += max(0, hi - max(lo, end))
         end = max(hi, end)
     result.update(distinctSectors=covered, highestSector=end - 1)
+    result["coverage"] = {}
+    for name, (offset, original, edited) in spans.items():
+        mask = bytearray(len(original))
+        for first, end_sector in intervals:
+            lo = max(0, first * 512 - offset)
+            hi = min(len(mask), end_sector * 512 - offset)
+            if hi > lo:
+                mask[lo:hi] = b"\1" * (hi - lo)
+        differences = [i for i, (a, b) in enumerate(zip(original, edited)) if a != b]
+        result["coverage"][name] = {
+            "fileBytes": len(mask), "bytesRead": sum(mask),
+            "editedBytes": len(differences), "editedBytesRead": sum(mask[i] for i in differences),
+        }
     return result
 
 
@@ -124,6 +147,7 @@ def main():
     action.add_argument("--recipe", type=Path, help="attach temporary four-skin overlay from an existing experiment")
     action.add_argument("--verify-card", action="store_true", help="only read back the FAT32 image, also works on Windows")
     parser.add_argument("--home-first", action="store_true", help="try Android's Home intent before launching navigation")
+    parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
     parser.add_argument("--seconds", type=int, default=200, help="VM wall-clock budget, 90 to 600 seconds")
     args = parser.parse_args()
     if not args.verify_card and (sys.platform != "linux" or os.geteuid() == 0):
@@ -163,16 +187,22 @@ def main():
             log = run.with_suffix(".log")
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
-                                args.seconds, bool(args.recipe), args.home_first)
+                                args.seconds, bool(args.recipe), args.home_first, args.mesa)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
-        result = {"input": label, "timeLimitReached": expired,
+        result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "observed": observations(log.read_bytes())}
         observed = result["observed"]
         observed["panelCaptured"] = panel.save(log)
         if with_card:
             result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
-        if observed["micomCrash"] or observed["navigationCrash"] or observed["canClientException"]:
+        if (observed["micomCrash"] or observed["navigationCrash"] or observed["canClientException"]
+                or observed["eglConfigCrash"] or observed["audioVolumeException"]):
             result["status"] = "crash observed"
+        elif observed["nativeInitFailure"] or observed["graphicsTransportError"]:
+            result["status"] = "initialization failed"
+        elif args.mesa and (not observed["windowReady"] or not observed["framePosted"]
+                            or not observed["nativeInitFinished"] or observed["missingGLCalls"]):
+            result["status"] = "incomplete graphics probe"
         elif (not observed["activityCreated"] or not observed["probeFinished"]
               or (with_card and (not observed["cardMount"] or not observed["shellReadVersion"]
                                  or result["reads"]["overlaps"] is None))):

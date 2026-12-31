@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_vm
-from gen4lab.vm import board, host, media, panel
+from gen4lab.vm import board, host, media, mesa, panel
 
 
 class BoardTests(unittest.TestCase):
@@ -91,6 +91,46 @@ class BoardTests(unittest.TestCase):
             host.command(Path("run"), None, edited=True)
         with self.assertRaises(ValueError):
             host.command(Path("run"), Path(__file__))
+
+
+class GraphicsTests(unittest.TestCase):
+    def test_opt_in_driver_and_isolated_worker(self):
+        so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
+        exe = so[:16] + b"\x02\0\x28\0"
+        default = board.additions(so, exe, exe)
+        self.assertNotIn(b"/labegl", default)
+        self.assertIn(b"setprop debug.egl.hw 0", default)
+        graphics = board.additions(so, exe, exe, gpu=so)
+        self.assertIn(b"setprop debug.egl.hw 1", graphics)
+        self.assertIn(b"labegl/libGLES_lab.so", graphics)
+        self.assertIn(b"/stockegl/libGLES_android.so", graphics)
+        self.assertIn(b"0 0 android\n0 1 lab\n", graphics)
+        with self.assertRaises(ValueError):
+            board.additions(so, exe, exe, gpu=exe)
+        args = list(map(str, host.command(Path("run"), None, gpu_fd=8)))
+        self.assertIn("socket,id=gpu,fd=8", args)
+        self.assertFalse(any("listen=" in arg or "host=" in arg for arg in args))
+        worker = list(map(str, host.mesa_command()))
+        self.assertIn("--unshare-all", worker)
+        self.assertIn("--clearenv", worker)
+        self.assertIn("LIBGL_ALWAYS_SOFTWARE", worker)
+        self.assertNotIn("--bind", worker)
+        self.assertNotIn("/dev/dri", worker)
+        self.assertFalse(any("system.img" in arg or "card.img" in arg for arg in worker))
+
+    def test_fixed_scalar_table_and_unknown_commands(self):
+        wrappers = list(mesa.scalar_wrappers())
+        self.assertEqual(len(mesa.SCALARS), len(set(name for name, _ in mesa.SCALARS)))
+        self.assertEqual(mesa.HEADER.size, 48)
+        for n, (name, signature) in enumerate(mesa.SCALARS):
+            self.assertLessEqual(len(signature), 10)
+            self.assertLessEqual(set(signature), set("if"))
+            self.assertIn("gl" + name + "(", wrappers[n])
+            self.assertIn(f"(Call){{{n + 100},", wrappers[n])
+        gpu = object.__new__(mesa.Renderer)
+        gpu.ctx = 1
+        with self.assertRaises(ValueError):
+            gpu.execute(9999, [0]*10, b"")
 
 
 class MediaTests(unittest.TestCase):
@@ -181,6 +221,24 @@ class ObservationTests(unittest.TestCase):
             self.assertEqual(count(valid + event("B", 9, 2) + event("B", 11, 1)), {"theme": 2})
             self.assertIsNone(count(valid + event("A", 2, 1)))
             self.assertIsNone(count(valid + "virtio_blk_handle_read truncated"))
+
+    def test_prefetch_can_touch_a_skin_but_miss_all_of_its_edits(self):
+        trace = (b"virtio_blk_handle_read vdev A req x sector 2 nsectors 2\n"
+                 b"virtio_blk_handle_read vdev B req x sector 10 nsectors 1\n")
+        header = b"virtio_blk_handle_read vdev B req x sector 12 nsectors 1\n"
+        change = b"virtio_blk_handle_read vdev B req x sector 13 nsectors 1\n"
+        spans = {"day": (12*512, bytes(521), bytes(520) + b"X")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.reads"
+            path.write_bytes(trace + header + header)
+            result = gen4_vm.read_counts(path, spans, 10*512)
+            self.assertEqual(result["overlaps"]["day"], 2)
+            self.assertEqual(result["coverage"]["day"], {
+                "fileBytes": 521, "bytesRead": 512, "editedBytes": 1, "editedBytesRead": 0})
+            path.write_bytes(trace + header + change + change)
+            result = gen4_vm.read_counts(path, spans, 10*512)
+            self.assertEqual(result["coverage"]["day"]["bytesRead"], 521)
+            self.assertEqual(result["coverage"]["day"]["editedBytesRead"], 1)
 
     def test_sector_counts_do_not_double_count_and_order_is_preserved(self):
         control = b"virtio_blk_handle_read vdev A req x sector 2 nsectors 2\n"

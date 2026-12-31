@@ -1,6 +1,8 @@
 """Run the local ARM guest under Bubblewrap, without privileged host devices."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
+import socket
 import subprocess
 
 from . import board
@@ -30,9 +32,12 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def peripherals(run):
+def peripherals(run, mesa):
     # Only ABI dependencies from this exact system.img are used for linking.
-    for name in ("libdl.so", "libc.so", "liblog.so"):
+    libraries = ["libdl.so", "libc.so", "liblog.so"]
+    if mesa:
+        libraries.append("libandroid.so")
+    for name in libraries:
         subprocess.run(["debugfs", "-R", f"dump /lib/{name} {name}", "system.img"],
                        cwd=run, check=True)
         if not (run / name).is_file():
@@ -52,10 +57,18 @@ def peripherals(run):
         subprocess.run([*cc, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
                         "-o", name, board.HERE / source, "-L.", "-lc"],
                        env=env, cwd=run, check=True)
-    return tuple((run / name).read_bytes() for name in ("gralloc.virt.so", "labcan", "labboot"))
+    gpu = None
+    if mesa:
+        from .mesa import scalar_wrappers
+        (run / "gl_calls.inc").write_text("\n".join(scalar_wrappers()) + "\n", encoding="ascii")
+        subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-Wl,-soname,libGLES_lab.so", "-o", "libGLES_lab.so",
+                        board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
+        gpu = (run / "libGLES_lab.so").read_bytes()
+    return ((run / "gralloc.virt.so").read_bytes(), (run / "labcan").read_bytes(),
+            (run / "labboot").read_bytes(), gpu)
 
 
-def command(run, card, edited=False, panel_fd=None):
+def command(run, card, edited=False, panel_fd=None, gpu_fd=None):
     # No physical disk, writable share, monitor, USB or interactive console.
     cmd = [LAB / "tools/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
            "--cap-drop", "ALL", "--clearenv", "--ro-bind", "/usr/lib", "/usr/lib",
@@ -90,28 +103,68 @@ def command(run, card, edited=False, panel_fd=None):
             cmd += ["-blockdev", "driver=qcow2,file.driver=file,file.filename=/styles.qcow2,"
                     "backing=base,read-only=on,node-name=edited"]
         cmd += ["-device", "virtio-blk-device,drive=" + ("edited" if edited else "base")]
-    return [*cmd, "-drive", "file=/system.img,format=raw,if=none,readonly=on,id=system",
+    cmd += ["-drive", "file=/system.img,format=raw,if=none,readonly=on,id=system",
             "-device", "virtio-blk-device,drive=system",
             "-chardev", "null,id=micom",
             "-device", "virtio-serial-device,id=boardserial,bus=virtio-mmio-bus.0",
             "-device", "virtconsole,bus=boardserial.0,nr=0,chardev=micom",
             "-chardev", "null,id=panel" if panel_fd is None else f"file,id=panel,path=/proc/self/fd/{panel_fd}",
             "-device", "virtserialport,bus=boardserial.0,nr=1,chardev=panel,name=panel"]
+    if gpu_fd is not None:
+        cmd += ["-chardev", f"socket,id=gpu,fd={gpu_fd}",
+                "-device", "virtserialport,bus=boardserial.0,nr=2,chardev=gpu,name=gpu"]
+    return cmd
 
 
-def boot(run, ramdisk, card, log, seconds, edited=False, home=False):
+def mesa_command():
+    return [LAB / "tools/bwrap", "--unshare-all", "--new-session", "--die-with-parent",
+            "--cap-drop", "ALL", "--clearenv", "--ro-bind", "/usr/lib", "/usr/lib",
+            "--symlink", "usr/lib", "/lib", "--ro-bind", "/usr/lib64", "/usr/lib64",
+            "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/usr/share/glvnd", "/usr/share/glvnd",
+            "--ro-bind", "/usr/bin/python3.10", "/usr/bin/python3.10",
+            "--ro-bind", board.HERE / "mesa.py", "/mesa.py", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--setenv", "LIBGL_ALWAYS_SOFTWARE", "1",
+            "--setenv", "EGL_PLATFORM", "surfaceless", "--setenv", "MESA_SHADER_CACHE_DISABLE", "true",
+            "--setenv", "LP_NUM_THREADS", "2", "--chdir", "/", "/usr/bin/python3.10", "-I", "/mesa.py"]
+
+
+@contextmanager
+def graphics(log, enabled):
+    if not enabled:
+        yield None
+        return
+    # Neither process has a NIC, a real GPU or a shared writable directory.
+    vm, backend = socket.socketpair()
+    with vm, backend, log.with_suffix(".mesa").open("xb") as diagnostics:
+        with subprocess.Popen(mesa_command(), stdin=backend, stdout=backend, stderr=diagnostics) as worker:
+            backend.close()
+            try:
+                yield vm.fileno()
+            finally:
+                vm.close()
+                try:
+                    worker.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    worker.kill()
+        if worker.returncode:
+            raise RuntimeError("Mesa worker failed, inspect the private .mesa file")
+
+
+def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False):
     device_tree(run)
-    driver, sink, coldboot = peripherals(run)
+    driver, sink, coldboot, gpu = peripherals(run, mesa)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home))
+    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, fstab, home, gpu))
     with (log.open("xb") as output, log.with_suffix(".reads").open("xb") as reads,
-          log.with_suffix(".rgb565").open("xb") as panel):
+          log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
-        outcome = subprocess.run(["timeout", "-k", "2", str(seconds), *command(run, card, edited, fd)],
-                                 stdin=subprocess.DEVNULL, stdout=output, stderr=reads, pass_fds=(fd,))
+        args = command(run, card, edited, fd, gpu_fd)
+        outcome = subprocess.run(["timeout", "-k", "2", str(seconds), *args],
+                                 stdin=subprocess.DEVNULL, stdout=output, stderr=reads,
+                                 pass_fds=(fd,) if gpu_fd is None else (fd, gpu_fd))
     if outcome.returncode not in (0, 124):
         raise RuntimeError(f"VM exit {outcome.returncode}, inspect {log} and the accompanying .reads file")
     return outcome.returncode == 124

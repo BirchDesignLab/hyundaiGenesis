@@ -11,7 +11,7 @@ I would expect the official E543 package on a new, full-size 32 GB SD card to wo
 | Will navigation work on the replacement card afterwards? | **Likely on the recommended media with the stock files.** [P][F][M] | E543 and current maps reported on System Info, followed by working map display and route calculation after a normal restart. |
 | Will E543 select G45? | **Yes in the PC VM.** The app used the G45 version path and Dalvik added all five requested libraries in a stock run. [T][V] | The physical unit's running navigation version would confirm what started there. |
 | Can the older system renderer load our edits? | **Yes in [ARM emulation](renderer-emulation.md).** The reader loaded all eight test files and the texture directory. [V] | All 356 paired road pen lookups returned the expected changes. |
-| Will G45 render our four edited files? | **Unverified.** The [Android VM](head-unit-vm.md) failed before a measured skin read on both stock and edited media. [V] | Matching stock and edited captures of the same roads on that G45 release, or a supported runtime trace of the selected data and resulting draw. |
+| Will G45 render our four edited files? | **Visual result unverified.** The [Android VM](head-unit-vm.md) fetched all of SIMPLEWHITE on both inputs, including every changed byte on the edited one. No reads of the other three skins were measured. [V] | Matching stock and edited captures of the same roads on that G45 release, or a supported runtime trace of the selected data and resulting draw. |
 
 Grades follow the [project key](../README.md#reading-this-repo). None of these checks changed a card or the vehicle.
 
