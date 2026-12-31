@@ -14,6 +14,15 @@ from gen4lab.vm import board, live, panel
 
 
 class PanelTests(unittest.TestCase):
+    def test_display_ack_is_not_a_night_map(self):
+        raw = b"DisplaySensitivityPreView onItemClick, mDim => 2\nLAB_PANEL_REPLY\n"
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["panelReply"])
+        self.assertFalse(result["nightRequested"])
+        result = gen4_vm.observations(raw + b"Container changeDayNight(bNight:1, bFromSystem:1)")
+        self.assertTrue(result["nightRequested"])
+        self.assertFalse(result["framePosted"])
+
     def test_device_creation_is_separate_from_android_recognition(self):
         raw = b"LAB_TOUCH_READY\n"
         result = gen4_vm.observations(raw)

@@ -14,6 +14,10 @@ from gen4lab import skins
 from gen4lab.vm import host, panel
 
 
+LABELS = {"SIMPLEWHITE": "Milk", "SIMPLEBROWN": "Caffé Latte",
+          "SMARTBROWN": "Mocha", "SIMPLENIGHT": "Night"}
+
+
 def word(rgb):
     r, g, b = skins.rgb(rgb)
     return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
@@ -60,17 +64,25 @@ def compare(stock, edited, edits, box):
             "matched": sum(m["count"] for m in matches), "transitions": matches}
 
 
-def viewer(stock, edited, result, theme):
-    """Return a self-contained local comparison. Never embed paths or raw recipe text."""
-    if theme not in skins.THEMES:
+def plate(stock, edited, result, theme):
+    """Keep capture paths, recipe strings and guest logs out of the HTML."""
+    if theme not in LABELS:
         raise ValueError("unknown theme")
-    template = Path(__file__).with_name("gen4lab") / "vm" / "compare.html"
-    page = template.read_text(encoding="utf-8")
-    for key, data in (("STOCK", stock), ("EDITED", edited)):
-        page = page.replace("{{" + key + "}}", base64.b64encode(panel.png(data)).decode("ascii"))
+    row = {"theme": theme, "label": LABELS[theme], "box": ", ".join(str(int(i)) for i in result["box"])}
+    for key, data in (("stock", stock), ("edited", edited)):
+        row[key] = "data:image/png;base64," + base64.b64encode(panel.png(data)).decode("ascii")
     for key in ("pixels", "changed", "matched"):
-        page = page.replace("{{" + key + "}}", f"{result[key]:,}")
-    return page.replace("{{theme}}", theme).replace("{{box}}", ", ".join(map(str, result["box"])))
+        row[key] = f"{int(result[key]):,}"
+    return row
+
+
+def gallery(rows):
+    template = Path(__file__).with_name("gen4lab") / "vm" / "compare.html"
+    return template.read_text(encoding="utf-8").replace("{{panels}}", json.dumps(rows))
+
+
+def viewer(stock, edited, result, theme):
+    return gallery([plate(stock, edited, result, theme)])
 
 
 def check_themes(stock, edited, recipe, box):
@@ -94,6 +106,8 @@ def main():
     parser.add_argument("--theme", choices=skins.THEMES, default="SIMPLEWHITE")
     parser.add_argument("--viewer", action="store_true", help="save a local comparison slider in the private lab")
     parser.add_argument("--check-themes", action="store_true", help="score all four palettes on these same pixels")
+    parser.add_argument("--gallery", action="store_true",
+                        help="read THEME.rgb565 from each input directory and save a four-theme viewer")
     parser.add_argument("--frames", type=int, nargs=2, default=(3, 3), metavar=("STOCK", "EDITED"))
     parser.add_argument("--box", type=int, nargs=4, default=(80, 75, 800, 410),
                         metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
@@ -102,21 +116,26 @@ def main():
     try:
         recipe = skins.read_recipe(args.recipe)
         skins.require_fields(recipe, "format themes")
-        groups = [g for g in recipe["themes"] if g["theme"] == args.theme]
-        if recipe["format"] != skins.FORMAT or len(groups) != 1:
-            raise ValueError("expected one matching theme in a studio recipe")
-        stock = frame(args.stock, args.frames[0])
-        edited = frame(args.edited, args.frames[1])
-        result = compare(stock, edited, groups[0]["edits"], args.box)
-        if args.check_themes:
-            result["matchesByTheme"] = check_themes(stock, edited, recipe, args.box)
-        print(json.dumps({"theme": args.theme, "frames": args.frames, **result}, indent=2))
+        rows = []
+        for theme in LABELS if args.gallery else [args.theme]:
+            groups = [g for g in recipe["themes"] if g["theme"] == theme]
+            if recipe["format"] != skins.FORMAT or len(groups) != 1:
+                raise ValueError("expected one matching theme in a studio recipe")
+            indices = (1, 1) if args.gallery else args.frames
+            stock = frame(args.stock / f"{theme}.rgb565" if args.gallery else args.stock, indices[0])
+            edited = frame(args.edited / f"{theme}.rgb565" if args.gallery else args.edited, indices[1])
+            result = compare(stock, edited, groups[0]["edits"], args.box)
+            if args.check_themes or args.gallery:
+                result["matchesByTheme"] = check_themes(stock, edited, recipe, args.box)
+            print(json.dumps({"theme": theme, "frames": indices, **result}, indent=2))
+            if args.viewer or args.gallery:
+                rows.append(plate(stock, edited, result, theme))
         print("Check that both frames show the same map, scale and camera. Colors alone cannot identify a road.")
-        if args.viewer:
+        if rows:
             runs = host.LAB / "runs"
             if runs.resolve() != runs or not runs.is_dir():
                 raise ValueError("expected a private VM output directory without links")
-            page = viewer(stock, edited, result, args.theme)
+            page = gallery(rows)
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".html",
                                              prefix="compare-", dir=runs, delete=False) as out:
                 out.write(page)

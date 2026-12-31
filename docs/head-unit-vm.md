@@ -1,8 +1,25 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-30 · The original G45 navigation software displayed the edited SIMPLEWHITE roads on the PC.** At the same location and scale, 6,676 map pixels changed exactly as predicted by the road-color recipe. Both virtual cards reached a map through Android's ordinary launcher. The other three palettes had no measured reads. [V]
+**2026-12-30 · G45 displayed all four edited road palettes on the PC.** The original E543 Android app selected them through its own menus. Each matched view had thousands of exact changes for the expected palette and zero for the other three. [Open the live panel](#open-the-live-panel) or [repeat the comparison](#repeat-locally). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
+
+## Four-palette test
+
+On separate cold boots, we used a stock virtual card and the same card with a temporary overlay containing just the 216 edited RGB bytes. We left the camera at the same stationary intersection with the 300 ft scale, starting with Milk. We selected Caffé Latte and then Mocha through **Navigation Settings → Map → Map Color**. Finally we kept Mocha selected and chose **Night** under Display Settings. The [steps](#changing-map-colors) use the factory screens. [V]
+
+| Factory selection | Skin | Changed pixels | Exact recipe changes | Matches for each other palette |
+|---|---|---:|---:|---:|
+| Milk | `SIMPLEWHITE` | 7,358 | 6,676 | 0 |
+| Caffé Latte | `SIMPLEBROWN` | 7,358 | 6,675 | 0 |
+| Mocha | `SMARTBROWN` | 7,368 | 6,676 | 0 |
+| Night after Mocha | `SIMPLENIGHT` | 6,538 | 5,917 | 0 |
+
+Each row compares 241,200 positions in the same [RGB565 map rectangle](#visible-road-color-changes). Four distinct before-and-after color pairs matched in each view. The control columns use the same two images and the other three sets of recipe colors. We counted only exact changes at the same coordinates. These results describe this view. They do not establish how every road class, zoom level or location will look. [V]
+
+Both final runs initialized MicomService, loaded five G45 libraries, opened the navigation window and completed the menu sequence without a navigation process exit, system server crash or missing graphics call in the logs. Both recorded 3,256 virtual card read requests covering 115,136 distinct sectors, including a version-sector control read. Two requests per skin covered all 105,654 bytes. The edited run therefore fetched all 54 changes in each of the four files. The image comparisons establish the visible result separately from disk reads and possible read-ahead. [V]
+
+Both logs still contained a separate DIPO CarPlay volume exception. Earlier live boots saw Android broadcast timeouts, navigation restarts and two system server crashes. The display controller acknowledges the mode selected by the user. Automatic switching from physical lights, vehicle integration, audio and physical installation remain untested. [V]
 
 ## What ran
 
@@ -27,7 +44,7 @@ The first stock test after that change passed the display mode lookup. The Micom
 The next board revision provided three missing pieces.
 
 - The Android kernel has no SocketCAN. Stock `cand` restarted repeatedly. An in-guest [local socket](../scripts/gen4lab/vm/can_sink.c) accepts Android clients and discards their writes. No bus, vehicle state, sensor readings or actuator commands are provided.
-- Stock `micomd` opens its own tty emulator inside Android under QEMU. A disconnected virtual serial port alone produced boot-mode timeouts. The [virtual controller](../scripts/gen4lab/vm/coldboot.c) responds only to the cold-start query on guest loopback. It has no configurable address or access to physical devices. The application and framework are unchanged.
+- Stock `micomd` opens its own tty emulator inside Android under QEMU. A disconnected virtual serial port alone produced boot-mode timeouts. The [virtual controller](../scripts/gen4lab/vm/coldboot.c) responds to the cold-start query on guest loopback. Only interactive builds also acknowledge the display mode selected in Settings. It has no configurable address or access to physical devices. The application and framework are unchanged.
 - Mounting the card 54 guest seconds into boot caused the SD monitor to request a power reset. The board now asks `vold` to mount at eight seconds. No power reset appeared in the next stock run.
 
 With the controller attached, the stock daemon accepted the connection and the Android system service logged the incoming boot mode after a retry. **MicomService itself reported initialization.** The runner records the outgoing request, reply, receipt and initialization separately. A boot-mode timeout can precede a successful retry. Neither the CAN client exception nor the display-mode failure appeared. The navigation process still crashed in `eglChooseConfig`. [V]
@@ -63,7 +80,7 @@ The [comparison script](../scripts/gen4_compare_panels.py) used the raw RGB565 d
 
 For example, a horizontal road at (197, 338) changed from `c67a` to `534f`. A crossing road at (556, 210) changed from `c67a` to `7c52`. Two source colors can share a 16-bit value, so these counts establish the visible palette change without uniquely identifying every style record. The private slider contains the two original final frames. Captures, raw data and logs stay out of Git.
 
-These runs still used the unmodified E543 system and G45 release `STD4.NAM.HMC.260811.e7025f2`. The only input changes on the virtual card were the 216 RGB bytes across four skins. The guest fetched every edited SIMPLEWHITE position and no bytes of the other three themes. This result applies to SIMPLEWHITE in this VM. Hardware installation, other palettes, audio, route guidance and driving behavior remain outside the result.
+These initial headless runs used the unmodified E543 system and G45 release `STD4.NAM.HMC.260811.e7025f2`. The only input changes on the virtual card were the 216 RGB bytes across four skins. In the default view the guest fetched every edited SIMPLEWHITE position and no bytes of the other three themes. Switching themes required the [interactive panel](#open-the-live-panel).
 
 ### What G45 read with the initial Mesa driver
 
@@ -123,13 +140,17 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 
 The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A connected virtual serial port accepts frame requests, bounded press, move and release events and four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh). There is no network listener, remote shell, desktop capture or host input device. The kernel creates a virtual `sec_touchscreen` in Android. E543's InputReader ignored a generic device name and reported the board profile as a touchscreen. [V]
 
-In a stock run the native navigation touch handler received both the press and the release from the desktop viewer. Tapping **Menu → Map Display** exposed Heading Up, North Up, 3D Map and 3D Buildings. The magnifying glass opened the factory keyboard. Home returned to the Hyundai launcher, where the right tile continued to say “Preparing…” and the All Menus tile did not respond. The viewer's Map button returned to navigation. [V]
+In a stock run the native navigation touch handler received both the press and the release from the desktop viewer. Tapping **Menu → Map Display** exposed Heading Up, North Up, 3D Map and 3D Buildings. The magnifying glass opened the factory keyboard. Home returned to the Hyundai launcher, where the right tile continued to say “Preparing…” and the All Menus tile did not respond. Use the viewer's **All Menus** button to open the factory grid. We verified scrolling through its rows. **Map** returned to navigation. [V]
+
+The desktop launcher keeps its output and build diagnostics in separate `live-…` logs. After a normal shutdown the session folder includes `report.json` with the run name, service observations and per-skin disk coverage. Exit 3 can indicate the separate audio exception even after a successful map test. If the panel stays black or stuck after startup, close the guest and try a fresh boot. [V]
 
 ### Changing map colors
 
 Use **Setup** above the panel. Tap **Navigation → Map → Map Color** in the guest. Map is the first tab. Select **Milk**, **Caffé Latte** or **Mocha**. Tap the upper-right back arrow twice, waiting for each screen to change. Once the Setup grid returns, use the viewer's **Map** button. Let the road labels settle before saving. Changing the choice in the menu alone did not demonstrate a file read. [V]
 
 The first interactive stock session reached all three daytime colors after a navigation restart. The trace showed two reads covering the entire 105,654-byte SIMPLEBROWN file on returning to the map for Caffé Latte. Mocha added two more covering SMARTBROWN. The guest's **Setup → Display → Illumination** screen offered Automatic, Daylight and Night. With only a cold-boot response, the display service reported an unknown mode. The Night tap reached Settings but the radio button stayed empty and there were no SIMPLENIGHT reads. [V]
+
+To switch to Night, select **Setup → Display → Illumination → Night**. Drag the list up if needed. Wait for the blue selection indicator and press **Map**. The interactive build acknowledges the requested mode through the virtual display controller. It reports no sensor or vehicle state. In the edited run the factory Settings screen selected Night, the navigation listener saw mode 2 and the engine requested night rendering. The trace then included two reads covering SIMPLENIGHT. [V]
 
 ## Repeat locally
 
@@ -177,3 +198,9 @@ python3 -I scripts/gen4_compare_panels.py STOCK.rgb565 EDITED.rgb565 \
 Set `--theme` to the expected palette. The default is `SIMPLEWHITE`. With `--check-themes` the tool scores the exact same region against the other three lists of color changes too. Check for unintended matches. A positive match is most informative when the other palettes score zero and the road geometry is aligned.
 
 The optional viewer is a self-contained local HTML file under `private/gen4/arm-lab/runs/`. It embeds two screenshots and the counts. Use the slider, arrow keys or view buttons to compare the pixels. Keep the viewer out of public commits along with the original captures.
+
+For a single viewer with four tabs, collect one saved frame per theme in each of two private folders. Name the files `SIMPLEWHITE.rgb565`, `SIMPLEBROWN.rgb565`, `SMARTBROWN.rgb565` and `SIMPLENIGHT.rgb565` according to the actual selection. The gallery takes the first frame of each file and includes all four control scores in the terminal report.
+
+```text
+python -I scripts/gen4_compare_panels.py STOCK_FOLDER EDITED_FOLDER private/gen4/experiments/EXPERIMENT/recipe.json --gallery
+```

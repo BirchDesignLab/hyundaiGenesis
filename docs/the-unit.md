@@ -13,7 +13,7 @@ The car runs build E483. Observations from the E543 download describe that packa
 - **Stock update.** A direct installation on the recommended replacement media looks likely. [Hyundai's earlier DH bulletin](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=7) specifically notes that the navigation authentication warning can appear before an update. The clone test left both the E483 installer decision and post-update stock navigation untested. The factory card image contains no E483 rollback. [C][P][M]
 - **G45 startup.** The [compatibility check](compatibility.md) matched the public vehicle code to the stock system image. In the E543 navigation app the Hyundai branch for region 101 selects G45, compares an external and internal navigation version and requests five libraries. The two firmware checksum lists name only paths under `update/`. The download manifest includes all four skins. [T][V]
 
-- **PC launch.** The [head-unit VM](head-unit-vm.md#visible-road-color-changes) started the original Android application. Dalvik added all five G45 libraries. The virtual controller and Mesa allowed MicomService and native navigation to initialize. G45 rendered the modified SIMPLEWHITE roads. Matching views showed 6,676 exact pixel transitions from the recipe. The other three files had no measured reads. The physical unit remains untested. [V]
+- **PC launch.** The [head-unit VM](head-unit-vm.md#four-palette-test) started the original Android application. Dalvik added all five G45 libraries. The virtual controller and Mesa allowed MicomService and native navigation to initialize. G45 rendered the modified roads in all three daytime palettes and forced Night. Both guests read all four files. The physical unit remains untested. [V]
 
 ### Navigation resources
 
@@ -47,15 +47,15 @@ In the earlier system renderer, `CM3DStyle::LoadTheme` (0xF9460) calls `LoadKeyS
 
 ### Map colour and illumination
 
-**Best supported mapping for the downloaded G45 package.** The manifest lists exactly four skins in `Data/Nation/NA/Res/SKIN/`. The first two columns come directly from the menu. The third is a strong inference from the artwork. The night assignment is less certain. [T][V][M]
+**Mapping for the downloaded G45 package.** The manifest lists exactly four skins in `Data/Nation/NA/Res/SKIN/`. The first two columns come from the menu. The interactive G45 runs confirmed each daytime assignment through disk reads and matching road colour changes. The error columns describe the earlier artwork comparison. [T][V]
 
-| English label | Preview | Likely daytime file | Individual RGB error | Next closest |
+| English label | Preview | Daytime file in the VM | Individual RGB error | Next closest |
 |---|---|---|---:|---|
 | Milk | `map_st1` | `VIT_NA_STD4_THEME_SIMPLEWHITE_7200.skn` | 5.13 | Simple Brown · 13.93 |
 | Caffé Latte | `map_st2` | `VIT_NA_STD4_THEME_SIMPLEBROWN_7200.skn` | 4.81 | Simple White · 7.93 |
 | Mocha | `map_st3` | `VIT_NA_STD4_THEME_SMARTBROWN_7200.skn` | 3.56 | Simple Brown · 12.48 |
 
-**Likely night file for all three choices** · `VIT_NA_STD4_THEME_SIMPLENIGHT_7200.skn`. The remaining palette has a lower RGB sum than all three daytime palettes for 300 of 305 shared keys. Each colour also has identical nighttime junction artwork at every matching ID. That is supporting evidence for a shared night design. Junctions have their own files. [V][M]
+**Night with Mocha selected.** Setting Illumination to Night in the VM loaded `VIT_NA_STD4_THEME_SIMPLENIGHT_7200.skn`. The two maps showed 5,917 exact recipe changes. A shared night design for all three choices remains plausible. The night palette has a lower RGB sum than all three daytime palettes for 300 of 305 shared keys. Each colour also has identical nighttime junction artwork at every matching ID. Junctions have their own files. [V][M]
 
 **How to reproduce the match.** The [menu reader](../scripts/gen4lab/map_modes.py) opens `BIN/G45/DH_45NA.expkg` (19 resources). In `Res/eXUI.exlyt` the three preview names occur at byte offsets 1,024,216, 1,024,852 and 1,025,488. Each caption key follows its preview name by 308 bytes. Their controls share the same x position and width. `Res/English.exlag` resolves each key. The second caption spells it “Caffé Latte”. The two 212 × 224 images for Milk and Mocha come from `eXUI0.exats` and Latte comes from `eXUI1.exats`. [T][V]
 
@@ -71,7 +71,7 @@ The three most common opaque RGB values cover 53.9%, 53.6% and 55.4% of the prev
 
 Returning to Auto after loading queues the latest saved value immediately. The cache starts at 1. In Auto while loading, the listener saves illumination changes without queuing them. `doFirstInitProcess` sends the cached value. `doSecodeInitProcess` (spelling in the app) checks again and sends another request if that value changed. Selecting a forced setting queues its own value even during loading. The trace evaluates 24 setting events and 48 illumination events across both cached values, loading states and speech-handler states. Startup and dispatch are checked at their call sites. No firmware was run. [T][V]
 
-**Limits.** The system copy of `DH_45NA.expkg` has 15 resources and two 249 × 96 previews. Its companion `libvitnavijni_45.so` names the older `VIT_NA_STD_THEME_1_D.skn`, `1_N` and `2_D` files. The newer download supplies `BIN/G45/libvitnavijni_45.enc`. The VM measured SIMPLEWHITE disk reads and observed the matching road colours in the default view. We have yet to observe palette switching, night behaviour or the physical source of the illumination flag. The car still runs E483. [T][V][M]
+**Limits.** The system copy of `DH_45NA.expkg` has 15 resources and two 249 × 96 previews. Its companion `libvitnavijni_45.so` names the older `VIT_NA_STD_THEME_1_D.skn`, `1_N` and `2_D` files. The newer download supplies `BIN/G45/libvitnavijni_45.enc`. The VM exercised the factory menu and a simulated display controller. Actual sensor transitions and the physical source of the illumination flag remain untested. The car still runs E483. [T][V][M]
 
 ### Junction artwork
 

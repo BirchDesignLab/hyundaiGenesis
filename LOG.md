@@ -7,6 +7,10 @@ Newest first. One entry per session: what was done, what was learned, what is ne
 - Added a [Windows viewer](docs/head-unit-vm.md#open-the-live-panel) with live 800 × 480 scanout, touch and private frame saves. Android recognized the emulated panel. G45 handled the press and release, opened Map Display and showed its search keyboard. The factory Home screen had an unresponsive All Menus tile, so the viewer also has fixed Android launcher buttons. [V]
 - Earlier attempts hit Android broadcast timeouts and two system server crashes. The runner now distinguishes a created input device, Android recognition, navigation exits and system server crashes. Extended the frame comparison to score all four recipes against one image pair.
 - Used the real Setup grid and Navigation Settings to select Caffé Latte and Mocha. Observed the complete reads of SIMPLEBROWN and SMARTBROWN on the stock virtual card and saved both maps locally. Selecting Night required a response from the missing display controller. [V]
+- Added a display-mode acknowledgment to the interactive guest only. Selecting Night in Setup then changed the selection, reached the navigation listener and drew the night map. Opened and scrolled the original All Menus grid. [V]
+- Verified [all four road palettes](docs/head-unit-vm.md#four-palette-test) at 300 ft in the same two live sessions. Milk produced 6,676 exact changes, Caffé Latte 6,675, Mocha 6,676 and Night after Mocha 5,917. Every other palette scored zero against each pair. Both guests read all four files completely. Neither navigation process restarted in the final comparison. Both recorded the separate audio error. [V]
+- Added an offline gallery for four matching pairs. Stock and edited captures, the gallery and machine-specific launchers stay in the private lab. The car and physical cards were untouched.
+- All 110 Python tests and 11 Node tests passed. Verified the eight embedded PNGs against the corresponding raw captures. The public-file scan found zero hits.
 
 ## 2026-12-30 · Virtual board and controller startup
 

@@ -134,7 +134,7 @@ class Window:
         self.clock.configure(text=f"{seconds // 60:02d}:{seconds % 60:02d}   /   800 × 480")
         if self.process.poll() is not None or (self.folder / "closed").exists():
             self.ended = True
-            self.status.configure(text=f"VM stopped. See {self.folder.name}.log in the private runs folder.")
+            self.status.configure(text=f"VM stopped. See {self.folder.name}.log and .build.log under runs.")
             self.end.configure(text="Close")
             for b in self.buttons:
                 b.configure(state="disabled")
@@ -190,9 +190,12 @@ def main():
     folder.mkdir(mode=0o700)
     print(f"Private session: {folder}", flush=True)
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    with folder.with_suffix(".log").open("xb") as output:
+    # Use distinct files for WSL's output streams. Compiler diagnostics and
+    # the session report otherwise compete for the same Windows file offset.
+    with (folder.with_suffix(".log").open("xb") as output,
+          folder.with_suffix(".build.log").open("xb") as diagnostics):
         process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=output,
-                                   stderr=subprocess.STDOUT, creationflags=flags)
+                                   stderr=diagnostics, creationflags=flags)
     try:
         Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card")
         root.mainloop()

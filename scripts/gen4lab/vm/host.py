@@ -57,7 +57,8 @@ def peripherals(run, mesa, interactive=False):
     if interactive:
         services.append(("labtouch", "touch.c"))
     for name, source in services:
-        subprocess.run([*cc, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
+        flags = ["-DLAB_PANEL"] if name == "labboot" and interactive else []
+        subprocess.run([*cc, *flags, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
                         "-o", name, board.HERE / source, "-L.", "-lc"],
                        env=env, cwd=run, check=True)
     gpu = None

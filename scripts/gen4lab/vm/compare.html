@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>G45 · {{theme}} comparison</title>
+<title>G45 · Road colors</title>
 <style>
   * {box-sizing:border-box}
   body {margin:0; padding:clamp(16px,4vw,52px) 16px; background:#10171f; color:#f2f7fc; font:16px/1.5 system-ui,sans-serif}
@@ -14,6 +14,10 @@
   nav,footer {display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap}
   button {border:1px solid #476177; background:#1e3040; padding:8px 14px; border-radius:8px; font:inherit; color:inherit; cursor:pointer}
   button:hover,button[aria-pressed=true] {background:#b7e1ff; color:#102438}
+  nav[hidden] {display:none}
+  #themes {justify-content:flex-start; margin-bottom:16px}
+  #themes button {flex:1; white-space:nowrap; font-weight:600}
+  #themes button[aria-pressed=true] {background:#99e6d6; color:#112434}
   figure {position:relative; margin:12px 0 0; box-shadow:0 10px 40px #0003; --split:50%}
   img {display:block; width:100%; height:auto; pointer-events:none}
   img + img {position:absolute; inset:0; clip-path:inset(0 0 0 var(--split))}
@@ -25,30 +29,51 @@
   strong {font-variant-numeric:tabular-nums; color:#fff}
 </style>
 <main>
-  <small>G45 &nbsp; / &nbsp; {{theme}} &nbsp; / &nbsp; 800 × 480</small>
+  <small>G45 &nbsp; / &nbsp; <span id="name"></span> &nbsp; / &nbsp; 800 × 480</small>
   <h1>Stock and edited road colors</h1>
   <p>Drag across the map or use the arrow keys to move the divider.</p>
+  <nav aria-label="Factory map color" id="themes" hidden></nav>
   <nav aria-label="Choose a view">
     <button data-split="100">Stock</button><button data-split="50">Split view</button><button data-split="0">Edited</button>
   </nav>
   <figure>
-    <img alt="Stock head unit capture" width="800" height="480" src="data:image/png;base64,{{STOCK}}">
-    <img alt="Edited head unit capture" width="800" height="480" src="data:image/png;base64,{{EDITED}}">
+    <img alt="Stock head unit capture" width="800" height="480" id="stock">
+    <img alt="Edited head unit capture" width="800" height="480" id="edited">
     <i aria-hidden="true"></i>
     <input type="range" min="0" max="100" value="50" aria-label="Stock view width in percent">
   </figure>
   <footer><span>Stock</span><output aria-live="polite"></output><span>Edited</span></footer>
   <section>
     <small>RGB565 &nbsp; / &nbsp; SAME PIXEL COORDINATES</small>
-    <p>Of <strong>{{pixels}}</strong> pixels in the comparison area, <strong>{{changed}}</strong> changed.
-       <strong>{{matched}}</strong> matched an exact stock-to-edited color pair in the recipe.</p>
+    <p aria-live="polite">Of <strong id="pixels"></strong> pixels in the comparison area, <strong id="changed"></strong> changed.
+       <strong id="matched"></strong> matched an exact stock-to-edited color pair in the recipe.</p>
     <p>Compare the same road labels, zoom and position before interpreting counts.
-       The rectangle uses left, top, right and bottom bounds ({{box}}). Keep these captures private.</p>
+       The rectangle uses left, top, right and bottom bounds (<span id="box"></span>). Keep these captures private.</p>
   </section>
 </main>
 <script>
   const slider = document.querySelector('input');
-  const buttons = document.querySelectorAll('button');
+  const buttons = document.querySelectorAll('[data-split]');
+  const panels = {{panels}};
+  const themes = document.querySelector('#themes');
+  function select(row) {
+    document.querySelector('#name').textContent = row.theme;
+    for (const key of ['pixels', 'changed', 'matched', 'box']) {
+      document.getElementById(key).textContent = row[key];
+    }
+    for (const key of ['stock', 'edited']) document.getElementById(key).src = row[key];
+    for (const b of themes.children) b.setAttribute('aria-pressed', String(b.textContent === row.label));
+  }
+  if (panels.length > 1) {
+    themes.hidden = false;
+    for (const row of panels) {
+      const b = document.createElement('button');
+      b.textContent = row.label;
+      b.onclick = () => select(row);
+      themes.append(b);
+    }
+  }
+  select(panels[0]);
   function show(value) {
     slider.value = value;
     document.querySelector('figure').style.setProperty('--split', value + '%');

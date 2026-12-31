@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-30** · [The original G45 map on a PC](docs/head-unit-vm.md) — E543 Android started MicomService and displayed the edited SIMPLEWHITE roads. On the same map, 6,676 pixels changed exactly as the recipe predicted. The other three palettes remain untested in G45. The car still runs E483.
+> **2026-12-30** · [All four edited road palettes rendered in G45 on the PC](docs/head-unit-vm.md#four-palette-test). The [interactive panel](docs/head-unit-vm.md#open-the-live-panel) lets you navigate the factory menus with a mouse and save the actual Android display. The car still runs E483.
 
 ## Run the offline studio
 
@@ -76,7 +76,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
-| **Navigation display** | G45 rendered the custom SIMPLEWHITE roads in the [head-unit VM](docs/head-unit-vm.md#visible-road-color-changes). The three other palettes had no measured reads. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Navigation display** | G45 rendered the edited Milk, Caffé Latte, Mocha and Night roads in the [head-unit VM](docs/head-unit-vm.md#four-palette-test). Each view produced thousands of exact matches and zero matches for the other palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -85,7 +85,7 @@ The factory card image preserves the original navigation data. It cannot restore
 
 Keep the factory unit, radio, climate display, navigation and rear camera. The goals are responsiveness, light customization and CarPlay if practical. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. We have no measured speedup.
 
-The next open question is whether the renderer actually uses the inferred palettes. A useful check would compare the same stationary map view under all three colours in forced Daylight and Night on a matching release. That would test the visible result. Establishing when the engine opens each file requires direct evidence from the loader. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
+The PC test verifies the visible result on a stationary map. Other locations and scales, transitions with real lighting inputs, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
 
 ## How we got here
 
@@ -117,6 +117,8 @@ timeline
                : G45 initialized and the guest read all 54 edited SIMPLEWHITE bytes
                : The original G45 app rendered an 800 × 480 map on the virtual board
                : Matching map captures verified the edited SIMPLEWHITE road colors
+               : Live display and touch opened factory Setup and All Menus on the PC
+               : Matched G45 views verified Caffé Latte, Mocha and forced Night
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

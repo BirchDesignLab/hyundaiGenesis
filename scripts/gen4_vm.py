@@ -27,6 +27,8 @@ def observations(raw):
         "screen": "LabDisplay 800x480 RGB565" in log,
         "touchReady": "LAB_TOUCH_READY" in log,
         "touchRecognized": "name=sec_touchscreen, sources=00001002" in log,
+        "panelReply": "LAB_PANEL_REPLY" in log,
+        "nightRequested": "changeDayNight(bNight:1" in log,
         "systemServerCrash": ">>> system_server <<<" in log,
         "softwareGL": "Android PixelFlinger" in log,
         "mesaLoaded": "LabEGL offscreen driver ready" in log,
@@ -239,6 +241,9 @@ def main():
             result["status"] = "startup observed"
         with log.with_suffix(".json").open("x", encoding="utf-8") as out:
             json.dump(result, out, indent=2)
+        if args.live:
+            with (folder / "report.json").open("x", encoding="utf-8") as out:
+                json.dump(dict(result, run=log.stem), out, indent=2)
         print(json.dumps(result, indent=2))
         print("Compare matching map captures to verify a color change. Reads and window posts alone are insufficient.")
         if result["status"] != "startup observed":

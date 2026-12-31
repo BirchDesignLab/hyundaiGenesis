@@ -1,6 +1,6 @@
 /* The E543 daemon has its own QEMU tty emulator on Android loopback.
- * The guest has no NIC. Provide only its normal cold-start response.
- * No device access, vehicle input, configuration or update commands. */
+ * The guest has no NIC. Simulate cold boot and, on the interactive panel
+ * only, acknowledge a display mode selected by Android. No vehicle I/O. */
 extern int socket(int, int, int);
 extern int connect(int, const void *, unsigned);
 extern int read(int, void *, unsigned);
@@ -50,11 +50,24 @@ void _start(void) {
         if (frame[0] != 0x16) continue;
         receive(fd, frame + 1, 3);
         receive(fd, frame + 4, frame[3] + 1);
-        if (frame[2] != 0xe0 || frame[3] != 1 || frame[4] != 3 ||
-            frame[5] != (frame[1] ^ 0xe0 ^ 1 ^ 3)) continue;
-        unsigned char reply[] = {0x16, seq, 0xe0, 3, 0x13, 1, 0, seq ^ 0xe0 ^ 3 ^ 0x13 ^ 1};
-        if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
-        seq++;
-        NOTE("LAB_COLD_REPLY");
+        if (frame[2] == 0xe0 && frame[3] == 1 && frame[4] == 3 &&
+            frame[5] == (frame[1] ^ 0xe0 ^ 1 ^ 3)) {
+            unsigned char reply[] = {0x16, seq, 0xe0, 3, 0x13, 1, 0, seq ^ 0xe0 ^ 3 ^ 0x13 ^ 1};
+            if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
+            seq++;
+            NOTE("LAB_COLD_REPLY");
+        }
+#ifdef LAB_PANEL
+        /* The virtual LCD has no light sensor. Echo only the factory
+         * display setting (automatic, daylight, night) back to micomd. */
+        if (frame[2] == 0xd8 && frame[3] == 2 && frame[4] == 0xa7 && frame[5] <= 2 &&
+            frame[6] == (frame[1] ^ 0xd8 ^ 2 ^ 0xa7 ^ frame[5])) {
+            unsigned char mode = frame[5];
+            unsigned char reply[] = {0x16, seq, 0xd8, 2, 0xb7, mode, seq ^ 0xd8 ^ 2 ^ 0xb7 ^ mode};
+            if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
+            seq++;
+            NOTE("LAB_PANEL_REPLY");
+        }
+#endif
     }
 }

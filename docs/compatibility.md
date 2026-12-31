@@ -2,7 +2,7 @@
 
 **2016 U.S. Genesis DH, 8-inch non-DIS · 2026-12-30**
 
-I would expect the official E543 package on a new, full-size 32 GB SD card to work. I would only take that update if its stock features are worth keeping. The custom road colours worked in the PC's SIMPLEWHITE view. The physical unit remains untested. Hyundai [rules out a software downgrade](https://owners.hyundaiusa.com/us/en/resources/technology-and-navigation/frequently-asked-questions-about-your-vehicles-map-update) and the factory card image only backs up the card.
+I would expect the official E543 package on a new, full-size 32 GB SD card to work. I would only take that update if its stock features are worth keeping. All four custom road palettes worked in the PC guest. The physical unit remains untested. Hyundai [rules out a software downgrade](https://owners.hyundaiusa.com/us/en/resources/technology-and-navigation/frequently-asked-questions-about-your-vehicles-map-update) and the factory card image only backs up the card.
 
 | Question | Best answer today | What would settle it |
 |---|---|---|
@@ -11,7 +11,7 @@ I would expect the official E543 package on a new, full-size 32 GB SD card to wo
 | Will navigation work on the replacement card afterwards? | **Likely on the recommended media with the stock files.** [P][F][M] | E543 and current maps reported on System Info, followed by working map display and route calculation after a normal restart. |
 | Will E543 select G45? | **Yes in the PC VM.** The app used the G45 version path and Dalvik added all five requested libraries in a stock run. [T][V] | The physical unit's running navigation version would confirm what started there. |
 | Can the older system renderer load our edits? | **Yes in [ARM emulation](renderer-emulation.md).** The reader loaded all eight test files and the texture directory. [V] | All 356 paired road pen lookups returned the expected changes. |
-| Will G45 render our four edited files? | **SIMPLEWHITE confirmed in the [Android VM](head-unit-vm.md#visible-road-color-changes).** The matched views showed 6,676 exact pixel changes from the recipe. No reads of the other three skins were measured. [V] | Matching stock and edited views with each remaining palette active, plus separate evidence for the physical unit. |
+| Will G45 render our four edited files? | **Yes in the [Android VM](head-unit-vm.md#four-palette-test).** Each matched view showed 5,917 to 6,676 exact changes for the selected palette and zero for the other three. [V] | Verification on matching physical hardware and separate evidence for the car's update path. |
 
 Grades follow the [project key](../README.md#reading-this-repo). None of these checks changed a card or the vehicle.
 
@@ -37,7 +37,7 @@ The December 4 clone ran the old navigation data on different media and produced
 
 1. **Software selection.** The stock framework takes the product from `ro.product.name` and maps the Hyundai manufacturer to the Hyundai branch. In `HKMC_Navi.odex`, `ProductInfo.getProductRegion` maps `na` to 101. `NaviGLThread.run` checks SD presence and calls `NaviLoading.loadNaviLibrary`. Its Hyundai branch for region 101 requests five libraries including `libredEngine3D` and `libvitnavijni_45`. Seven library pairs are distributed. Counting the distributed files alone would overstate this request. [T][V]
 2. **Version selection.** `NaviFileUtil.libCheckUpdateNew` uses external `BIN/G45/Navi_Version_New.txt` and the app's internal BIN directory. The comparison uses the fourth dot-separated field for different versions and can reuse a local copy. The card says `STD4.NAM.HMC.260811.e7025f2`. This is a navigation runtime date, separate from the E543 system build date. It tells us nothing about caching individual skins. [T]
-3. **Resource selection.** The [three preview matches and day/night messages](the-unit.md#map-colour-and-illumination) support the four stock palettes. The [older system renderer loaded the new skins](renderer-emulation.md) when given their paths in emulation. The normal G45 startup in the [virtual head unit](head-unit-vm.md#visible-road-color-changes) selected SIMPLEWHITE and drew its modified road colours. The other three files showed zero measured reads. [T][V]
+3. **Resource selection.** The [three preview matches and day/night messages](the-unit.md#map-colour-and-illumination) suggested the mapping. The [older system renderer](renderer-emulation.md) accepted the files when given their paths. G45 in the [virtual head unit](head-unit-vm.md#four-palette-test) selected SIMPLEWHITE by default, SIMPLEBROWN for Caffé Latte, SMARTBROWN for Mocha and SIMPLENIGHT after choosing Night with Mocha active. The road colours matched each edit. [T][V]
 4. **File checks.** The firmware indexes `update/checksum` and `update/checksum.md5` list 13 and 12 paths respectively, all under `update/`. The separate download manifest lists every skin under `Data/Nation/NA/Res/SKIN`. The road preset preserves each 105,654-byte layout and all shared texture references. Each file changes by 54 RGB bytes and fails its original CRC32 comparison. The indexes establish neither acceptance nor rejection by the running renderer. [V]
 
 ### A visible test for an actual G45 capture
