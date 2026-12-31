@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_vm
+import gen4_compare_panels as panels
 from gen4lab.vm import board, host, media, mesa, panel
 
 
@@ -94,6 +95,53 @@ class BoardTests(unittest.TestCase):
 
 
 class GraphicsTests(unittest.TestCase):
+    def test_only_count_same_position_color_changes_once_inside_crop(self):
+        edits = [{"id": 1, "channel": 0, "before": "#ffffff", "after": "#ff0000"},
+                 {"id": 2, "channel": 1, "before": "#fefefe", "after": "#fe0000"}]
+        stock = b"\xff" * panel.SIZE
+        edited = struct.pack("<HHH", 0xf800, 0xf800, 0x001f) + stock[6:]
+        result = panels.compare(stock, edited, edits, (1, 0, 4, 1))
+        self.assertEqual((result["pixels"], result["changed"], result["matched"]), (3, 2, 1))
+        self.assertEqual(result["transitions"], [
+            {"from565": "ffff", "to565": "f800", "count": 1, "destinationInStock": 0}])
+        for box in ((-1, 0, 4, 1), (4, 0, 4, 1), (0, 0, 801, 480)):
+            with self.assertRaises(ValueError):
+                panels.compare(stock, edited, edits, box)
+        with self.assertRaises(ValueError):
+            panels.compare(stock[:-1], edited, edits, (0, 0, 4, 1))
+
+    def test_capture_index_is_one_based_and_must_be_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "example.rgb565"
+            raw.write_bytes(bytes(panel.SIZE) + b"x" * panel.SIZE + b"short")
+            self.assertEqual(panels.frame(raw, 2), b"x" * panel.SIZE)
+            for i in (0, 3, 4):
+                with self.assertRaises(ValueError):
+                    panels.frame(raw, i)
+
+    def test_texture_sizes_and_transfer_guards(self):
+        self.assertEqual(mesa.pixel_size(3, 2, 0x1907, 0x1401, 4), 21)
+        self.assertEqual(mesa.pixel_size(7, 3, 0x1907, 0x8363, 1), 42)
+        with self.assertRaises(ValueError):
+            mesa.pixel_size(4096, 4096, 0x1908, 0x1401, 4)
+        with self.assertRaises(ValueError):
+            mesa.pixel_size(1, 1, 0x1908, 0x1401, 3)
+        gpu = object.__new__(mesa.Renderer)
+        gpu.ctx = 1
+        with self.assertRaises(ValueError):
+            gpu.execute(15, [0, 0, 0, 0, 4, 4, 0x1908, 0x1401, 4, 0], b"123")
+        with self.assertRaises(ValueError):
+            gpu.execute(42, [4, 3, 0x1403, 0, 0], b"123")
+
+    def test_late_snapshot_keeps_first_frame_and_ignores_partial_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "run.log"
+            raw = log.with_suffix(".rgb565")
+            raw.write_bytes(bytes(panel.SIZE) + b"\xff" * panel.SIZE + b"tail")
+            self.assertTrue(panel.save(log))
+            self.assertNotEqual(log.with_suffix(".png").read_bytes(), log.with_suffix(".late.png").read_bytes())
+            self.assertFalse(log.with_suffix(".final.png").exists())
+
     def test_opt_in_driver_and_isolated_worker(self):
         so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         exe = so[:16] + b"\x02\0\x28\0"
@@ -203,6 +251,13 @@ class ObservationTests(unittest.TestCase):
         observed = gen4_vm.observations(raw)
         self.assertEqual(observed["librariesAdded"], ["libredEngine3D"])
         self.assertTrue(observed["micomCrash"] and observed["navigationCrash"])
+
+    def test_os_restart_is_detected_without_native_crash_marker(self):
+        raw = (b"ActivityManager Process com.mnsoft.navi (pid 79) has died.\n"
+               b"LabEGL posted first frame\nLAB_LATE\n")
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["navigationExited"] and result["framePosted"] and result["lateProbeFinished"])
+        self.assertFalse(result["navigationCrash"] or result["finalProbeFinished"])
 
     def test_sector_overlap_and_positive_control(self):
         def event(device, sector, length):

@@ -36,3 +36,9 @@ service check activity
 dumpsys window windows
 dd if=/dev/graphics/fb0 of=/dev/vport0p1 bs=1600 count=480
 echo LAB_DONE
+sleep 30
+dd if=/dev/graphics/fb0 of=/dev/vport0p1 bs=1600 count=480
+echo LAB_LATE
+sleep 40
+dd if=/dev/graphics/fb0 of=/dev/vport0p1 bs=1600 count=480
+echo LAB_FINAL

@@ -41,6 +41,12 @@ The optional `--mesa` experiment adds a second [EGL driver](../scripts/gen4lab/v
 
 This is a partial graphics implementation for a single 800 × 480 context. The runner distinguishes the Mesa context, window creation, first swap and engine initialization. A spinner or a successful swap alone cannot establish a map draw. The optional worker requires Ubuntu 22.04's system Python 3.10, libEGL, the GLVND vendor definitions and Mesa's software driver. The setup script does not install these.
 
+### A map from the real navigation process
+
+After adding the [ES2 drawing calls](../scripts/gen4lab/vm/gles.inc) for shaders, textures, uniforms and geometry, the stock app displayed an 800 × 480 road map at 300 ft. Road labels, streets, a position marker and the navigation controls were visible. Mesa counted 35 draw submissions before the first swap. The first screenshot showed the loading spinner. At 30 and 70 seconds after that capture, all 241,200 pixels of the central map area matched across the two stock frames. No navigation crash or missing GL call was logged in this run. There was a separate CarPlay volume exception. [V]
+
+The first repeat with edited media experienced a navigation process restart during Android startup. The runner records that separately from native crash reports. A complete comparison requires matching views.
+
 ### What G45 read with Mesa
 
 The original app selected configuration 12 and created an ES2 context. In both runs Android reported the first stage of native initialization complete, the app resumed and the virtual driver posted to an Android window. Neither navigation process reproduced the EGL crash. The graphics layer reported unimplemented ES calls. A separate DIPO service hit a CarPlay volume exception. The timed capture could precede the first swap. [V]
@@ -111,7 +117,7 @@ Use an existing [four-theme studio experiment](studio.md#compare-real-roads) for
 
 Omit both `--stock` and `--recipe` for a no-card control. Add `--home-first` to try Home before launching navigation. The VM uses fixed waits and stops on a wall-clock budget, 200 seconds by default. Use `--seconds 300` on a slow host. The time budget is separate from host file verification. Linker warnings about legacy symbol tables can appear when building the display module.
 
-The runner saves a new serial log, read trace, framebuffer file and JSON summary under `private/gen4/arm-lab/runs/`. A complete 800 × 480 RGB565 frame also produces a PNG. Keep these private. A captured frame may show a dialog, launcher or blank panel. The guest and its temporary overlay are discarded. Exit 3 signals an observed crash or incomplete probe. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
+The runner saves a new serial log, read trace, framebuffer file and JSON summary under `private/gen4/arm-lab/runs/`. Each complete 800 × 480 RGB565 frame produces a PNG. The second and third captures are named `.late.png` and `.final.png`. Keep these private. A captured frame may show a dialog, launcher or blank panel. The guest and its temporary overlay are discarded. Exit 3 signals an exception or incomplete probe, including a separate audio exception even when a map appeared. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
 
 For the graphics experiment, use a longer time budget and inspect the separate `.mesa` diagnostics, coverage and panel capture. Missing graphics calls and failed initialization are reported separately from file access.
 
@@ -120,4 +126,11 @@ For the graphics experiment, use a longer time budget and inspect the separate `
 "${lab[@]}" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --mesa --seconds 300
 ```
 
-The next useful milestone is a paired view of the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture).
+Run the standalone software renderer test with `python3 -I tests/mesa_smoke.py`. It draws a green indexed triangle, reads the entire image back and checks the coverage and GL error state. It requires the Ubuntu lab but no firmware.
+
+To check the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture), first verify that the PNGs show the same scale and street geometry. Run the [pixel comparison](../scripts/gen4_compare_panels.py) on the corresponding raw frames. Its default rectangle excludes the clock and menu bars. The tool reduces recipe colors to RGB565, counts exact transitions at the same coordinates and merges duplicate color pairs.
+
+```bash
+python3 -I scripts/gen4_compare_panels.py STOCK.rgb565 EDITED.rgb565 \
+  private/gen4/experiments/EXPERIMENT/recipe.json --frames 3 3
+```

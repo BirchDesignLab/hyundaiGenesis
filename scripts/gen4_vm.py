@@ -68,6 +68,9 @@ def observations(raw):
                            if f"Added shared lib /data/data/com.mnsoft.navi/BIN/{name}.so" in log],
         "micomCrash": "FATAL EXCEPTION IN SYSTEM PROCESS: MicomService" in log,
         "navigationCrash": bool(re.search(r"pid: \d+, tid: \d+ +>>> com\.mnsoft\.navi <<<", log)),
+        "navigationExited": bool(re.search(r"Process com\.mnsoft\.navi \(pid \d+\) has died", log)),
+        "lateProbeFinished": "LAB_LATE" in log,
+        "finalProbeFinished": "LAB_FINAL" in log,
         "probeFinished": "LAB_DONE" in log,
     }
 
@@ -193,11 +196,15 @@ def main():
                   "observed": observations(log.read_bytes())}
         observed = result["observed"]
         observed["panelCaptured"] = panel.save(log)
+        result["captures"] = [log.with_suffix(suffix).name for suffix in (".png", ".late.png", ".final.png")
+                              if log.with_suffix(suffix).is_file()]
         if with_card:
             result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
         if (observed["micomCrash"] or observed["navigationCrash"] or observed["canClientException"]
-                or observed["eglConfigCrash"] or observed["audioVolumeException"]):
+                or observed["eglConfigCrash"]):
             result["status"] = "crash observed"
+        elif observed["navigationExited"]:
+            result["status"] = "navigation process exited"
         elif observed["nativeInitFailure"] or observed["graphicsTransportError"]:
             result["status"] = "initialization failed"
         elif args.mesa and (not observed["windowReady"] or not observed["framePosted"]
@@ -207,12 +214,14 @@ def main():
               or (with_card and (not observed["cardMount"] or not observed["shellReadVersion"]
                                  or result["reads"]["overlaps"] is None))):
             result["status"] = "incomplete probe"
+        elif observed["audioVolumeException"]:
+            result["status"] = "startup observed with a separate audio exception"
         else:
             result["status"] = "startup observed"
         with log.with_suffix(".json").open("x", encoding="utf-8") as out:
             json.dump(result, out, indent=2)
         print(json.dumps(result, indent=2))
-        print("These are Android startup observations. They cannot establish G45 skin acceptance.")
+        print("Compare matching map captures to verify a color change. Reads and window posts alone are insufficient.")
         if result["status"] != "startup observed":
             return 3
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError, zipfile.BadZipFile) as exc:

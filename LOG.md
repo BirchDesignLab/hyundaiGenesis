@@ -8,6 +8,7 @@ Newest first. One entry per session: what was done, what was learned, what is ne
 - The Micom socket was still offline. A CAN client exception and a native navigation crash remained. No skin reads in 433 virtual card requests. The [VM notes](docs/head-unit-vm.md) separate these measurements from the first paired tests.
 - Added the stock Micom daemon, a guest-only cold-boot reply and a local sink for Android CAN clients. Moved the virtual card mount earlier to avoid the SD monitor's power reset. The Android framework received the boot mode and MicomService reported initialization. G45 still crashed during EGL configuration. Added a private framebuffer output and independent observations for each stage. [V]
 - Added an experimental [Mesa graphics device](docs/head-unit-vm.md#testing-a-separate-graphics-device) backed by an isolated CPU renderer. Both stock and edited G45 runs reached native initialization and posted to Android. Each fetched all 105,654 bytes of SIMPLEWHITE, including the edited input's 54 changed bytes. The other three files showed zero reads. Some graphics calls remain unimplemented, and a separate DIPO audio exception appeared. No visible road change verified. [V]
+- Extended the guest driver to draw indexed geometry, compile shaders and upload textures. The original G45 app rendered a stock map in the PC VM. Two later snapshots matched across the entire central 720 × 335 map area. Added a private frame comparison tool and a separate firmware-free Mesa smoke test. [V]
 
 ## 2026-12-30 · Android VM and paired G45 startup tests
 

@@ -115,6 +115,7 @@ timeline
                : E543 Android reached G45 in QEMU with no observed skin reads
                : A virtual cold boot brought MicomService online in the PC guest
                : G45 initialized and the guest read all 54 edited SIMPLEWHITE bytes
+               : The original G45 app rendered an 800 × 480 map on the virtual board
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

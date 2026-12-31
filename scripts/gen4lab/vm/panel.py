@@ -27,10 +27,13 @@ def png(pixels):
 
 def save(log):
     raw = log.with_suffix(".rgb565")
-    if raw.stat().st_size != SIZE:
+    if raw.stat().st_size < SIZE or raw.stat().st_size > 3 * SIZE:
         return False
     with raw.open("rb") as src:
-        image = png(src.read(SIZE + 1))
-    with log.with_suffix(".png").open("xb") as out:
-        out.write(image)
+        for suffix in (".png", ".late.png", ".final.png"):
+            frame = src.read(SIZE)
+            if len(frame) < SIZE:
+                break
+            with log.with_suffix(suffix).open("xb") as out:
+                out.write(png(frame))
     return True

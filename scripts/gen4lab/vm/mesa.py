@@ -8,6 +8,31 @@ import sys
 I, P, F = c.c_int, c.c_void_p, c.c_float
 HEADER = struct.Struct("<12I")
 LIMIT = 16 * 1024 * 1024
+ARRAY, ELEMENT = 0x8892, 0x8893
+OBJECTS = ("Textures", "Buffers", "Framebuffers", "Renderbuffers")
+PIXELS = {0x1906: 1, 0x1907: 3, 0x1908: 4, 0x1909: 1, 0x190a: 2, 0x80e1: 4}
+
+
+def pixel_size(width, height, fmt, dtype, alignment):
+    if width > 4096 or height > 4096 or alignment not in (1, 2, 4, 8):
+        raise ValueError("invalid image geometry")
+    if dtype == 0x1401 and fmt in PIXELS:
+        bpp = PIXELS[fmt]
+    elif (fmt, dtype) in ((0x1907, 0x8363), (0x1908, 0x8033), (0x1908, 0x8034)):
+        bpp = 2
+    else:
+        raise ValueError("unsupported image format")
+    row = width * bpp
+    total = ((row + alignment - 1) // alignment * alignment) * max(height - 1, 0) + (row if height else 0)
+    if total > LIMIT:
+        raise ValueError("image too large")
+    return total
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("invalid graphics command payload")
+
 # Fixed API, no guest-specified symbols, addresses or function signatures.
 SCALARS = (
     ("ClearColor", "ffff"), ("Clear", "i"), ("Viewport", "iiii"),
@@ -24,10 +49,9 @@ SCALARS = (
     ("Uniform1i", "ii"), ("Uniform1f", "if"), ("Uniform2f", "iff"),
     ("Uniform3f", "ifff"), ("Uniform4f", "iffff"), ("Hint", "ii"),
     ("BlendEquation", "i"), ("BlendFuncSeparate", "iiii"), ("BlendColor", "ffff"),
-    ("BindBuffer", "ii"), ("BindFramebuffer", "ii"), ("BindRenderbuffer", "ii"),
+    ("BindFramebuffer", "ii"), ("BindRenderbuffer", "ii"),
     ("RenderbufferStorage", "iiii"), ("FramebufferRenderbuffer", "iiii"),
-    ("FramebufferTexture2D", "iiiii"), ("EnableVertexAttribArray", "i"),
-    ("DisableVertexAttribArray", "i"), ("DepthRangef", "ff"),
+    ("FramebufferTexture2D", "iiiii"), ("DepthRangef", "ff"),
     ("BlendEquationSeparate", "ii"), ("SampleCoverage", "fi"),
     ("VertexAttrib4f", "iffff"), ("CopyTexSubImage2D", "iiiiiiii"),
 )
@@ -72,6 +96,8 @@ class Renderer:
             raise RuntimeError("Mesa display unavailable")
         self.ctx = self.surface = None
         self.frames = 0
+        self.draws = 0
+        self.uploads = {}
 
     def fn(self, name, result, *args):
         key = (name, result, args)
@@ -92,6 +118,7 @@ class Renderer:
 
     def start(self, rgba, depth, stencil, samples):
         self.close()
+        self.uploads.clear()
         if rgba not in (0, 1) or depth not in (0, 16, 24, 32) or stencil not in (0, 8) or samples not in (0, 4):
             return 0
         config = (8, 8, 8, 8) if rgba else (5, 6, 5, 0)
@@ -118,6 +145,134 @@ class Renderer:
         log("current", name, config, depth, stencil, samples)
         return 1
 
+    def integer(self, tag):
+        # Call only with fixed, scalar GL state names.
+        result = I()
+        self.fn("glGetIntegerv", None, I, P)(tag, c.byref(result))
+        return result.value
+
+    def buffer(self, target, name):
+        self.fn("glBindBuffer", None, I, I)(target, name)
+        actual = self.integer(0x8894 if target == ARRAY else 0x8895)
+        require(actual == name)
+
+    def upload(self, target, index, name, data):
+        if not name:
+            require(data)
+            if index not in self.uploads:
+                value = I()
+                self.fn("glGenBuffers", None, I, P)(1, c.byref(value))
+                self.uploads[index] = value.value
+            name = self.uploads[index]
+        require(name > 0)
+        self.buffer(target, name)
+        if data:
+            self.fn("glBufferData", None, I, c.c_ssize_t, P, I)(target, len(data), data, 0x88e0)
+
+    def geometry(self, op, a, data):
+        if op == 40:  # A buffer offset or a bounded copy of a guest client array.
+            index, n, typ, norm, stride, buffer, offset = a[:7]
+            require(index < 16 and 1 <= n <= 4 and stride <= 4096 and offset <= LIMIT)
+            require((buffer > 0 and not data) or (not buffer and data and offset == 0))
+            old = self.integer(0x8894)
+            self.upload(ARRAY, index, buffer, data)
+            self.fn("glVertexAttribPointer", None, I, I, I, I, I, P)(index, n, typ, norm, stride, offset)
+            self.buffer(ARRAY, old)
+            return
+        mode, count, kind, buffer, offset = a[:5]
+        require(count <= 1048576 and mode <= 6)
+        if op == 41:
+            require(kind <= 1048576 and not data)
+            self.fn("glDrawArrays", None, I, I, I)(mode, kind, count)
+        else:
+            size = {0x1401: 1, 0x1403: 2, 0x1405: 4}.get(kind)
+            require(size and offset <= LIMIT and
+                    ((buffer > 0 and not data) or (not buffer and len(data) == count*size and offset == 0)))
+            old = self.integer(0x8895)
+            self.upload(ELEMENT, 16, buffer, data)
+            self.fn("glDrawElements", None, I, I, I, P)(mode, count, kind, offset)
+            self.buffer(ELEMENT, old)
+        self.draws += 1
+        if self.draws in (1, 100, 1000):
+            log("draw calls", self.draws)
+
+    def objects(self, op, a, data):
+        if op in (10, 11):
+            kind, count = a[:2]
+            require(kind < len(OBJECTS) and count <= 4096)
+            if op == 10:
+                out = (I * count)()
+                self.fn("glGen" + OBJECTS[kind], None, I, P)(count, out)
+                return 0, bytes(out)
+            require(len(data) == count * 4)
+            self.fn("glDelete" + OBJECTS[kind], None, I, P)(count, data)
+        elif op in (12, 13):
+            target, length, arg = a[:3]
+            require(target in (ARRAY, ELEMENT) and length <= LIMIT)
+            if op == 12:
+                require(not data or len(data) == length)
+                self.fn("glBufferData", None, I, c.c_ssize_t, P, I)(target, length, data or None, arg)
+            else:
+                require(len(data) == length and arg + length <= LIMIT)
+                self.fn("glBufferSubData", None, I, c.c_ssize_t, c.c_ssize_t, P)(target, arg, length, data)
+        elif op in (14, 15):
+            size = pixel_size(*a[4:9])
+            require(len(data) == size or (op == 14 and not data))
+            self.fn("glPixelStorei", None, I, I)(0x0cf5, a[8])
+            if op == 14:
+                self.fn("glTexImage2D", None, *([I]*8), P)(a[0], a[1], a[2], a[4], a[5], 0, a[6], a[7], data or None)
+            else:
+                self.fn("glTexSubImage2D", None, *([I]*8), P)(*a[:8], data or None)
+        elif op == 16:
+            require(a[3] <= 4096 and a[4] <= 4096 and data)
+            self.fn("glCompressedTexImage2D", None, *([I]*7), P)(*a[:5], 0, len(data), data)
+        return 0, b""
+
+    def program(self, op, a, data):
+        if op == 20:
+            return self.fn("glCreateShader", I, I)(a[0]), b""
+        if op == 21:
+            return self.fn("glCreateProgram", I)(), b""
+        if op == 22:
+            require(0 < len(data) <= 1048576)
+            text = c.c_char_p(data)
+            length = I(len(data))
+            self.fn("glShaderSource", None, I, I, P, P)(a[0], 1, c.byref(text), c.byref(length))
+        elif op in (23, 24):
+            name = "glGetShaderiv" if op == 23 else "glGetProgramiv"
+            out = (I * 4)()
+            self.fn(name, None, I, I, P)(*a[:2], out)
+            if a[1] in (0x8b81, 0x8b82) and out[0] == 0:
+                log("shader or program unsuccessful")
+            return out[0], b""
+        elif op in (25, 26):
+            name = "glGetAttribLocation" if op == 25 else "glGetUniformLocation"
+            return self.fn(name, I, I, P)(a[0], data), b""
+        elif op == 27:
+            self.fn("glBindAttribLocation", None, I, I, P)(a[0], a[1], data)
+        elif op in (28, 29):
+            name = "glGetShaderInfoLog" if op == 28 else "glGetProgramInfoLog"
+            out = c.create_string_buffer(min(65536, a[1]))
+            n = I()
+            self.fn(name, None, I, I, P, P)(a[0], len(out), c.byref(n), out)
+            return n.value, out.raw
+        elif op in (30, 31, 32):
+            loc, count, width = a[:3]
+            require(1 <= width <= 4 and count <= 4096)
+            if op == 30:
+                require(width >= 2 and len(data) == 4 * count * width * width)
+                self.fn(f"glUniformMatrix{width}fv", None, I, I, I, P)(loc, count, a[3], data)
+            else:
+                require(len(data) == 4 * count * width)
+                self.fn(f"glUniform{width}{'f' if op == 31 else 'i'}v", None, I, I, P)(loc, count, data)
+        elif op == 33:
+            return self.fn("glCheckFramebufferStatus", I, I)(a[0]), b""
+        elif op == 34:
+            out = (I * 3)()
+            self.fn("glGetShaderPrecisionFormat", None, I, I, P, P)(a[0], a[1], out, c.byref(out, 8))
+            return 0, bytes(out)
+        return 0, b""
+
     def execute(self, op, a, data):
         if op == 1:
             return self.start(*a[:4]), b""
@@ -130,7 +285,7 @@ class Renderer:
             self.fn("glFinish", None)()
             self.frames += 1
             if self.frames <= 3 or self.frames % 100 == 0:
-                log("frame", self.frames)
+                log("frame", self.frames, "draws", self.draws)
             return 1, b""
         if op == 4:
             label = self.fn("glGetString", c.c_char_p, I)(a[0]) or b""
@@ -142,6 +297,37 @@ class Renderer:
             dst = c.create_string_buffer(800 * 480 * 4)
             self.fn("glReadPixels", None, I, I, I, I, I, I, P)(0, 0, 800, 480, 0x1908, 0x1401, dst)
             return 1, dst.raw
+        if op in (7, 8, 9):
+            name = ("glGetIntegerv", "glGetFloatv", "glGetBooleanv")[op - 7]
+            out = c.create_string_buffer(4096)
+            self.fn(name, None, I, P)(a[0], out)
+            if a[0] == 0x86a3:
+                count = self.integer(0x86a2)
+            elif a[0] == 0x8df8:
+                count = self.integer(0x8df9)
+            elif a[0] == 0x87ff:
+                count = self.integer(0x87fe)
+            elif a[0] in (0x0ba2, 0x0c10, 0x0c22, 0x0c23, 0x8005):
+                count = 4
+            else:
+                count = 2 if a[0] in (0x0b70, 0x0d3a, 0x846d, 0x846e) else 1
+            require(0 <= count <= 1024)
+            return 0, out.raw[:count * (1 if op == 9 else 4)]
+        if 10 <= op <= 16:
+            return self.objects(op, a, data)
+        if 20 <= op <= 34:
+            return self.program(op, a, data)
+        if 40 <= op <= 42:
+            self.geometry(op, a, data)
+            return 0, b""
+        if op == 43:
+            require(a[0] in (ARRAY, ELEMENT))
+            self.buffer(a[0], a[1])
+            return 0, b""
+        if op == 44:
+            require(a[0] < 16)
+            self.fn("glEnableVertexAttribArray" if a[1] else "glDisableVertexAttribArray", None, I)(a[0])
+            return 0, b""
         if 100 <= op < 100 + len(SCALARS):
             name, sig = SCALARS[op - 100]
             formats = tuple(F if t == "f" else I for t in sig)
@@ -153,17 +339,21 @@ class Renderer:
 
 def main():
     gpu = Renderer()
+    commands = 0
     try:
         while True:
             op, n, *args = HEADER.unpack(read(HEADER.size))
             if n > LIMIT:
                 raise ValueError("oversize graphics transfer")
             result, output = gpu.execute(op, args, read(n))
+            commands += 1
             send(struct.pack("<II", result & 0xffffffff, len(output)))
             send(output)
-    except EOFError:
+    except (EOFError, BrokenPipeError, ConnectionResetError):
+        # QEMU can reach its wall-clock limit in the middle of a transfer.
         pass
     finally:
+        log("complete commands", commands, "draws", gpu.draws, "swaps", gpu.frames)
         gpu.close()
 
 
