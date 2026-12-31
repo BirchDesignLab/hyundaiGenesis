@@ -68,8 +68,10 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def additions(driver, sink, coldboot, alarm, fstab=None, home=False, gpu=None, touch=None):
+def additions(driver, sink, coldboot, alarm, fstab=None, home=False, gpu=None, touch=None, start="map"):
     """A second initramfs archive. No changes to the vendor init or /system."""
+    if start not in ("home", "map") or (start == "home" and touch is None):
+        raise ValueError("expected a live Home session or the map probe")
     if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
         raise ValueError("expected a 32-bit ARM shared display module")
     files = [("stockhw", b"", 0o40755), ("labhw", b"", 0o40755)]
@@ -115,7 +117,7 @@ def additions(driver, sink, coldboot, alarm, fstab=None, home=False, gpu=None, t
     oneshot
 
 service labvolume """)
-        config = config.replace("/labcheck.sh\n", "/labcheck.sh live\n")
+        config = config.replace("/labcheck.sh\n", f"/labcheck.sh live {start}\n")
     elif home:
         config = config.replace("/labcheck.sh\n", "/labcheck.sh home\n")
     if fstab is None:

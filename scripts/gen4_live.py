@@ -27,7 +27,7 @@ def command(args, key):
         path = mounted
     vm = host.ROOT / "scripts/gen4_vm.py"
     cmd = [*launcher, "-I", "-u", path(vm), path(args.update.resolve()),
-           "--live", key, "--mesa", "--seconds", str(args.seconds)]
+           "--live", key, "--start", args.start, "--mesa", "--seconds", str(args.seconds)]
     if args.reference:
         cmd += ["--reference", path(args.reference.resolve())]
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
@@ -78,7 +78,7 @@ class Window:
                                              font=("Segoe UI", 17))
         self.screen.create_rectangle(220, 242, 580, 248, fill="#263b49", outline="")
         self.progress = self.screen.create_rectangle(220, 242, 220, 248, fill="#90dcd3", outline="")
-        self.screen.create_text(400, 279, text="Navigation opens automatically after Android starts.",
+        self.screen.create_text(400, 279, text="The factory display will appear as Android starts.",
                                 fill="#b5c7d3", font=("Segoe UI", 10))
         self.display = self.screen.create_image(0, 0, anchor="nw")
         self.screen.bind("<ButtonPress-1>", lambda e: self.pointer(live.DOWN, e))
@@ -183,13 +183,15 @@ class Window:
             self.status.configure(text=info)
         elif time.monotonic() - self.saved > 5:
             self.status.configure(text="Click to tap. Drag to swipe. Use Home or Map to switch views.")
-        self.root.after(33 if self.raw is not None else 150, self.poll)
+        self.root.after(12 if self.raw is not None else 100, self.poll)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("update", type=Path, help="stock E543 download directory")
     parser.add_argument("--reference", type=Path, help="independent copy of the release .ver")
+    parser.add_argument("--start", choices=("home", "map"), default="home",
+                        help="stay on factory Home (default) or open the full G45 map")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")

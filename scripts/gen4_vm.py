@@ -95,6 +95,9 @@ def observations(raw):
         "cardMount": bool(re.search(r"/dev/block/vold/\d+:\d+ /mnt/extsd vfat ro,", log)),
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
+        "stayHome": "LAB_STAY_HOME" in log,
+        "homeBound": "Launcher finishBindingItems" in log,
+        "homePreview": "send completed navi widget image to Launcher" in log,
         "launcherRequested": "LAB_LAUNCH" in log,
         "launcherRetried": "LAB_REOPEN" in log,
         "activityCreated": "NaviApp onCreate entered." in log,
@@ -110,6 +113,15 @@ def observations(raw):
         "finalProbeFinished": "LAB_FINAL" in log,
         "probeFinished": "LAB_DONE" in log,
     }
+
+
+def graphics_ready(observed, start):
+    if not observed["nativeInitFinished"] or observed["missingGLCalls"]:
+        return False
+    if start == "home":
+        return (observed["stayHome"] and observed["homeBound"] and observed["homePreview"]
+                and observed["pixelReadRequested"])
+    return observed["windowReady"] and observed["framePosted"]
 
 
 def read_counts(trace, spans, control):
@@ -197,8 +209,11 @@ def main():
     parser.add_argument("--home-first", action="store_true", help="try Android's Home intent before launching navigation")
     parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
+    parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
+    if not args.live and args.start == "home":
+        parser.error("--start home requires a live viewer")
     if not args.verify_card and (sys.platform != "linux" or os.geteuid() == 0):
         parser.error("run as an ordinary user inside the Ubuntu lab")
     if args.live is not None and (not args.mesa or args.home_first or not (args.stock or args.recipe)):
@@ -251,13 +266,14 @@ def main():
             log = run.with_suffix(".log")
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
-                                args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live)
+                                args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "observed": observations(log.read_bytes())}
         observed = result["observed"]
         if args.live:
             result["session"] = args.live
+            result["start"] = args.start
         observed["panelCaptured"] = panel.save(log)
         result["captures"] = [log.with_suffix(suffix).name for suffix in (".png", ".late.png", ".final.png")
                               if log.with_suffix(suffix).is_file()]
@@ -272,10 +288,9 @@ def main():
             result["status"] = "navigation process exited"
         elif observed["nativeInitFailure"] or observed["graphicsTransportError"]:
             result["status"] = "initialization failed"
-        elif args.mesa and (not observed["windowReady"] or not observed["framePosted"]
-                            or not observed["nativeInitFinished"] or observed["missingGLCalls"]):
+        elif args.mesa and not graphics_ready(observed, args.start):
             result["status"] = "incomplete graphics probe"
-        elif (not observed["activityCreated"] or not observed["probeFinished"]
+        elif ((args.start == "map" and not observed["activityCreated"]) or not observed["probeFinished"]
               or (with_card and (not observed["cardMount"] or not observed["shellReadVersion"]
                                  or result["reads"]["overlaps"] is None))):
             result["status"] = "incomplete probe"

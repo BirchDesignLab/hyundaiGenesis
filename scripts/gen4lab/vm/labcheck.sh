@@ -47,9 +47,14 @@ echo LAB_MEDIA_READ
 cat /mnt/extsd/BIN/G45/Navi_Version_New.txt
 echo
 echo LAB_MEDIA_END
-echo LAB_LAUNCH
-sh /system/bin/pm path com.mnsoft.navi
-open_navigation
+# Android opens its own Home and starts G45's preview service. In this
+# mode leave the display alone, including any menu the user has opened.
+case "$1:$2" in
+    live:home) echo LAB_STAY_HOME ;;
+    *) echo LAB_LAUNCH
+       sh /system/bin/pm path com.mnsoft.navi
+       open_navigation ;;
+esac
 sleep 12
 service check activity
 dumpsys window windows

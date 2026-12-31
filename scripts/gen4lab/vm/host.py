@@ -184,14 +184,15 @@ def log_pipe(path):
             raise errors[0]
 
 
-def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None):
+def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None, start="map"):
     device_tree(run)
     driver, sink, coldboot, alarm, gpu, touch = peripherals(run, mesa, session is not None)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    (run / "boot.cpio").write_bytes(ramdisk + board.additions(driver, sink, coldboot, alarm, fstab, home, gpu, touch))
+    extra = board.additions(driver, sink, coldboot, alarm, fstab, home, gpu, touch, start)
+    (run / "boot.cpio").write_bytes(ramdisk + extra)
     with (log_pipe(log) as output, log_pipe(log.with_suffix(".reads")) as reads,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()

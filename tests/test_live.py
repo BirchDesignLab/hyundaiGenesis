@@ -1,5 +1,6 @@
 """Local panel tests without a display, private assets or guest tools."""
 from pathlib import Path, PureWindowsPath
+import os
 from types import SimpleNamespace
 import struct
 import sys
@@ -14,6 +15,17 @@ from gen4lab.vm import board, live, panel
 
 
 class PanelTests(unittest.TestCase):
+    def test_home_probe_checks_preview_instead_of_full_window(self):
+        raw = (b"LAB_STAY_HOME\nLauncher finishBindingItems\ndoFirstInit() completed\n"
+               b"LabEGL read pixels 396x395\n")
+        self.assertFalse(gen4_vm.graphics_ready(gen4_vm.observations(raw), "home"))
+        raw += b"send completed navi widget image to Launcher\n"
+        state = gen4_vm.observations(raw)
+        self.assertTrue(gen4_vm.graphics_ready(state, "home"))
+        self.assertFalse(gen4_vm.graphics_ready(state, "map"))
+        self.assertFalse(gen4_vm.graphics_ready(gen4_vm.observations(
+            raw + b"called unimplemented OpenGL ES API"), "home"))
+
     def test_panel_shows_only_complete_progress_records(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -47,6 +59,11 @@ class PanelTests(unittest.TestCase):
         self.assertNotIn(b"labtouch", board.additions(so, exe, exe, exe))
         archive = board.additions(so, exe, exe, exe, gpu=so, touch=exe)
         self.assertIn(b"/labcheck.sh live", archive)
+        self.assertIn(b"/labcheck.sh live map\n", archive)
+        self.assertIn(b"/labcheck.sh live home\n",
+                      board.additions(so, exe, exe, exe, gpu=so, touch=exe, start="home"))
+        with self.assertRaises(ValueError):
+            board.additions(so, exe, exe, exe, gpu=so, touch=exe, start="custom")
         self.assertIn(b"/dev/vport0p3", archive)
         self.assertIn(b"service labtouch /system/bin/sh /labbuttons.sh\n    user shell", archive)
         with self.assertRaises(ValueError):
@@ -113,7 +130,18 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             live.publish(Path.cwd(), b"short")
 
-    def test_poll_reassembles_bounded_frame_and_forwards_only_touch(self):
+    @unittest.skipUnless(hasattr(os, "memfd_create"), "Linux private memory backend")
+    def test_scanout_maps_only_visible_pixels_read_only(self):
+        with live.scanout() as (fd, screen):
+            self.assertEqual(len(screen), panel.SIZE)
+            os.pwrite(fd, b"abcd", (1016 << 20) - 1)
+            self.assertEqual(screen[:3], b"bcd")
+            with self.assertRaises(TypeError):
+                screen[0] = 1
+        with self.assertRaises(OSError):
+            os.fstat(fd)
+
+    def test_live_screen_publishes_stable_frame_and_forwards_only_touch(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             down = live.touch(live.DOWN, 799, 479)
@@ -121,11 +149,11 @@ class PanelTests(unittest.TestCase):
             (folder / "touch").write_bytes(down + up)
             port, guest = Mock(), Mock()
             guest.poll.side_effect = [None, None, 0]
-            port.recv.side_effect = [b"\0", b"\0", b"\1", b"r", bytes(panel.SIZE - 1)]
-            live.serve(folder, port, guest)
+            port.recv.side_effect = [b"\0", b"\0", b"\0"]
+            live.serve(folder, port, guest, b"r" + bytes(panel.SIZE - 1))
             self.assertEqual((folder / "screen.rgb565").read_bytes(), b"r" + bytes(panel.SIZE - 1))
             self.assertEqual([c.args[0] for c in port.sendall.call_args_list],
-                             [down, up, bytes(6)])
+                             [down, up])
 
     def test_drop_out_of_order_and_unknown_commands_before_guest(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -134,6 +162,7 @@ class PanelTests(unittest.TestCase):
                 (folder / "touch").write_bytes(live.PACKET.pack(op, 12, 34))
                 port, guest = Mock(), Mock()
                 guest.poll.return_value = None
+                port.recv.return_value = b"\0"
                 with self.assertRaises(ValueError):
-                    live.serve(folder, port, guest)
+                    live.serve(folder, port, guest, bytes(panel.SIZE))
                 port.sendall.assert_not_called()

@@ -1,4 +1,7 @@
-"""One private session, one viewer. The guest only sees a connected serial port."""
+"""One private session, a read-only scanout and a fixed touch protocol."""
+from contextlib import contextmanager
+import mmap
+import os
 from pathlib import Path
 import re
 import socket
@@ -56,25 +59,41 @@ def publish(folder, pixels):
         path.unlink(missing_ok=True)
 
 
-def serve(folder, port, guest):
+@contextmanager
+def scanout():
+    """QEMU owns a disposable GiB. Map only the board's visible RGB565 area."""
+    fd = os.memfd_create("gen4-guest")
+    try:
+        os.ftruncate(fd, 1024 << 20)
+        # virt RAM starts at 0x40000000. board.screen reserves the last
+        # 8 MiB at 0x7f800000 for simplefb. No guest-controlled offset.
+        with mmap.mmap(fd, panel.SIZE, access=mmap.ACCESS_READ, offset=1016 << 20) as screen:
+            yield fd, screen
+    finally:
+        os.close(fd)
+
+
+def serve(folder, port, guest, screen):
     stop = folder / "stop"
 
-    def receive(size):
-        data = bytearray()
-        while len(data) < size:
+    def acknowledge():
+        while True:
             try:
-                block = port.recv(size - len(data))
+                block = port.recv(1)
                 if not block:
                     raise EOFError()
-                data.extend(block)
+                if block != b"\0":
+                    raise ValueError("unexpected touch response")
+                return
             except socket.timeout:
                 if stop.exists() or guest.poll() is not None:
                     raise EOFError()
-        return data
 
     port.settimeout(0.25)
+    acknowledge()  # The virtual input device is registered.
     pressed = False
     last = refresh = 0
+    shown = bytes(panel.SIZE)
     with (folder / "touch").open("rb", buffering=0) as source:
         while guest.poll() is None and not stop.exists():
             packet = source.read(PACKET.size)
@@ -92,27 +111,27 @@ def serve(folder, port, guest):
                         raise ValueError("out of order touch")
                     port.sendall(touch(op, x, y))
                     pressed = op != UP
-                if receive(1) != b"\0":
-                    raise ValueError("unexpected touch response")
+                acknowledge()
                 if op == DOWN:
                     # Let Android see the press. Service a queued release before
                     # spending another round trip on a full framebuffer poll.
-                    time.sleep(0.04)
-                    refresh = time.monotonic() + 0.015
+                    time.sleep(0.018)
+                    refresh = time.monotonic() + 0.005
                 elif not pressed:
                     refresh = 0
                 last = time.monotonic()
             elif time.monotonic() < refresh:
-                time.sleep(0.01)
+                time.sleep(0.005 if time.monotonic() - last < 2 else 0.01)
             if time.monotonic() >= refresh:
-                port.sendall(PACKET.pack(POLL, 0, 0))
-                status = receive(1)
-                if status == b"\1":
-                    publish(folder, receive(panel.SIZE))
-                elif status != b"\0":
-                    raise ValueError("unexpected display response")
+                frame = screen[:]
+                if frame != shown:
+                    # Avoid publishing a scanout still being copied by SurfaceFlinger.
+                    time.sleep(0.002)
+                    if frame == screen[:]:
+                        publish(folder, frame)
+                        shown = frame
                 now = time.monotonic()
-                refresh = now + (0.04 if now - last < 2 else 0.35)
+                refresh = now + (0.012 if now - last < 2 else 0.08)
 
 
 def run(folder, args, **options):
@@ -121,15 +140,17 @@ def run(folder, args, **options):
         raise RuntimeError("live session cancelled")
     (folder / "touch").touch(exist_ok=False)
     vm, port = socket.socketpair()
-    with vm, port:
+    with vm, port, scanout() as (ram, screen):
         fd = vm.fileno()
-        args = [*args, "-chardev", f"socket,id=live,fd={fd}", "-device",
+        args = [*args, "-object", f"memory-backend-file,id=labram,size=1024M,share=on,mem-path=/proc/self/fd/{ram}",
+                "-machine", "memory-backend=labram,dump-guest-core=off",
+                "-chardev", f"socket,id=live,fd={fd}", "-device",
                 "virtserialport,bus=boardserial.0,nr=3,chardev=live,name=live"]
-        options["pass_fds"] = (*options["pass_fds"], fd)
+        options["pass_fds"] = (*options["pass_fds"], fd, ram)
         with subprocess.Popen(args, **options) as guest:
             vm.close()
             try:
-                serve(folder, port, guest)
+                serve(folder, port, guest, screen)
             except (EOFError, ConnectionError):
                 if not (folder / "stop").exists() and guest.poll() is None:
                     guest.wait(timeout=5)
