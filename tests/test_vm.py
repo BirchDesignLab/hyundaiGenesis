@@ -239,6 +239,30 @@ class MediaTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
+    def test_replies_do_not_prove_consumption_or_hide_errors(self):
+        raw = b"LAB_DESKTOP_REPLY\n" + 4 * b"LAB_VOLUME_REPLY\n"
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["desktopReplied"])
+        self.assertFalse(result["lastPowerReceived"])
+        self.assertEqual(result["volumeReplies"], 4)
+        self.assertEqual(result["volumeLevelsReceived"], [])
+        result = gen4_vm.observations(raw + b"FUNC : MICOM_LAST_PWR_ON(0x15)\n"
+                                      b"handleCarPlayRingVolume = 10\nmCarPlayNaviVolume = 10\n"
+                                      b"IMicomAudioService$Stub$Proxy.getCarPlayRingVolume(")
+        self.assertTrue(result["lastPowerReceived"])
+        self.assertEqual(result["volumeLevelsReceived"], ["Navi", "Ring"])
+        self.assertTrue(result["audioVolumeException"])
+
+    def test_report_startup_timeouts_even_after_success(self):
+        raw = (b"Timeout of broadcast\nTimeout of broadcast\nTimeout executing service\n"
+               b"Launch timeout has expired\nActivity idle timeout\nActivity pause timeout\n"
+               b"ANR in app\nBoot=1\nLabEGL posted first frame")
+        result = gen4_vm.observations(raw)
+        self.assertTrue(result["framePosted"] and result["appNotResponding"])
+        self.assertEqual(result["broadcastTimeouts"], 2)
+        for key in ("serviceTimeouts", "launchTimeouts", "idleTimeouts", "pauseTimeouts"):
+            self.assertEqual(result[key], 1)
+
     def test_transmitting_a_boot_reply_is_not_controller_readiness(self):
         raw = (b"MicomD socket create: 19 (type:RW)\nLAB_CAN_CLIENT\nLAB_TTY_CONNECTED\n"
                b"SystemService FUNC : CPU_BOOT_MODE(0x3)\nLAB_COLD_REPLY\n")
