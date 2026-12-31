@@ -2,9 +2,21 @@
 
 **Getting inside the head unit of a 2016 Hyundai Genesis sedan, and putting something of our own on its screen. Without breaking the car.**
 
-The car has 100k miles and an owner who plans to drive it until the wheels fall off. The infotainment is slow: a 2011-era Android on a 2011-era chip. Nobody had published a way into this unit. This repo is the attempt, kept as a lab notebook: every finding graded by where it came from, every session logged, every script committed.
+The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **Status, 2026-12-04:** unit identified, map card imaged, Hyundai's latest update taken apart offline, the main micom disassembled, and one on-car test run (a copy of the map card: refused). Nothing has been written to the car. Next: photographs of engineering mode on the car's own software.
+> **2026-12-31** · The [PC emulator](docs/head-unit-vm.md#open-the-live-panel) starts on factory Home with a working clock. The edited Milk roads appear in [Home’s map tile](docs/head-unit-vm.md#home-screen-comparison). [All four edited palettes](docs/head-unit-vm.md#four-palette-test) have rendered in full-screen G45. The car still runs E483.
+
+## Run the offline studio
+
+Use Python 3.9 or newer and the complete U.S. 8-inch release listed below. Replace `UPDATE` with the local download folder.
+
+```text
+python -I scripts/gen4.py build "UPDATE" --roads
+```
+
+Open `private/gen4/index.html` in a browser. Drag the divider across the interchange, switch to **Simple Night**, or choose **Chicago River** at lower left. Try **Find road** and search for **E Wacker Dr** to see how two sections of one street use different colors. Choose **800 × 480** and **Measure road contrast** to check the view at the panel’s pixel count.
+
+**Inspect** opens the feature guide. **Map modes** shows the original menu previews and likely skin files. The junction viewer displays original WebP files. **Media** checks skin resources and compares a chosen folder with the verified download. Supply the matching extracted system directory with `--system` for the display callback checks and Software tab. [Build, edit, verify and interpret the output](docs/studio.md).
 
 ---
 
@@ -17,7 +29,7 @@ Not the 9.2" LG/MeeGo unit the public work covers. This car has the **8" Hyundai
 | SoC | Freescale i.MX53, one Cortex-A8 |
 | OS | Android 2.3.4 on Linux 2.6.35.3, U-Boot |
 | Software in the car | `ST.DH.USA.E483` (Sept 2015) |
-| Software on offer | `ST.DH.USA.E543` (Apr 2025, adds CarPlay / Android Auto) |
+| Downloaded software and maps | `ST.DH.USA.E543.250408` and `NAM.19.47.47.461.001.3` (November 2026 catalog) |
 | Screen | separate module, 800x480, maXTouch, fed over a single-pair serialized link |
 | Storage | internal eMMC, nine partitions; maps on a 16 GB micro SD in the dash |
 | Helpers | three micoms (main is a Renesas V850), two CAN controllers |
@@ -63,25 +75,23 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Update package** | Fully openable, but installs only with two Hyundai-held keys. **Closed.** | Probably the older scheme (unsigned checksums + a public test key). Unconfirmed. |
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
-| **Map card** | Card check runs on China units only. | **Runs here.** A byte-identical copy on an ordinary SD was refused, 2026-12-04. |
+| **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
+| **Navigation display** | [Factory Home on the PC](docs/head-unit-vm.md#desktop-performance) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its preview. Full-screen G45 rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
-The map card is **data only**: map, search, voice, fonts, sounds, and the nav screen's whole look. Skin and texture formats are parsed byte for byte ([`skn_dump.py`](scripts/firmware/skn_dump.py), [`theme_image.py`](scripts/firmware/theme_image.py)), so the nav map's colours and artwork could be restyled with same-size edits. On E483 that means the original card itself, which passes the check, and is backed up on two machines.
+The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
 
 ## The plan
 
-Three roads were on the table:
+Keep the factory unit, radio, climate display, navigation and rear camera. The goals are responsiveness, light customization and CarPlay if practical. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. We have no measured speedup.
 
-1. **Hyundai's update** to E543: CarPlay and 2025 maps, at the cost of a one-way door.
-2. **Modified factory firmware**: closed on E543, probably open on E483-era builds.
-3. **Replace the brain, keep the screen**: a small computer driving the factory panel.
-
-**The owner chose:** the factory software, leaned out and lightly customized, with CarPlay folded in if it can be. Road 3 is out. The owner uses radio, climate, navigation and the rear camera; about 45 of the unit's 59 apps do nothing for them. What a lean build would take: [docs/lean-e543-study-2026-12-03.md](docs/lean-e543-study-2026-12-03.md).
+The PC test verifies the visible result on a stationary map. Other locations and scales, transitions with real lighting inputs, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
 
 ## How we got here
 
 ```mermaid
 timeline
-    title Two days in
+    title Project milestones
     2026-12-03 : Repo and hard rules
                : Unit identified from screen photos as the 8 inch Mobis Gen4
                : Map card imaged read-only, twice, hashes agree
@@ -90,8 +100,27 @@ timeline
                : Main micom (V850) disassembled, factory mode traced
                : Nav skin and texture formats parsed
     2026-12-04 : Card image cloned to a spare SD
-               : Clone tried in the car and refused, E483 checks the card
+               : Clone refused by the car
                : Original card back in, nav working
+    2026-12-29 : All 680 files in the current update manifest verified
+               : Four map skins parsed and junction artwork indexed offline
+               : Day and night test skins built, reversed and verified
+               : Three G45 menu previews matched to palettes and E543 illumination callbacks traced
+               : Feature guide built and road-only edits verified across four skins
+               : Downloaded road paths decoded and compared at 800 × 480
+    2026-12-30 : Street names and area polygons decoded from the same tiles
+               : Shared texture references checked and road contrast measured in 576 views
+               : Stock E543 target matched and the Hyundai G45 startup path traced
+               : E543 system renderer loaded eight skins in ARM emulation on the PC
+               : E543 Android reached G45 in QEMU with no observed skin reads
+               : A virtual cold boot brought MicomService online in the PC guest
+               : G45 initialized and the guest read all 54 edited SIMPLEWHITE bytes
+               : The original G45 app rendered an 800 × 480 map on the virtual board
+               : Matching map captures verified the edited SIMPLEWHITE road colors
+               : Live display and touch opened factory Setup and All Menus on the PC
+               : Matched G45 views verified Caffé Latte, Mocha and forced Night
+    2026-12-31 : Factory Home opened All Menus, Places and My Menu in the faster VM
+               : Factory Home clock advanced and its map tile displayed edited roads
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
@@ -119,17 +148,35 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 
 | Folder | What's there |
 |---|---|
+| [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
+| [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
+| [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
+| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel) or the full map, tap the factory menus and save private captures. |
+| [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare two private VM captures against a studio recipe and create an offline slider. Use `--home` for the launcher preview. |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
-| [`scripts/firmware/`](scripts/firmware) | Update unpacker, boot image splitter, ext4 extractor, LZO1X decompressor, a small Dalvik disassembler, AXML and ARSC readers, ARM/Thumb string cross-referencers, a headless Ghidra driver, nav skin and texture parsers. |
+| [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |
 | [`scripts/diagnostics/`](scripts/diagnostics) | `stick-report.sh`: a read-only log report for an existing shell. Draft; never run on a unit. |
 | [`scripts/scan_public.py`](scripts/scan_public.py) | Pre-commit scan of everything git would publish, for identifiers, keys, vendor binaries and decompiled vendor code. |
+
+### Check a local U.S. Gen4 download
+
+Run from the repository root with Python 3.9 or newer. Replace `UPDATE` with the folder containing the single `.ver` file. The verifier reads every listed payload. Its optional `--reference` argument accepts a previously saved manifest. The viewer creates a new file containing vendor imagery. Keep it in the ignored `private/` directory.
+
+```text
+python -I scripts/firmware/verify_update.py "UPDATE"
+python -I scripts/firmware/rendering.py "UPDATE/Data/Nation/NA/STD45" --html private/junctions.html
+python -I scripts/firmware/skn_dump.py "FIRST.skn" --diff "SECOND.skn" --styles 2
+python -I -m unittest discover -s tests
+```
+
+The tests use synthetic inputs and work without a download. The [skin reader](scripts/firmware/skn_dump.py) compares matching key bodies and reference slots. The [texture reader](scripts/firmware/theme_image.py) inspects the separate texture library.
 
 ## The rules
 
 These are the project's hard rules, in [CLAUDE.md](CLAUDE.md):
 
 - **The car stays whole and drivable.** Nothing is written to the car, its head unit or its map card without the owner's yes to that specific thing. That covers pairing, resets, updates, variant coding and every "update?" prompt.
-- Risky work happens on a spare unit on a bench, never the car.
+- No risky experiments on the car. The current work is offline.
 - Hyundai's updater and the TSB procedure erase the original map card. Neither ever sees it.
 - Anything taken from the car stays in a gitignored `private/` folder.
 
@@ -156,4 +203,4 @@ The 9.2" LG unit in the same car line (MeeGo on an Intel Atom) has been opened i
 
 ---
 
-Not affiliated with Hyundai, Genesis, Hyundai Mobis or LG. Names are used only to say what hardware this is. Nothing here is advice to modify your own vehicle; this project does its risky work on a bench for a reason.
+Not affiliated with Hyundai, Genesis, Hyundai Mobis or LG. Names identify the hardware. This repository records research and provides no vehicle installation procedure.

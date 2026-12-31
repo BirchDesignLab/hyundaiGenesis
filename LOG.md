@@ -2,6 +2,114 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · PR #2 handoff and one-hour Home test
+
+- [PR #2](https://github.com/BirchDesignLab/hyundaiGenesis/pull/2) covers the offline studio, isolated Android VM, interactive factory Home and G45 map comparisons. See [the workbench instructions](docs/head-unit-vm.md#open-the-live-panel) and [performance measurements](docs/head-unit-vm.md#desktop-performance).
+- **Next priority is [long-session stability](docs/head-unit-vm.md#one-hour-home-test).** The unattended edited session reported a `system_server` crash about 42 minutes after boot. Android restarted the process and G45 delivered previews again. The cause is open. Compare hour-long stock and edited sessions under the same conditions, starting with stock. Keep the separate CarPlay speech-volume failure visible.
+- Local verification covered 128 Python tests in Linux, 12 Node tests, guest alarm and Mesa smoke tests and the public file scan. No car or physical card access.
+
+## 2026-12-31 · Factory Home as the desktop workbench
+
+- Made Home the default in [the live viewer](docs/head-unit-vm.md#open-the-live-panel). The [Home comparison](docs/head-unit-vm.md#home-screen-comparison) found 3,970 exact Milk road changes, zero matches for the other palettes and identical tiles on the right. The card trace covered all 54 edited bytes of the default skin.
+- Added a guest-only alarm device and timed the stock phone receiver after cold resume. One Windows stock and two edited boots showed alarm delivery, both phone checks idle and no repeat of the alarm fallback or VLS phone exception. Two consecutive Home clock changes were 60.03 seconds apart. G45 selected Eastern at its default map location.
+- Read the reserved framebuffer directly on the host and verified the whole virtual card in Windows with a second inventory check in WSL. The card was ready in 19.6–22.5 seconds. The edited launcher showed its map in 85–97 seconds from startup. The most recent run opened the full map from Home, toggled its menu four times and returned to Home.
+- One edited boot logged a separate CarPlay speech-volume exception before its service restarted and received all four levels. The report now separates retries from clean starts. Recheck that intermittent failure and measure sustained motion before judging hardware speed. The original download, car and physical card were untouched.
+
+## 2026-12-31 · Faster PC emulator and working Home screen
+
+- Fixed the guest controller's first-packet parsing. The real Android launcher now sees desktop power and handles taps on All Menus, My Menu, Places and the map preview. Stock and edited boots each received four virtual CarPlay volume levels with no repeat of the startup exception. No phone or audio device was attached.
+- Batched ES2 calls, added the GL readback used by the launcher and reduced repeated window transfers. Overlapped FAT reads and waited for Android boot completion in the live viewer. The [timing checks](docs/head-unit-vm.md#desktop-performance) saw the edited map in 119 seconds including verification. Four map menu taps took 0.19–0.27 seconds each. A drag moved the map and the recenter button returned to the marker.
+- The full Windows stock and edited runs loaded five G45 libraries. The edited Milk view had 6,863 exact matches and none for the other palettes. Both disks read the control sector number in one session. Replaying its trace with the known system disk size identified the card independently and confirmed full default skin coverage.
+- The launcher clock can stay on its startup minute. The navigation clock advanced. Further work could check the guest alarm driver and measure longer map drags. The PC tests establish neither real audio playback nor installation on E483. No physical card or vehicle access.
+
+## 2026-12-30 · Interactive factory panel
+
+- Added a [Windows viewer](docs/head-unit-vm.md#open-the-live-panel) with live 800 × 480 scanout, touch and private frame saves. Android recognized the emulated panel. G45 handled the press and release, opened Map Display and showed its search keyboard. The factory Home screen had an unresponsive All Menus tile, so the viewer also has fixed Android launcher buttons. [V]
+- Earlier attempts hit Android broadcast timeouts and two system server crashes. The runner now distinguishes a created input device, Android recognition, navigation exits and system server crashes. Extended the frame comparison to score all four recipes against one image pair.
+- Used the real Setup grid and Navigation Settings to select Caffé Latte and Mocha. Observed the complete reads of SIMPLEBROWN and SMARTBROWN on the stock virtual card and saved both maps locally. Selecting Night required a response from the missing display controller. [V]
+- Added a display-mode acknowledgment to the interactive guest only. Selecting Night in Setup then changed the selection, reached the navigation listener and drew the night map. Opened and scrolled the original All Menus grid. [V]
+- Verified [all four road palettes](docs/head-unit-vm.md#four-palette-test) at 300 ft in the same two live sessions. Milk produced 6,676 exact changes, Caffé Latte 6,675, Mocha 6,676 and Night after Mocha 5,917. Every other palette scored zero against each pair. Both guests read all four files completely. Neither navigation process restarted in the final comparison. Both recorded the separate audio error. [V]
+- Added an offline gallery for four matching pairs. Stock and edited captures, the gallery and machine-specific launchers stay in the private lab. The car and physical cards were untouched.
+- All 110 Python tests and 11 Node tests passed. Verified the eight embedded PNGs against the corresponding raw captures. The public-file scan found zero hits.
+
+## 2026-12-30 · Virtual board and controller startup
+
+- Rechecked all 680 payloads and the manifest in the virtual card. Started the stock DIPO daemon and added a cold-boot power cycle to the guest board using E543's own resume utility. Android reached boot complete, ModeManager reported ready and MicomService started its packet thread. The original display mode exception disappeared in the stock run. [V]
+- The Micom socket was still offline. A CAN client exception and a native navigation crash remained. No skin reads in 433 virtual card requests. The [VM notes](docs/head-unit-vm.md) separate these measurements from the first paired tests.
+- Added the stock Micom daemon, a guest-only cold-boot reply and a local sink for Android CAN clients. Moved the virtual card mount earlier to avoid the SD monitor's power reset. The Android framework received the boot mode and MicomService reported initialization. G45 still crashed during EGL configuration. Added a private framebuffer output and independent observations for each stage. [V]
+- Added an experimental [Mesa graphics device](docs/head-unit-vm.md#testing-a-separate-graphics-device) backed by an isolated CPU renderer. Both stock and edited G45 runs reached native initialization and posted to Android. Each fetched all 105,654 bytes of SIMPLEWHITE, including the edited input's 54 changed bytes. The other three files showed zero reads. Some graphics calls remain unimplemented, and a separate DIPO audio exception appeared. No visible road change verified. [V]
+- Extended the guest driver to draw indexed geometry, compile shaders and upload textures. The original G45 app rendered a stock map in the PC VM. Two later snapshots matched across the entire central 720 × 335 map area. Added a private frame comparison tool and a separate firmware-free Mesa smoke test. [V]
+- Confirmed the [edited SIMPLEWHITE roads](docs/head-unit-vm.md#visible-road-color-changes) at the same scale and location. Each successful run held the same map pixels across two captures. Between stock and edited, 7,358 pixels changed and 6,676 matched the recipe exactly. Two earlier edited runs restarted navigation during boot. Added process-exit reporting, a conditional launcher retry and a private comparison slider. The other three themes and the physical E483 installation remain unverified. [V]
+- All 99 Python tests, 10 Node tests and the isolated Mesa triangle test passed. The public scan found zero matches. Kept all captures and private inputs local.
+
+## 2026-12-30 · Android VM and paired G45 startup tests
+
+- Built an [isolated QEMU board](docs/head-unit-vm.md) in Ubuntu on WSL2. The owner approved the local tools and Google emulator kernel. The E543 root archive and system image came from the verified stock download. Added a guest display module and board files for an 800 × 480 framebuffer and two read-only virtual disks.
+- Read the manifest and all 680 payloads back from the 32 GB private FAT32 image. An independent comparison of the temporary overlay found only the expected 216 RGB byte differences. No changes to the original download, the staged skins, physical cards or the car.
+- Used Android's normal launcher with no media, empty media, stock media and an edited overlay. The activity resumed and MicomService raised a null pointer exception during the display mode lookup. In the Home-first pair Dalvik added all five G45 libraries on both inputs. Both traces contained the same 302 virtual card reads. None touched any skin. Skin acceptance remains unknown.
+- A clean setup check matched the emulator kernel. All 87 Python tests and 10 Node tests passed. The public-file scan found no matches. The next milestone is a stable stock session that reaches the map renderer. Keep the physical E483 decision separate.
+
+## 2026-12-30 · Native ARM skin reader on the PC
+
+- Ran the older E543 system renderer in the existing Ghidra ARM emulator. [Method and results](docs/renderer-emulation.md). Supplied only the selected skin and shared texture file in memory. The reader rejected a missing skin.
+- All eight files loaded with 1,376 keys, 1,509 styles and 630 texture directory entries each. The four edited files retained exactly their intended 54 changed bytes each. Checked 356 paired pen and shadow lookups. All 356 pens and 220 shadows changed as expected.
+- Saved the measurements in `private/gen4/system-renderer-psb6ljjt.json` and an interactive report beside them. Exercised all 712 field comparisons in Chrome at desktop and phone widths. Confirmed every returned value against the source files independently.
+- 75 Python tests and 10 Node tests passed. The public-file scan found no matches.
+- No new tools, card changes, firmware changes or vehicle tests. The selected filenames and display levels were supplied by the test. The remaining question is how the separately packaged G45 runtime selects and accepts modified resources.
+
+## 2026-12-30 · E483 update evidence and G45 startup
+
+- [Compared the car, official guidance, owner reports and local files](docs/compatibility.md). The 2016 U.S. 8-inch model matches E543. A direct update on a new full-size 32 GB FAT32 SDHC card looks likely. No source identified an E509 requirement. The earlier clone failure tested the old navigation data only. A matching installation or confirmation from Hyundai is still missing.
+- Added `gen4.py compatibility`. Rechecked all 680 payloads against the saved manifest and matched the navigation app and build properties to the plain stock system image. The North American Hyundai startup path selects G45 and requests five libraries. No runtime skin file open was observed.
+- The road files each change 54 bytes, retain their layout and texture references, and differ from their stock CRCs. All 40 edited colours remain distinct from the decoded stock style colours at six bits per channel. Documented the Eisenhower Expy comparison for matched captures. The predicted expressway pen change appeared at 8,241 pixels by day and 7,158 by night in the studio's interchange PNG pairs.
+- 69 Python tests and 10 Node tests passed. Kept the car, original SD, spare media, download and isolated experiments unchanged. The [support question](docs/compatibility.md#media-and-the-earlier-authentication-error) is drafted and unsent.
+
+## 2026-12-30 · Street names, map areas and road contrast
+
+- Extended the [offline studio](docs/studio.md#compare-real-roads) with a searchable road list, a Chicago River view and switches for water, land, buildings and labels. The Chicago sample has 3,194 paths, 304 distinct street names and 2,444 polygons. The same name can occur in several display classes. No connectivity is inferred.
+- Checked the background and name readers on 648 tiles around eight city centres. The sample had 379,779 roads, 156,723 named paths and 108,867 polygons. Also exercised sparse locations. Text placement and polygon colours are desktop estimates.
+- Rechecked all 680 payloads against the matching saved manifest. All four skins name the [same 630-texture library](docs/the-unit.md#g45-resource-checks-2026-12-30). All 2,736 candidate image references fit. The browser recipe matched the previous four-skin road preset. Each output still differs by exactly 54 RGB bytes, with no image reference changes or file growth.
+- [Panel comparison](docs/map-features.md#contrast-at-panel-resolution) across 576 desktop views found higher median road contrast in each. The repeated measurements cover 12,095,153 sampled pen pixels in the saved run. Montréal had two unmatched road edge positions. The viewer leaves them separate. Private results are in `private/gen4/contrast-2026-12-30.json` and previews in `private/gen4/map-*.png`.
+- 64 Python tests and 10 Node tests passed. Rechecked layer toggles, search, Undo and the stock/edited switch in Chrome. No download, card or vehicle changes. The road files still differ from the official CRCs.
+- Next useful evidence is a matching stock G45 display capture with known map mode, location and scale. The desktop work cannot establish vehicle acceptance, actual file selection or frame time. The car is still on E483.
+
+## 2026-12-29 · Roads from the current map
+
+- Added a read-only [road decoder](docs/map-features.md#roads-from-the-download) and a [desktop comparison at 800 × 480](docs/studio.md#compare-real-roads). The default four Chicago tiles have 3,194 paths, 23,936 vertices and 125 matched edge positions with none unmatched. A custom latitude and longitude can select a different sample.
+- Checked the line parser on 72 tiles across eight cities, with 57,936 paths. A separate sample of 4,200 grid locations exercised sparse and empty tiles. The browser recipe matched the compiled four-skin experiment. Switching back from stock reproduced every pixel of each tested desktop view.
+- Rechecked the original 680 payloads and all four edited files. Each skin stayed at 105,654 bytes with 54 RGB bytes changed. The desktop work adds no code to the vehicle. All edited CRCs differ from stock. No release, card or vehicle changes.
+- The next useful comparison is a known vehicle view against the same downloaded roads. G45 file choice, acceptance of changes and actual rendering cost remain unverified.
+
+## 2026-12-29 · Feature guide and road contrast
+
+- Traced the graphics lookup path in the E543 system renderer and North American controller. Decoded 1,271 families per current skin and tied 101 to specific code references. [Findings and reproduction notes](docs/map-features.md).
+- Corrected the offline scene's roof, background, water and label bindings. Added draw-level selection, a searchable feature guide, road pen and shadow controls, and a roads-only palette for each skin.
+- Compiled and independently checked 18 RGB edits per skin. The road-only browser recipe matched the staged recipe. All 356 stored pen/background comparisons improved against the original fields. No changes to the release, cards or car.
+- Next evidence needed is a matching map view with known road categories. The older code does not establish the exact street categories in G45 or the visibility of a changed field in the vehicle.
+
+## 2026-12-29 · Map colour and illumination
+
+- Decoded the three labelled G45 previews. The [palette comparison](docs/the-unit.md#map-colour-and-illumination) favours Milk → Simple White, Caffé Latte → Simple Brown and Mocha → Smart Brown. Simple Night is the likely common night file. The native file opens remain unobserved.
+- Traced 72 setting and illumination cases through the E543 app callbacks. Auto follows vehicle illumination. Forced modes remember changes for the return to Auto. The app queues message 112 with day (1) or night (2) and rechecks Auto during startup.
+- Added **Map modes** to the [offline studio](docs/studio.md#check-map-colour-and-illumination). Verified all 18 combinations in the browser, including opening the predicted skin in the editor. The stock download, car and cards were untouched.
+- A useful independent check would be six same-view screenshots from a matching G45 system, one per colour in each forced mode. They could test palette appearance but would leave file-open timing unresolved.
+
+## 2026-12-29 · First working offline studio
+
+- Built the [Gen4 studio](docs/studio.md). Four real 7200 skins supply 1,509 records each. The 13 feature assignments and geometry in the test map are illustrative.
+- Compiled day and night experiments, then verified that the browser export compiled to identical files. Day changed 39 bytes and night changed 37. Reversing each edit restored the entire source in memory.
+- Read the manifests directly from all 59 APKs in the extracted E543 system. Twelve apps declare a boot receiver and twelve request persistence. Only two declare both. No claim about runtime cost follows from those counts.
+- The JavaScript folder checker read all 681 download files through Node and matched the Python verification. Chrome automation could not select the local directory. Browser controls were tested with generated input. No physical card or vehicle test.
+- Next, establish which 7200 resources the navigation engine selects. Archive IDs, colour names and a working desktop preview cannot identify the active in-car styles on their own.
+
+## 2026-12-29 · Current U.S. download verified offline
+
+- Verified all 680 payloads against the Hyundai manifest. The previous 59-file subset matched by SHA-256. The download is the working baseline. The factory image stays a comparison source.
+- Corrected the skin reader. Byte patterns previously treated as colour markers also occur inside float fields. Record offsets and global style references now drive comparisons. Fourteen road keys matched across seven distinct skins. Editing three RGB bytes per key in memory, reparsing and undoing restored every original byte.
+- Indexed the three junction artwork archives and compared the day, night and overlay WebPs by ID. The private viewer passed a browser check of 101 entries and 206 displayed images. Seventeen synthetic tests passed.
+- Updated [the evidence on replacement media](docs/the-unit.md#current-download-and-media-2026-12-29). The previous clone failure does not reveal the exact E483 check. No vehicle or card interaction, installation, teardown or purchase.
+- Next, establish how the downloaded navigation UI selects its map skins. The three menu labels and four skins do not establish a mapping by themselves.
+
 ## 2026-12-04: diagrams in every doc
 
 Done

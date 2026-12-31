@@ -1,0 +1,72 @@
+on boot
+    chown system system /dev/cuse
+    chmod 0600 /dev/cuse
+    start labalarm
+    chown root graphics /dev/vport0p1
+    chmod 0620 /dev/vport0p1
+    setprop debug.egl.hw 0
+    setprop debug.sf.hw 0
+
+on fs
+    mount ext4 /dev/block/vda /system ro wait
+    mount none /system/lib/hw /stockhw bind
+    mount none /labhw /system/lib/hw bind
+    mount none /labvold.fstab /system/etc/vold.fstab bind
+    mount tmpfs tmpfs /data nosuid nodev mode=0771,uid=1000,gid=1000
+    mkdir /cache 0770 system cache
+    mount tmpfs tmpfs /cache nosuid nodev mode=0770,uid=1000,gid=2001
+    mkdir /dev/log 0755 root root
+    symlink /dev/console /dev/log/main
+    symlink /dev/console /dev/log/system
+    symlink /dev/console /dev/log/radio
+    symlink /dev/console /dev/log/events
+    symlink /dev/console /dev/log/vcrm
+    write /dev/kmsg "lab-fs-ready"
+
+# E543 constructs the DIPO observer before it can notify the Micom services.
+service dipod /system/bin/dipod
+
+service labalarm /labalarm
+    disabled
+    user system
+    console
+
+# After the guest's cold resume, receivers can run and the stock phone
+# application can publish its service before the voice app starts.
+on property:init.svc.suspend=stopped
+    start labphone
+
+service labphone /system/bin/sh /system/bin/am broadcast -a android.intent.action.PHONE_START -n com.android.phone/.PhoneStartBroadcastReceiver
+    disabled
+    oneshot
+    user shell
+    console
+
+service labcan /labcan
+    user shell
+    console
+
+service micomd /system/bin/micomd /dev/hvc0
+
+service labboot /labboot
+    user shell
+    group inet
+    console
+
+# Android calls this service while the framework waits for the power cycle.
+service suspend /system/bin/sh /labpower.sh
+    disabled
+    oneshot
+    console
+
+service labcheck /system/bin/sh /labcheck.sh
+    console
+    user shell
+    group log graphics
+    oneshot
+
+service labvolume /system/bin/sh /labvolume.sh
+    user system
+    group mount log
+    console
+    oneshot

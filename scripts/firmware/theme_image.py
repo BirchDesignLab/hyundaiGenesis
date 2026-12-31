@@ -34,6 +34,10 @@ def header(buf, off):
     return struct.unpack_from("<10I", buf, off)
 
 
+def mip_bytes(w, hgt, bpp, levels):
+    return sum(max(w >> i, 1) * max(hgt >> i, 1) * bpp for i in range(levels))
+
+
 def top_level(buf, off):
     h = header(buf, off)
     w, hgt, bpp = h[2], h[3], h[4]
@@ -88,7 +92,7 @@ def main():
     for ident, size, off in ents:
         h = header(buf, off)
         w, hgt, bpp, lv = h[2], h[3], h[4], h[5]
-        want = 40 + sum(max(w >> i, 1) * max(hgt >> i, 1) * bpp for i in range(min(lv, 16)))
+        want = 40 + mip_bytes(w, hgt, bpp, min(lv, 16))
         if want != size:
             bad += 1
         kinds[(w, hgt, bpp, lv, GL.get(h[6], hex(h[6])), h[0], h[1], h[8], h[9])] += 1

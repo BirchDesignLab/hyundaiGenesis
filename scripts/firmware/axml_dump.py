@@ -1,45 +1,100 @@
 """Read-only: dump binary AndroidManifest.xml from an apk as indented text. usage: axml_dump.py apk"""
-import sys, zipfile, struct
+import struct
+import sys
+import zipfile
+
+
 def pool(d, off):
-    typ, hs, size, n, ns, flags, ss, ssz = struct.unpack_from('<HHIIIIII', d, off)
+    typ, hs, size, n, ns, flags, ss, styles = struct.unpack_from('<HHIIIIII', d, off)
+    if (typ != 1 or hs < 28 or hs + (n + ns) * 4 > ss or
+            not ss <= (styles or size) <= size <= len(d) - off):
+        raise ValueError("invalid XML string pool")
+    limit = off + (styles or size)
     utf8 = flags & 0x100
     offs = struct.unpack_from('<%dI' % n, d, off + hs)
     out = []
     for o in offs:
         p = off + ss + o
+        if p >= limit:
+            raise ValueError("invalid XML string offset")
         if utf8:
-            l = d[p]; p += 1
-            if l & 0x80: p += 1
-            bl = d[p]; p += 1
-            if bl & 0x80: bl = ((bl & 0x7f) << 8) | d[p]; p += 1
-            out.append(d[p:p+bl].decode('utf-8', 'replace'))
+            p += 2 if d[p] & 0x80 else 1
+            length = d[p]
+            p += 1
+            if length & 0x80:
+                length = ((length & 0x7f) << 8) | d[p]
+                p += 1
         else:
-            l = struct.unpack_from('<H', d, p)[0]; p += 2
-            out.append(d[p:p+2*l].decode('utf-16le', 'replace'))
+            length = struct.unpack_from('<H', d, p)[0]
+            p += 2
+            if length & 0x8000:
+                length = ((length & 0x7fff) << 16) | struct.unpack_from('<H', d, p)[0]
+                p += 2
+            length *= 2
+        if p + length > limit:
+            raise ValueError("truncated XML string")
+        out.append(d[p:p+length].decode('utf-8' if utf8 else 'utf-16le', 'replace'))
     return out
-d = zipfile.ZipFile(sys.argv[1]).read(sys.argv[2] if len(sys.argv) > 2 else 'AndroidManifest.xml')
-sp = pool(d, 8)
-p = 8 + struct.unpack_from('<I', d, 12)[0]
-ind = 0
-while p < len(d):
-    t, h, sz = struct.unpack_from('<HHI', d, p)
-    if t == 0x102:
-        ns, name, astart, asz, ac = struct.unpack_from('<iiHHH', d, p + 16)
-        a = []
-        for i in range(ac):
-            q = p + 16 + astart + i * 20
-            _, an, raw, _, dt, dv = struct.unpack_from('<iiiHBBxx'[:0] or '<iiiHxBi', d, q) if False else (None,)*6
-            ans, an, raw = struct.unpack_from('<iii', d, q)
-            dt = d[q + 15]; dv = struct.unpack_from('<I', d, q + 16)[0]
-            if raw >= 0: v = sp[raw]
-            elif dt == 5: v = '%g%s' % ((((dv & 0xffffff00) - ((dv & 0x80000000) << 1)) * [0.00390625, 3.051758e-5, 1.192093e-7, 4.656613e-10][(dv >> 4) & 3]), ['px','dp','sp','pt','in','mm'][dv & 15] if (dv & 15) < 6 else '?')
-            elif dt == 16: v = str(dv)
-            elif dt == 18: v = 'true' if dv else 'false'
-            elif dt == 1: v = '@' + hex(dv)
-            else: v = hex(dv)
-            a.append('%s=%s' % (sp[an], v))
-        print('  ' * ind + '<' + sp[name] + ' ' + ' '.join(a) + '>')
-        ind += 1
-    elif t == 0x103:
-        ind -= 1
-    p += sz
+
+
+def value(d, pos, sp):
+    idx = struct.unpack_from('<i', d, pos+8)[0]
+    dt = d[pos+15]
+    dv = struct.unpack_from('<I', d, pos+16)[0]
+    if idx >= 0:
+        return sp[idx]
+    if dt == 3:
+        return sp[dv]
+    if dt == 5:
+        units = ['px', 'dp', 'sp', 'pt', 'in', 'mm']
+        scales = [2**-8, 2**-15, 2**-23, 2**-31]
+        number = ((dv & 0xffffff00) - ((dv & 0x80000000) << 1)) * scales[(dv >> 4) & 3]
+        return '%g%s' % (number, units[dv & 15] if (dv & 15) < 6 else '?')
+    if dt == 16:
+        return str(dv)
+    if dt == 18:
+        return 'true' if dv else 'false'
+    if dt == 1:
+        return '@' + hex(dv)
+    return hex(dv)
+
+
+def nodes(d):
+    """Yield (ancestor tags, element name, attributes) without printing."""
+    if len(d) < 36 or struct.unpack_from('<HHI', d) != (3, 8, len(d)):
+        raise ValueError("invalid binary XML header")
+    sp = pool(d, 8)
+    p = 8 + struct.unpack_from('<I', d, 12)[0]
+    stack = []
+    while p < len(d):
+        t, h, sz = struct.unpack_from('<HHI', d, p)
+        if not 8 <= h <= sz or p + sz > len(d):
+            raise ValueError("invalid XML chunk length")
+        if t == 0x102:
+            _, name, astart, asz, ac = struct.unpack_from('<iiHHH', d, p + 16)
+            if name < 0 or astart < 20 or asz < 20 or 16 + astart + ac * asz > sz:
+                raise ValueError("invalid XML attributes")
+            attrs = {}
+            for i in range(ac):
+                q = p + 16 + astart + i * asz
+                an = struct.unpack_from('<I', d, q + 4)[0]
+                attrs[sp[an]] = value(d, q, sp)
+            yield tuple(stack), sp[name], attrs
+            stack.append(sp[name])
+        elif t == 0x103:
+            if not stack or stack.pop() != sp[struct.unpack_from('<I', d, p + 20)[0]]:
+                raise ValueError("unbalanced XML element")
+        p += sz
+    if stack or p != len(d):
+        raise ValueError("truncated XML")
+
+
+def manifest(path, member='AndroidManifest.xml'):
+    with zipfile.ZipFile(path) as z:
+        return list(nodes(z.read(member)))
+
+
+if __name__ == "__main__":
+    for ancestors, tag, attrs in manifest(*sys.argv[1:3]):
+        print('  ' * len(ancestors) + '<' + tag + ' ' +
+              ' '.join('%s=%s' % kv for kv in attrs.items()) + '>')

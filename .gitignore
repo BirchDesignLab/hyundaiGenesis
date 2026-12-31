@@ -11,6 +11,12 @@ private/
 *.zip
 *.7z
 *.apk
+*.skn
+*.hafmma
+*.expkg
+*.odex
+*.ver
+gen4-recipe*.json
 *.pcap
 *.pcapng
 
