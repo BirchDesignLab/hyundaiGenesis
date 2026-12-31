@@ -13,7 +13,7 @@ function element() {
   };
 }
 
-test("switching the palette keeps the slider and updates both captures and metrics", () => {
+function viewer(home = false) {
   const html = fs.readFileSync(path.join(__dirname, "../scripts/gen4lab/vm/compare.html"), "utf8");
   const script = html.split("<script>")[1].split("</script>")[0];
   const nodes = new Map();
@@ -29,9 +29,25 @@ test("switching the palette keeps the slider and updates both captures and metri
     createElement: element,
   };
   const rows = ["Milk", "Caffé Latte", "Mocha", "Night"].map((label, i) => ({
-    label, theme:"theme" + i, stock:"stock" + i, edited:"edited" + i, matched:String(i)
+    label, home, theme:"theme" + i, stock:"stock" + i, edited:"edited" + i, matched:String(i)
   }));
   vm.runInNewContext(script.replace("{{panels}}", JSON.stringify(rows)), {document});
+  return {get, controls};
+}
+
+test("Home centers the divider on the map tile and restores it after viewing stock", () => {
+  const {get, controls} = viewer(true);
+  assert.equal(get("figure").style["--split"], "25%");
+  assert.equal(get("#name").textContent, "Home · Milk");
+  controls[0].onclick();
+  assert.equal(get("figure").style["--split"], "100%");
+  controls[1].onclick();
+  assert.equal(get("figure").style["--split"], "25%");
+  assert.equal(controls[1]["aria-pressed"], "true");
+});
+
+test("switching the palette keeps the slider and updates both captures and metrics", () => {
+  const {get, controls} = viewer();
   const tabs = get("#themes");
   assert.equal(tabs.hidden, false);
   assert.equal(tabs.children.length, 4);

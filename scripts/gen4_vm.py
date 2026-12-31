@@ -23,6 +23,9 @@ def observations(raw):
     """Record positive observations only. Serial logging can interleave or drop messages."""
     log = re.sub(rb"[^ -~\n]", b" ", raw).decode("ascii")
     probe = re.search(r"LAB_MEDIA_READ(.*?)LAB_MEDIA_END", log, re.DOTALL)
+    volumes = ("Telephony", "TTS", "Navi", "Ring")
+    failures = list(re.finditer(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay(\w+)Volume\(", log))
+    after_failure = log[failures[-1].end():] if failures else ""
     return {
         "zygote": "Zygote Accepting command socket connections" in log,
         "screen": "LabDisplay 800x480 RGB565" in log,
@@ -59,8 +62,9 @@ def observations(raw):
         "supplyReceived": "FUNC : MICOM_ACC_ON(" in log,
         "lastPowerReceived": "FUNC : MICOM_LAST_PWR_ON(" in log,
         "volumeReplies": log.count("LAB_VOLUME_REPLY"),
-        "volumeLevelsReceived": [name for name in ("Telephony", "TTS", "Navi", "Ring")
-                                 if f"CarPlay{name}Volume = 10" in log],
+        "volumeLevelsReceived": [name for name in volumes if f"CarPlay{name}Volume = 10" in log],
+        "volumeExceptions": [failure.group(1) for failure in failures],
+        "levelsAfterLastException": [name for name in volumes if f"CarPlay{name}Volume = 10" in after_failure],
         "broadcastTimeouts": log.count("Timeout of broadcast"),
         "serviceTimeouts": log.count("Timeout executing service"),
         "launchTimeouts": log.count("Launch timeout has expired"),
@@ -70,7 +74,7 @@ def observations(raw):
         "canClientConnected": "LAB_CAN_CLIENT" in log,
         "sdPowerReset": "SDCardMonitor Power Reset" in log,
         "eglConfigCrash": "libEGL.so (eglChooseConfig)" in log,
-        "audioVolumeException": bool(re.search(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay\w*Volume\(", log)),
+        "audioVolumeException": bool(failures),
         "phoneStateException": bool(re.search(r"MZ_VLS_SERVICE +java.lang.NullPointerException"
                                               r".{0,256}VLSService\.phoneStateCheck_Start\(", log, re.S)),
         "phoneStartRequested": "Broadcasting: Intent { act=android.intent.action.PHONE_START" in log,
@@ -315,6 +319,8 @@ def main():
             result["status"] = "incomplete touch probe"
         elif observed["audioVolumeException"]:
             result["status"] = "startup observed with a separate audio exception"
+        elif observed["phoneStateException"] or observed["alarmDriverFallback"]:
+            result["status"] = "startup observed with a phone or alarm warning"
         else:
             result["status"] = "startup observed"
         with log.with_suffix(".json").open("x", encoding="utf-8") as out:

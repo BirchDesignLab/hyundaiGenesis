@@ -57,7 +57,7 @@
   const panels = {{panels}};
   const themes = document.querySelector('#themes');
   function select(row) {
-    document.querySelector('#name').textContent = row.theme;
+    document.querySelector('#name').textContent = (row.home ? 'Home · ' : '') + row.label;
     for (const key of ['pixels', 'changed', 'matched', 'box']) {
       document.getElementById(key).textContent = row[key];
     }
@@ -83,6 +83,11 @@
   }
   buttons.forEach(b => b.onclick = () => show(Number(b.dataset.split)));
   slider.oninput = () => show(Number(slider.value));
-  show(50);
+  const split = panels[0].home ? 25 : 50;
+  if (panels[0].home) {
+    document.querySelector('h1').textContent = 'Road colors on the Home screen';
+    buttons[1].dataset.split = String(split);
+  }
+  show(split);
 </script>
 </html>

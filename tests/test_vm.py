@@ -174,6 +174,16 @@ class GraphicsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     panels.frame(raw, i)
 
+    def test_home_comparison_excludes_time_media_and_street_banner(self):
+        stock = bytes(panel.SIZE)
+        edited = bytearray(stock)
+        for x, y in ((380, 33), (480, 210), (132, 412), (200, 201)):
+            struct.pack_into("<H", edited, 2*(y*panel.WIDTH+x), 0xffff)
+        edits = [dict(id=1, channel=0, before="#000000", after="#ffffff")]
+        result = panels.compare(stock, edited, edits, panels.HOME_BOX)
+        self.assertEqual((result["pixels"], result["changed"], result["matched"]), (131140, 1, 1))
+        self.assertTrue(panels.plate(stock, edited, result, "SIMPLEWHITE")["home"])
+
     def test_viewer_embeds_only_local_captures_and_counts(self):
         raw = bytes(panel.SIZE)
         metrics = {"box": [80, 75, 800, 410], "matched": 5, "changed": 8, "pixels": 241200}
@@ -412,6 +422,18 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(result["broadcastTimeouts"], 2)
         for key in ("serviceTimeouts", "launchTimeouts", "idleTimeouts", "pauseTimeouts"):
             self.assertEqual(result[key], 1)
+
+    def test_audio_retry_never_turns_a_failed_start_into_a_clean_one(self):
+        failures = (b"IMicomAudioService$Stub$Proxy.getCarPlayRingVolume(\n"
+                    b"mCarPlayRingVolume = 10\n"
+                    b"IMicomAudioService$Stub$Proxy.getCarPlayTTSVolume(\n")
+        retry = b"mCarPlayTelephonyVolume = 10\nhandleCarPlayTTSVolume = 10\nmCarPlayNaviVolume = 10\n"
+        result = gen4_vm.observations(failures + retry)
+        self.assertEqual(result["volumeExceptions"], ["Ring", "TTS"])
+        self.assertEqual(result["levelsAfterLastException"], ["Telephony", "TTS", "Navi"])
+        result = gen4_vm.observations(failures + retry + b"handleCarPlayRingVolume = 10\n")
+        self.assertEqual(result["levelsAfterLastException"], ["Telephony", "TTS", "Navi", "Ring"])
+        self.assertTrue(result["audioVolumeException"])
 
     def test_transmitting_a_boot_reply_is_not_controller_readiness(self):
         raw = (b"MicomD socket create: 19 (type:RW)\nLAB_CAN_CLIENT\nLAB_TTY_CONNECTED\n"
