@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Boot E543 Android on a disposable QEMU board. Requires the local Ubuntu lab."""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gen4lab import compatibility, resources
+from gen4lab.snapshot import Download
+from gen4lab.vm import board, host, media
+
+
+def observations(raw):
+    """Record positive observations only. Serial logging can interleave or drop messages."""
+    log = re.sub(rb"[^ -~\n]", b" ", raw).decode("ascii")
+    probe = re.search(r"LAB_MEDIA_READ(.*?)LAB_MEDIA_END", log, re.DOTALL)
+    return {
+        "zygote": "Zygote Accepting command socket connections" in log,
+        "screen": "LabDisplay 800x480 RGB565" in log,
+        "softwareGL": "Android PixelFlinger" in log,
+        "packageManager": "Service package: found" in log,
+        "navigationProcess": "Start proc com.mnsoft.navi " in log,
+        "cardMount": bool(re.search(r"/dev/block/vold/\d+:\d+ /mnt/extsd vfat ro,", log)),
+        "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
+        "homeRequested": "LAB_HOME" in log,
+        "launcherRequested": "LAB_LAUNCH" in log,
+        "activityCreated": "NaviApp onCreate entered." in log,
+        "activityResumed": "NaviApp onResume returned" in log,
+        "serviceCreated": "NaviService onCreate entered." in log,
+        "g45VersionCompared": "SrcComparePath ---> /mnt/extsd/BIN/G45/Navi_Version_New.txt" in log,
+        "librariesAdded": [name for name in compatibility.NAV_LIBS
+                           if f"Added shared lib /data/data/com.mnsoft.navi/BIN/{name}.so" in log],
+        "micomCrash": "FATAL EXCEPTION IN SYSTEM PROCESS: MicomService" in log,
+        "navigationCrash": bool(re.search(r"pid: \d+, tid: \d+ +>>> com\.mnsoft\.navi <<<", log)),
+        "probeFinished": "LAB_DONE" in log,
+    }
+
+
+def read_counts(trace, spans, control):
+    """Count I/O requests, including possible read-ahead. Zero is meaningful only with a control."""
+    devices = {}
+    malformed = False
+    with trace.open("rb") as stream:
+        for line in stream:
+            match = re.search(rb"virtio_blk_handle_read vdev (\S+) req \S+ sector (\d+) nsectors (\d+)", line)
+            if not match:
+                malformed |= b"virtio_blk_handle_read" in line
+                continue
+            device, first, length = match.groups()
+            sector, sectors = int(first), int(length)
+            start, end = sector * 512, (sector + sectors) * 512
+            stats = devices.setdefault(device, {"intervals": [], "controlReads": 0,
+                                                 "overlaps": dict.fromkeys(spans, 0)})
+            stats["intervals"].append((sector, sector + sectors))
+            if start <= control < end:
+                stats["controlReads"] += 1
+            for name, (offset, original, _) in spans.items():
+                if start < offset + len(original) and end > offset:
+                    stats["overlaps"][name] += 1
+    matching = [s for s in devices.values() if s["controlReads"]]
+    if malformed or len(devices) != 2 or len(matching) != 1:
+        return {"overlaps": None}
+    result = matching[0]
+    intervals = result.pop("intervals")
+    # Compare order as well as coverage, independent of QEMU pointer values.
+    result["requests"] = len(intervals)
+    result["requestOrderSha256"] = hashlib.sha256(json.dumps(intervals).encode()).hexdigest()
+    covered = end = 0
+    for lo, hi in sorted(intervals):
+        covered += max(0, hi - max(lo, end))
+        end = max(hi, end)
+    result.update(distinctSectors=covered, highestSector=end - 1)
+    return result
+
+
+def prepare(pack, run):
+    archive = pack.read("update/system/update.zip")
+    app, props = compatibility.system_files(io.BytesIO(archive))
+    compatibility.check_target(props, pack.read("update/update.ini"),
+                               pack.read("update/version.ini"), pack.read("update/version.000"))
+    compatibility.check_loader(app)
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        if z.namelist().count("uboot.img") != 1 or z.getinfo("uboot.img").file_size != 3184640:
+            raise ValueError("unexpected E543 boot component")
+        ramdisk = board.stock_ramdisk(z.read("uboot.img"))
+        with (run / "system.img").open("xb") as output:
+            output.write(z.read("system.img"))
+    return ramdisk
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("update", type=Path, help="complete stock U.S. 8-inch E543 download")
+    parser.add_argument("--reference", type=Path, help="earlier byte-identical release .ver")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--build-card", action="store_true", help="build and verify a new private 32 GB file, then exit")
+    action.add_argument("--stock", action="store_true", help="attach the verified virtual card (default: no card)")
+    action.add_argument("--recipe", type=Path, help="attach temporary four-skin overlay from an existing experiment")
+    action.add_argument("--verify-card", action="store_true", help="only read back the FAT32 image, also works on Windows")
+    parser.add_argument("--home-first", action="store_true", help="try Android's Home intent before launching navigation")
+    parser.add_argument("--seconds", type=int, default=200, help="VM wall-clock budget, 90 to 600 seconds")
+    args = parser.parse_args()
+    if not args.verify_card and (sys.platform != "linux" or os.geteuid() == 0):
+        parser.error("run as an ordinary user inside the Ubuntu lab")
+    if not 90 <= args.seconds <= 600:
+        parser.error("expected 90 to 600 seconds")
+    update = args.update.resolve()
+    if host.LAB.resolve() != host.LAB or update == host.LAB or update in host.LAB.parents or host.LAB in update.parents:
+        parser.error("use a separate stock input and a private lab without links")
+    try:
+        pack = Download(update, args.reference)
+        if pack.read("BIN/G45/Navi_Version_New.txt").decode("ascii").strip() != resources.NAV:
+            raise ValueError("expected the matching G45 version file")
+        if args.verify_card:
+            media.verify(pack)
+            return
+        os.umask(0o077)
+        if args.build_card:
+            media.build(pack)
+            return
+        with_card = bool(args.stock or args.recipe)
+        spans = {}
+        if with_card:
+            media.verify(pack)
+            spans = media.ranges(pack, args.recipe)
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        runs = host.LAB / "runs"
+        runs.mkdir(exist_ok=True)
+        if runs.resolve() != runs:
+            raise ValueError("refusing linked output directory")
+        with tempfile.TemporaryDirectory(prefix="guest-", dir=runs) as tmp:
+            run = Path(tmp)
+            ramdisk = prepare(pack, run)
+            if args.recipe:
+                media.overlay(run, spans)
+            log = run.with_suffix(".log")
+            print(f"Private serial log: {log}", flush=True)
+            expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
+                                args.seconds, bool(args.recipe), args.home_first)
+        label = "edited" if args.recipe else "stock" if args.stock else "no-card"
+        result = {"input": label, "timeLimitReached": expired,
+                  "observed": observations(log.read_bytes())}
+        observed = result["observed"]
+        if with_card:
+            result["reads"] = read_counts(log.with_suffix(".reads"), spans, media.version_offset())
+        if observed["micomCrash"] or observed["navigationCrash"]:
+            result["status"] = "crash observed"
+        elif (not observed["activityCreated"] or not observed["probeFinished"]
+              or (with_card and (not observed["cardMount"] or not observed["shellReadVersion"]
+                                 or result["reads"]["overlaps"] is None))):
+            result["status"] = "incomplete probe"
+        else:
+            result["status"] = "startup observed"
+        with log.with_suffix(".json").open("x", encoding="utf-8") as out:
+            json.dump(result, out, indent=2)
+        print(json.dumps(result, indent=2))
+        print("These are Android startup observations. They cannot establish G45 skin acceptance.")
+        if result["status"] != "startup observed":
+            return 3
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError, zipfile.BadZipFile) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

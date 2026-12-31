@@ -1,0 +1,161 @@
+"""Synthetic checks only. No emulator, guest code, card or private inputs."""
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import gen4_vm
+from gen4lab.vm import board, host, media
+
+
+class BoardTests(unittest.TestCase):
+    def test_screen_reserves_ram_and_uses_the_panel_geometry(self):
+        dts = "/dts-v1/;\n/ { memory@40000000 {}; psci {}; };"
+        screen = board.screen(dts)
+        self.assertIn("/memreserve/ 0x7f800000 0x00800000;", screen)
+        self.assertIn("stride = <1600>", screen)
+        self.assertIn("height = <480>", screen)
+        with self.assertRaises(ValueError):
+            board.screen(screen)
+
+    def test_board_only_changes_external_device_path(self):
+        rest = "dev_mount udisk /mnt/udisk auto /example"
+        config = "dev_mount extsd /mnt/extsd auto /old\n" + rest
+        self.assertEqual(board.storage(config).decode(),
+                         "dev_mount extsd /mnt/extsd auto " + board.VIRTUAL_SD + "\n" + rest + "\n")
+        for bad in (rest, config + "\n" + config, config.replace("auto", "1")):
+            with self.assertRaises(ValueError):
+                board.storage(bad)
+
+    def test_archive_has_no_replacement_system_file(self):
+        driver = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
+        for config in (None, "dev_mount extsd /mnt/extsd auto /test"):
+            raw = board.additions(driver, config)
+            files = {}
+            cursor = 0
+            while cursor < len(raw):
+                self.assertEqual(raw[cursor:cursor + 6], b"070701")
+                data_size = int(raw[cursor + 54:cursor + 62], 16)
+                name_size = int(raw[cursor + 94:cursor + 102], 16)
+                cursor += 110
+                name = raw[cursor:cursor + name_size - 1].decode()
+                cursor = (cursor + name_size + 3) & ~3
+                self.assertNotIn(name, files)
+                files[name] = raw[cursor:cursor + data_size]
+                cursor = (cursor + data_size + 3) & ~3
+            self.assertEqual(cursor, len(raw))
+            self.assertEqual(name, "TRAILER!!!")
+            self.assertFalse(any(n.startswith(("system/", "init.rc", "/")) for n in files))
+            self.assertEqual(files["labhw/gralloc.virt.so"], driver)
+            self.assertEqual("labvolume.sh" in files, bool(config))
+            self.assertEqual(b"labvold.fstab" in files["init.virt.rc"], bool(config))
+
+    def test_rejects_wrong_boot_images_and_invalid_members(self):
+        for data in (b"", b"ANDROID!" + bytes(3000)):
+            with self.assertRaises(ValueError):
+                board.stock_ramdisk(data)
+        with self.assertRaises(ValueError):
+            board.additions(b"")
+        for name in ("../init", "/etc/foo", "lab/../init"):
+            with self.assertRaises(ValueError):
+                board.entry(name, b"", 1)
+
+    def test_guest_has_no_host_drive_or_network(self):
+        args = list(map(str, host.command(Path("run"), None)))
+        self.assertIn("--unshare-all", args)
+        self.assertIn("--clearenv", args)
+        self.assertNotIn("--bind", args)
+        self.assertEqual(args[args.index("-nic") + 1], "none")
+        self.assertEqual(args[args.index("-monitor") + 1], "none")
+        self.assertIn("readonly=on", args[args.index("-drive") + 1])
+        self.assertNotIn("/card.img", args)
+        with self.assertRaises(ValueError):
+            host.command(Path("run"), None, edited=True)
+        with self.assertRaises(ValueError):
+            host.command(Path("run"), Path(__file__))
+
+
+class MediaTests(unittest.TestCase):
+    def test_mbr_is_for_a_single_32gb_virtual_file(self):
+        mbr = media.mbr()
+        self.assertEqual(len(mbr), 512)
+        first, count = struct.unpack_from("<II", mbr, 454)
+        self.assertEqual(first, 2048)
+        self.assertEqual((first + count) * 512, 32_000_000_000)
+        self.assertEqual(mbr[510:], b"\x55\xaa")
+
+    def test_read_back_contiguous_and_fragmented_clusters(self):
+        card = object.__new__(media.VirtualCard)
+        card.table = struct.pack("<6I", 0, 0, 3, 5, 0, 0xfffffff)
+        card.clusters, card.csize, card.data_off = 4, 2, 0
+        card._read = lambda p, n: b"abcd--ef"[p:p+n]
+        self.assertEqual(list(card.blocks(2, 5)), [b"abcd", b"e"])
+        for wrong in (4, 7):
+            with self.assertRaises(ValueError):
+                list(card.blocks(2, wrong))
+        card.table = struct.pack("<6I", 0, 0, 3, 2, 8, 0)
+        for start in (2, 4, 5):
+            with self.assertRaises(ValueError):
+                list(card.chain(start))
+
+    def test_builder_refuses_existing_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "stock.img"
+            path.write_bytes(b"existing")
+            with patch.object(media, "CARD", path), self.assertRaises(FileExistsError):
+                media.build(None)
+            self.assertEqual(path.read_bytes(), b"existing")
+
+
+class ObservationTests(unittest.TestCase):
+    def test_probe_and_preboot_do_not_count_as_loader(self):
+        raw = (b"ActivityManager Start proc com.mnsoft.navi for broadcast\nLAB_MEDIA_READ\n"
+               + gen4_vm.resources.NAV.encode() + b"\nLAB_MEDIA_END\nLAB_LAUNCH\n"
+               b"Trying to load lib /data/data/com.mnsoft.navi/BIN/libredEngine3D.so")
+        observed = gen4_vm.observations(raw)
+        self.assertTrue(observed["shellReadVersion"] and observed["navigationProcess"])
+        self.assertFalse(observed["activityCreated"] or observed["g45VersionCompared"])
+        self.assertEqual(observed["librariesAdded"], [])
+
+    def test_crashes_and_loads_can_coexist(self):
+        raw = (b"Added shared lib /data/data/com.mnsoft.navi/BIN/libredEngine3D.so\n"
+               b"FATAL EXCEPTION IN SYSTEM PROCESS: MicomService\n"
+               b"pid: 20, tid: 22  >>> com.mnsoft.navi <<<\nLAB_DONE")
+        observed = gen4_vm.observations(raw)
+        self.assertEqual(observed["librariesAdded"], ["libredEngine3D"])
+        self.assertTrue(observed["micomCrash"] and observed["navigationCrash"])
+
+    def test_sector_overlap_and_positive_control(self):
+        def event(device, sector, length):
+            return f"virtio_blk_handle_read vdev {device} req 0x1 sector {sector} nsectors {length}\n"
+        spans = {"theme": (5120, bytes(513), b"")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.reads"
+            def count(trace):
+                path.write_text(trace, encoding="ascii")
+                return gen4_vm.read_counts(path, spans, 1024)["overlaps"]
+            self.assertIsNone(count(""))
+            sides = event("A", 10, 1) + event("B", 9, 1) + event("B", 12, 1)
+            self.assertIsNone(count(sides))
+            valid = sides + event("B", 2, 1)
+            self.assertEqual(count(valid), {"theme": 0})
+            self.assertEqual(count(valid + event("B", 9, 2) + event("B", 11, 1)), {"theme": 2})
+            self.assertIsNone(count(valid + event("A", 2, 1)))
+            self.assertIsNone(count(valid + "virtio_blk_handle_read truncated"))
+
+    def test_sector_counts_do_not_double_count_and_order_is_preserved(self):
+        control = b"virtio_blk_handle_read vdev A req x sector 2 nsectors 2\n"
+        payload = b"virtio_blk_handle_read vdev A req y sector 3 nsectors 10\n"
+        other = b"virtio_blk_handle_read vdev B req z sector 30 nsectors 1\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace"
+            path.write_bytes(control + payload + other)
+            first = gen4_vm.read_counts(path, {}, 1024)
+            self.assertEqual(first["distinctSectors"], 11)
+            self.assertEqual(first["highestSector"], 12)
+            path.write_bytes(other + payload + control)
+            second = gen4_vm.read_counts(path, {}, 1024)
+            self.assertNotEqual(first["requestOrderSha256"], second["requestOrderSha256"])

@@ -1,0 +1,31 @@
+on boot
+    setprop debug.egl.hw 0
+    setprop debug.sf.hw 0
+
+on fs
+    mount ext4 /dev/block/vda /system ro wait
+    mount none /system/lib/hw /stockhw bind
+    mount none /labhw /system/lib/hw bind
+    mount none /labvold.fstab /system/etc/vold.fstab bind
+    mount tmpfs tmpfs /data nosuid nodev mode=0771,uid=1000,gid=1000
+    mkdir /cache 0770 system cache
+    mount tmpfs tmpfs /cache nosuid nodev mode=0770,uid=1000,gid=2001
+    mkdir /dev/log 0755 root root
+    symlink /dev/console /dev/log/main
+    symlink /dev/console /dev/log/system
+    symlink /dev/console /dev/log/radio
+    symlink /dev/console /dev/log/events
+    symlink /dev/console /dev/log/vcrm
+    write /dev/kmsg "lab-fs-ready"
+
+service labcheck /system/bin/sh /labcheck.sh
+    console
+    user shell
+    group log graphics
+    oneshot
+
+service labvolume /system/bin/sh /labvolume.sh
+    user system
+    group mount log
+    console
+    oneshot

@@ -1,0 +1,92 @@
+"""Virtual board files for the U.S. E543 system, built only in the private lab."""
+import gzip
+from pathlib import Path
+import re
+import struct
+
+
+HERE = Path(__file__).resolve().parent
+HARDWARE = ("alsa.ibox", "gps.ibox", "gralloc.default", "gralloc.imx5x",
+            "lights.ibox", "overlay.imx5x")
+VIRTUAL_SD = "/devices/a003e00.virtio_mmio/virtio31/block/vdb"
+
+
+def screen(tree):
+    """Reserve the final 8 MiB of the VM's GiB for the RGB565 framebuffer."""
+    if (tree.count("/dts-v1/;") != 1 or tree.count("psci {") != 1 or
+            "memory@40000000" not in tree or "framebuffer@" in tree):
+        raise ValueError("unexpected QEMU virt device tree")
+    return tree.replace("/dts-v1/;", "/dts-v1/;\n/memreserve/ 0x7f800000 0x00800000;").replace(
+        "psci {", """framebuffer@7f800000 {
+        compatible = "simple-framebuffer";
+        reg = <0 0x7f800000 0 0x00800000>;
+        width = <800>;
+        height = <480>;
+        stride = <1600>;
+        format = "r5g6b5";
+        status = "okay";
+    };
+    psci {""")
+
+
+def storage(fstab):
+    """Give vold the sysfs location of the second virtio device."""
+    lines = fstab.splitlines()
+    indices = [i for i, line in enumerate(lines)
+               if line.split()[:2] == ["dev_mount", "extsd"]]
+    if len(indices) != 1:
+        raise ValueError("expected one external SD volume")
+    i = indices[0]
+    if lines[i].split()[2:4] != ["/mnt/extsd", "auto"]:
+        raise ValueError("unknown external SD configuration")
+    lines[i] = f"dev_mount extsd /mnt/extsd auto {VIRTUAL_SD}"
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def stock_ramdisk(boot):
+    if len(boot) < 2048 or boot[:8] != b"ANDROID!" or boot[48:64].rstrip(b"\0") != b"KRNL.E543.250408":
+        raise ValueError("expected E543 Android boot container")
+    kernel, _, size, _, _, _, _, page = struct.unpack_from("<8I", boot, 8)
+    if (kernel, size, page) != (3032984, 149311, 2048):
+        raise ValueError("unrecognized E543 boot layout")
+    start = page + ((kernel + page - 1) // page) * page
+    image = boot[start:start + size]
+    if len(image) != size or image[:4] != b"\x27\x05\x19\x56":
+        raise ValueError("invalid RAM disk wrapper")
+    archive = gzip.decompress(image[64:])
+    if len(archive) != 255232 or not archive.startswith(b"070701"):
+        raise ValueError("unexpected Android root archive")
+    return archive
+
+
+def entry(name, data, index, mode=0o100644):
+    """One SVR4 newc member. Only fixed guest names belong here."""
+    if not re.fullmatch(r"[a-zA-Z0-9_!.]+(?:/[a-zA-Z0-9_.]+)*", name) or ".." in name:
+        raise ValueError("invalid guest path")
+    fields = (index, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name) + 1, 0)
+    header = b"070701" + b"".join(b"%08x" % n for n in fields) + name.encode() + b"\0"
+    return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
+
+
+def additions(driver, fstab=None, home=False):
+    """A second initramfs archive. No changes to the vendor init or /system."""
+    if driver[:6] != b"\x7fELF\x01\x01" or driver[16:20] != b"\x03\0\x28\0":
+        raise ValueError("expected a 32-bit ARM shared display module")
+    files = [("stockhw", b"", 0o40755), ("labhw", b"", 0o40755)]
+    for name in HARDWARE:
+        files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
+    files.append(("labhw/gralloc.virt.so", driver, 0o100755))
+    config = (HERE / "init.virt.rc").read_text(encoding="ascii")
+    if home:
+        config = config.replace("/labcheck.sh\n", "/labcheck.sh home\n")
+    if fstab is None:
+        config = config.split("service labvolume ")[0]
+        config = config.replace("    mount none /labvold.fstab /system/etc/vold.fstab bind\n", "")
+    else:
+        files.append(("labvold.fstab", storage(fstab), 0o100644))
+        files.append(("labvolume.sh", (HERE / "labvolume.sh").read_bytes(), 0o100644))
+    files.extend([("init.virt.rc", config.encode("ascii"), 0o100644),
+                  ("labcheck.sh", (HERE / "labcheck.sh").read_bytes(), 0o100644),
+                  ("TRAILER!!!", b"", 0)])
+    return b"".join(entry(name, data, i, mode)
+                    for i, (name, data, mode) in enumerate(files, start=1))

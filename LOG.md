@@ -2,6 +2,13 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-30 · Android VM and paired G45 startup tests
+
+- Built an [isolated QEMU board](docs/head-unit-vm.md) in Ubuntu on WSL2. The owner approved the local tools and Google emulator kernel. The E543 root archive and system image came from the verified stock download. Added a guest display module and board files for an 800 × 480 framebuffer and two read-only virtual disks.
+- Read the manifest and all 680 payloads back from the 32 GB private FAT32 image. An independent comparison of the temporary overlay found only the expected 216 RGB byte differences. No changes to the original download, the staged skins, physical cards or the car.
+- Used Android's normal launcher with no media, empty media, stock media and an edited overlay. The activity resumed and MicomService raised a null pointer exception during the display mode lookup. In the Home-first pair Dalvik added all five G45 libraries on both inputs. Both traces contained the same 302 virtual card reads. None touched any skin. Skin acceptance remains unknown.
+- A clean setup check matched the emulator kernel. All 87 Python tests and 10 Node tests passed. The public-file scan found no matches. The next milestone is a stable stock session that reaches the map renderer. Keep the physical E483 decision separate.
+
 ## 2026-12-30 · Native ARM skin reader on the PC
 
 - Ran the older E543 system renderer in the existing Ghidra ARM emulator. [Method and results](docs/renderer-emulation.md). Supplied only the selected skin and shared texture file in memory. The reader rejected a missing skin.

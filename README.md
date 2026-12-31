@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-30** · [ARM emulation results](docs/renderer-emulation.md) — The E543 system renderer loaded all four stock and four edited skins on the PC. All 356 paired road pen lookups returned the expected changes. The newer G45 runtime and [direct E483 update](docs/compatibility.md) remain untested. The car still runs E483.
+> **2026-12-30** · [Running the head unit on a PC](docs/head-unit-vm.md) — With both stock and edited media, E543 Android launched navigation and loaded all five G45 libraries. The same vehicle service crashed before any observed skin read. The [older renderer](docs/renderer-emulation.md) accepted the edits in isolation. The car still runs E483.
 
 ## Run the offline studio
 
@@ -76,7 +76,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Front USB as a device** | Possible, but only via a production-line command from the micom in factory mode (an input pin + serial line). | adbd probably off. |
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
-| **Navigation display** | The Hyundai app selects G45. The older system renderer accepted our road edits in ARM emulation with explicit file paths. G45's own file selection and rendering remain unobserved. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Navigation display** | The app loaded G45 in the PC VM. MicomService failed during activity resume. Disk traces show zero skin reads with both stock and edited media. The older renderer accepted the edits when given the paths. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -112,6 +112,7 @@ timeline
                : Shared texture references checked and road contrast measured in 576 views
                : Stock E543 target matched and the Hyundai G45 startup path traced
                : E543 system renderer loaded eight skins in ARM emulation on the PC
+               : E543 Android reached G45 in QEMU with no observed skin reads
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
@@ -141,6 +142,7 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 |---|---|
 | [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
 | [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
+| [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
 | [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |
 | [`scripts/diagnostics/`](scripts/diagnostics) | `stick-report.sh`: a read-only log report for an existing shell. Draft; never run on a unit. |

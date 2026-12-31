@@ -1,0 +1,75 @@
+# Running E543 Android and its G45 loader on the PC
+
+**2026-12-30 · Android launched the Hyundai navigation app, and its loader reached G45. The VM failed before a map appeared.** The virtual card contained the complete U.S. download. With the four edited skins in place the same vehicle service failed. No measured disk read touched any of the four skin files in either configuration. We still cannot tell whether G45 would accept them. [V]
+
+The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
+
+## What ran
+
+The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode emulation ran Dalvik 1.4.0 but lacked Binder and ashmem. The working test uses a complete ARM VM.
+
+| Layer | What the test provides |
+|---|---|
+| Virtual board | [QEMU virt](https://www.qemu.org/docs/master/system/arm/virt.html), two emulated Cortex-A15 CPUs, 1 GiB of RAM, [Google's ARM 3.18 emulator kernel](https://android.googlesource.com/platform/prebuilts/qemu-kernel.git/+/refs/heads/android10-qpr1-c-release/arm/). The physical i.MX53 uses one Cortex-A8 and a different kernel. |
+| Android | The stock E543 root archive, original init, Zygote, Android 2.3.4 framework, package manager and read-only system image. A second in-memory archive describes the virtual board, temporary data and cache, serial log and launcher. |
+| Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. Android starts the process for a pre-boot receiver. A normal MAIN/LAUNCHER intent then opens `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
+| Display | A headless 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger reports Android PixelFlinger. The board lacks the Freescale GPU, the physical display link and vehicle controllers. |
+| Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold`. No SD identity or controller response is supplied. |
+| Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
+
+## Evidence from the runs
+
+1. The stock card passed a complete read-back of its manifest and 680 payloads by path, length and CRC32. The private studio experiment was rebuilt from its recipe and compared with the staged files. The temporary QCOW2 child differed by exactly 216 bytes across the disk, all in the expected road colours, 54 per file. The manifest remained stock. [V]
+2. The guest mounted the volume at `/mnt/extsd`. A shell probe read `STD4.NAM.HMC.260811.e7025f2`. Separately, the app logged its own comparison with `BIN/G45/Navi_Version_New.txt`. Android reported the navigation activity resuming and the navigation service starting. [V]
+3. In the paired Home-first runs, Dalvik reported adding all five libraries from the app's private BIN directory on **both** stock and edited media, including `libredEngine3D` and `libvitnavijni_45`. Other runs stopped at different points during startup. A library registration does not establish successful native initialization. No guest library was exported. [V]
+4. The system process raised a null pointer exception in `MicomService` while handling activity resume. The call path included `responseCurrentDisplayRequest` and `ModeManagerState.convertToMicomAVMode`. The same failure occurred with no card, an empty FAT volume, stock media, edited media and an initial Home intent. Some runs also reported a native crash in the navigation process. Timing varied. There is insufficient evidence to assign that second crash to one cause. [V]
+5. The board never reported a completed Android boot to the probe. The display mode lookup uses a table initialized during the vehicle service's readiness sequence. This and the absence of the physical controllers make board initialization the next question to investigate. No validation result or readiness state was forced. [T][M]
+
+### How the read measurement works
+
+Each run starts with fresh RAM. The [image reader](../scripts/gen4lab/vm/media.py) walks FAT32 and confirms that the original files occupy the expected contiguous ranges. The [runner](../scripts/gen4_vm.py) compares these ranges with the guest's virtio read requests. It uses the version file's sector as a positive control and requires a unique matching virtual device. The four skins are beyond the end of the other disk. Host-side file checks are outside the trace.
+
+| Example trace | Virtual card reads | Version sector reads | Requests overlapping the four skins |
+|---|---:|---:|---:|
+| Stock, direct launch | 301 | 1 | 0 |
+| Edited, direct launch | 295 | 1 | 0 |
+| Stock, Home first | 302 | 1 | 0 |
+| Edited, Home first | 302 | 1 | 0 |
+
+With Home first the ordered requests matched, down to each starting sector and length. Each run covered the same 21,483 distinct sectors. The highest sector was 83,456, while the first skin started at sector 27,507,520. Those positions describe this particular image layout. The runner resolves them again for each build. Compare `requestOrderSha256` across reports to check the sequence independently of device addresses.
+
+Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields `null`. A positive overlap could include filesystem read-ahead, so it would still take more evidence to establish a draw. A zero in these traces means the guest never fetched the skin bytes during the observed interval. **This test ended too early to classify the edits as accepted or rejected.**
+
+## Repeat locally
+
+Use an ordinary user on Ubuntu 22.04 amd64, including WSL2. Work from the repository root. The lab needs Python 3.10, Bash, coreutils, curl, apt, tar, debugfs, mkfs.fat, unprivileged user namespaces and the shared libraries for QEMU. Allow at least 34 GB of free storage for the private card and additional room for the tools and temporary guest. A read-back on a Windows-mounted directory can take several minutes before the guest starts.
+
+The following **explicit download step** gets Ubuntu packages and the public emulator kernel. It uses the current apt indexes, extracts locally and requires no system installation. Run it only after approving the tool downloads. All later commands work offline.
+
+```bash
+bash scripts/gen4lab/vm/setup.sh
+```
+
+Use the original Navigation Updater download and an optional separately saved `.ver`. Replace the paths below. Omit the `--reference` pair if no independent copy exists.
+
+```bash
+update="/path/to/complete/download"
+ref="/path/to/saved/2014_16_Genesis_8_in_touch_USA.ver"
+lab=(python3 -I -u scripts/gen4_vm.py "$update" --reference "$ref")
+"${lab[@]}" --build-card
+"${lab[@]}" --stock
+```
+
+The build accepts no device or destination argument. It creates `private/gen4/arm-lab/media/stock.img` once and refuses to overwrite it. Each boot with a card repeats the FAT32 comparison. `--verify-card` runs only the comparison and works in Windows Python as well.
+
+Use an existing [four-theme studio experiment](studio.md#compare-real-roads) for the second run.
+
+```bash
+"${lab[@]}" --recipe private/gen4/experiments/EXPERIMENT/recipe.json
+```
+
+Omit both `--stock` and `--recipe` for a no-card control. Add `--home-first` to try Home before launching navigation. The VM uses fixed waits and stops on a wall-clock budget, 200 seconds by default. Use `--seconds 300` on a slow host. The time budget is separate from host file verification. Linker warnings about legacy symbol tables can appear when building the display module.
+
+The runner saves a new serial log, read trace and JSON summary under `private/gen4/arm-lab/runs/`. Keep these private. The guest and its temporary overlay are discarded. Exit 3 signals an observed crash or incomplete probe. Exit 0 on a boot means the startup probe finished without a detected crash. Serial messages can interleave or be absent. No exit status certifies skin compatibility.
+
+The next useful milestone is a stock session with vehicle services ready, stable navigation and a measured skin read. A paired view of the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture) could then establish a visible change.

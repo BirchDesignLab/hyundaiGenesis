@@ -13,6 +13,8 @@ The car runs build E483. Observations from the E543 download describe that packa
 - **Stock update.** A direct installation on the recommended replacement media looks likely. [Hyundai's earlier DH bulletin](https://static.nhtsa.gov/odi/tsbs/2020/MC-10177130-0001.pdf#page=7) specifically notes that the navigation authentication warning can appear before an update. The clone test left both the E483 installer decision and post-update stock navigation untested. The factory card image contains no E483 rollback. [C][P][M]
 - **G45 startup.** The [compatibility check](compatibility.md) matched the public vehicle code to the stock system image. In the E543 navigation app the Hyundai branch for region 101 selects G45, compares an external and internal navigation version and requests five libraries. The two firmware checksum lists name only paths under `update/`. The download manifest includes all four skins. Whether G45 opens and renders the modified files remains unknown. [T][V]
 
+- **PC launch.** The [head-unit VM](head-unit-vm.md) started the original Android application. Dalvik added all five requested G45 libraries in a stock run. MicomService failed on activity resume with stock and edited media. Neither configuration produced a measured read of any skin. This PC result cannot establish how the physical unit would behave. [V]
+
 ### Navigation resources
 
 | Measurement | Factory image | Current download |
