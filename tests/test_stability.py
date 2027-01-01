@@ -75,7 +75,9 @@ class StabilityTests(unittest.TestCase):
         self.assertTrue(history["serverRestarted"])
         self.assertEqual(history["serverCrashes"], [{
             "at": [50, 51], "pid": 42, "tid": 133, "signal": "SIGSEGV",
-            "laterThreadFrame": "example.Listener$Stub.onTransact", "previewsBefore": 1, "minutesBefore": 1}])
+            "laterThreadFrame": "example.Listener$Stub.onTransact",
+            "laterThreadFrameCounts": {"example.Listener$Stub.onTransact": 1},
+            "previewsBefore": 1, "minutesBefore": 1}])
         self.assertEqual(history["serverExits"], [{"at": [51, 92], "pid": 42}])
         self.assertEqual(history["javaFailures"], [{"at": [51, 92], "thread": "Worker"}])
         first, second = history["servers"]
@@ -84,6 +86,16 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual(second["previews"]["first"], [92, 93])
         self.assertEqual(second["volumeReplies"], 4)
         self.assertEqual(history["minutes"], 2)
+
+    def test_thread_samples_stay_with_the_crashed_server(self):
+        crash = "DEBUG pid: 42, tid: 133  >>> system_server <<<\n"
+        frame = "dalvikvm | sysTid=133 nice=0\nstats\n  dalvikvm  at example.Listener.wait()\n"
+        log = (SERVER + frame + crash + frame * 2 + frame.replace(".wait", ".wake") +
+               SERVER.replace("42", "43") + frame)
+        evidence = stability.summarize(log)["serverCrashes"][0]
+        self.assertEqual(evidence["laterThreadFrame"], "example.Listener.wait")
+        self.assertEqual(evidence["laterThreadFrameCounts"],
+                         {"example.Listener.wait": 2, "example.Listener.wake": 1})
 
     def test_detect_restart_without_a_tombstone_or_every_pid(self):
         for log in (SERVER * 2, SERVER + "Entered the Android system server!"):

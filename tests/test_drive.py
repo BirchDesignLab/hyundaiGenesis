@@ -186,6 +186,14 @@ class DriveTests(unittest.TestCase):
         night, day = "changeDayNight(bNight:1", "changeDayNight(bNight:0"
         lights = day + on + night + off + day
         self.assertEqual(vehicle.warnings(lab.report(route + gear + lights)), [])
+        parked = "Parking status changed to : true Pposition status changed to : true "
+        repeat = lab.report(route + parked + gear + lights + parked)
+        self.assertEqual(repeat["parkChanges"], ["true", "false", "true", "true"])
+        self.assertEqual(vehicle.warnings(repeat), [])
+        for bad in (["true", "true"], ["false"], ["false", "true", "false", "true"]):
+            for signal in ("parkChanges", "parkingBrakeChanges"):
+                self.assertIn("gear or motion sequence incomplete",
+                              vehicle.warnings({**repeat, signal: bad}))
         self.assertIn("gear or motion sequence incomplete",
                       vehicle.warnings(lab.report(route + gear.replace(motion, "", 1) + lights)))
         self.assertIn("gear or motion sequence incomplete",

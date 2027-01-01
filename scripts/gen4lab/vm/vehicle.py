@@ -1,5 +1,6 @@
 """Optional GPS and vehicle inputs for one disposable live board."""
 from datetime import datetime, timezone
+from itertools import groupby
 import json
 from math import cos, radians
 import re
@@ -145,13 +146,19 @@ class Vehicle:
 
 def warnings(report):
     """Expected evidence from the fully automatic scenario only."""
+    def returned_to_park(values):
+        # A restarted service can announce the same parked state again.
+        # Preserve every sample in the report and check actual transitions.
+        changes = [value for value, _ in groupby(values)]
+        return changes in (["false", "true"], ["true", "false", "true"])
+
     missing = []
     if (not report["serialConnected"] or report["serialOpenFailed"]
             or report["checkpointsInOrder"] != 3 or report["peakDisplayKph"] < 10):
         missing.append("G45 route not confirmed")
     if (not report["vehicleReady"] or report["driveChanges"] != ["1", "0"]
-            or report["parkChanges"][-2:] != ["false", "true"]
-            or report["parkingBrakeChanges"][-2:] != ["false", "true"]
+            or not returned_to_park(report["parkChanges"])
+            or not returned_to_park(report["parkingBrakeChanges"])
             or report["motionChanges"] != report["motionInDrive"]
             or report["motionInDrive"] != ["true", "false"] * 2):
         missing.append("gear or motion sequence incomplete")

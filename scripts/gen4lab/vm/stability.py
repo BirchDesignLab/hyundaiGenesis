@@ -1,6 +1,7 @@
 """Summarize a complete E543 serial log, including restarts hidden by a working last frame."""
 import argparse
 from bisect import bisect_left
+from collections import Counter
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -69,9 +70,13 @@ def crash_detail(log, pos, end):
     if header:
         detail.update(pid=int(header[1]), tid=int(header[2]))
         thread = re.compile(r"sysTid=" + header[2] + r"\b[^\n]{0,180}\n[^\n]{0,180}\n"
-                            r" +dalvikvm +at ([\w.$]+)\(").search(log, pos, end)
-        if thread:
-            detail["laterThreadFrame"] = thread[1]
+                            r" +dalvikvm +at ([\w.$]+)\(")
+        # Keep the first frame for older readers. Count each later sample,
+        # including different frames, without extending past a restart.
+        frames = Counter(m[1] for m in thread.finditer(log, pos, end))
+        if frames:
+            detail["laterThreadFrame"] = next(iter(frames))
+            detail["laterThreadFrameCounts"] = dict(frames)
     return detail
 
 
