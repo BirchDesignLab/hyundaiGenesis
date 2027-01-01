@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-31** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) shows the factory [Radio/Media tile](docs/head-unit-vm.md#radio-and-media-on-home) beside a [moving navigation map](docs/head-unit-vm.md#drive-on-factory-home). In [two hours each on the same board](docs/head-unit-vm.md#two-hours-on-the-same-board), edited Home ran uninterrupted. [Stock Android crashed after 68 minutes](docs/head-unit-vm.md#following-the-android-crash) and recovered. The [test covers the virtual board](docs/head-unit-vm.md#what-the-two-hours-measure). The car still runs E483.
+> **2027-01-01** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) shows the factory [Radio/Media tile](docs/head-unit-vm.md#radio-and-media-on-home) beside a [moving navigation map](docs/head-unit-vm.md#drive-on-factory-home). [Two stock runs](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) reached two hours of VM time with factory Dalvik and the interpreter. The [earlier Android crashes](docs/head-unit-vm.md#following-the-android-crash) remain unexplained. The car still runs E483.
 
 ## Run the offline studio
 
@@ -79,7 +79,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#drive-on-factory-home) followed a virtual right turn. Android reported Park, Drive, movement, stops, parking brake and lighting changes. | Simulated inputs only. No measurements from this car. |
-| **Android stability** | [Two late restarts](docs/head-unit-vm.md#following-the-android-crash) occurred with different cards. Both traces include the telematics service. The cause is open. | No endurance test on E483. |
+| **Android stability** | [Two late restarts](docs/head-unit-vm.md#following-the-android-crash) occurred with different cards. [Stock retests](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) under both Dalvik modes ran uninterrupted and exposed GPS clock drift. | No endurance test on E483. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -129,6 +129,7 @@ timeline
                : Two-hour tests caught a stock Android restart and an uninterrupted edited run
                : The factory Radio/Media tile showed FM, AM and AUX beside the live map
                : Replay separated telematics errors before and after Android restarts
+    2027-01-01 : Both stock Dalvik runs completed and revealed drift in simulated GPS time
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

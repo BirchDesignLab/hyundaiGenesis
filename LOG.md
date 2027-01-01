@@ -2,6 +2,13 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-01 · Two stock Home runs under different Dalvik settings
+
+- Ran [factory Dalvik and the fast interpreter](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) for 7,200 VM seconds each on `5552dc3`. The factory log showed a system server JIT start. The interpreter reported `int:fast` and no JIT start. Both ran to the limit with one system server, one navigation start, 119 minute broadcasts and no matching telematics exceptions. Factory delivered 3,418 Home previews and interpreter 3,403.
+- Both stock guests made the same 3,246 reads in the same order. Each completed one drive and a light cycle and then stayed parked with AV off. Replaying both full serial logs reproduced the reports. The private handoff links the comparison timeline, telemetry and board checks.
+- GPS UTC fell behind the simulation timer by 105 and 134 seconds. Both guest clocks reached 1:59:58. Host file timestamps indicate about 1:58:15 and 1:57:46. The earlier stock crash had no repeated GPS timestamps. The earlier edited crash occurred without a simulated drive.
+- Keep the factory runtime as the baseline. The pair cannot isolate a JIT effect. Next, record the last telematics operations before a failure and check GPS clock alignment separately. No firmware, virtual board, physical card or vehicle changes.
+
 ## 2026-12-31 · Separating Android restarts from map changes
 
 - Pushed the workbench to [PR #3](https://github.com/BirchDesignLab/hyundaiGenesis/pull/3). [The two-hour runs](docs/head-unit-vm.md#what-the-two-hours-measure) each included 64 GPS fixes in Drive and a long parked interval. The Android system was identical. The edited guest read two skins containing 108 of the 216 changed palette bytes. A stock failure establishes that this virtual board can crash without those changes. One run per card cannot measure their effect on reliability.

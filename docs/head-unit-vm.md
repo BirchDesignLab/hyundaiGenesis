@@ -105,6 +105,26 @@ The stock exceptions started at 1:58:48–49, long after the replacement server 
 
 The drive report separates fixes sent by the PC from map positions reported by the guest. `fixesInDrive` includes stops in Drive. `movingFixes` uses the controller's motion threshold of 0.1 m/s. The first fix while accelerating can show a positive speed in the rounded telemetry before reaching that threshold.
 
+### Stock Home under two Dalvik modes
+
+On 2027-01-01 we ran the stock virtual card twice on `5552dc3`, factory first and interpreter second. Each fresh four-CPU guest reached the 7,200-second VM time limit. Both returned exit code 0. Neither reproduced a crash, restart or matching telematics exception. One run per mode leaves the effect of JIT compilation unresolved. Keep the factory runtime as the baseline. [V]
+
+| Measurement | Factory | Interpreter |
+|---|---:|---:|
+| Logged system server JIT starts | 1 | 0 |
+| First Home preview after boot | 50–51 s | 46–47 s |
+| Home previews | 3,418 | 3,403 |
+| GPS update messages logged | 6,323 | 6,351 |
+| Minute broadcasts | 119 | 119 |
+| System servers / G45 starts | 1 / 1 | 1 / 1 |
+| Last guest clock sample | 1:59:58 | 1:59:58 |
+
+The second guest reported `int:fast`. Both boots verified all 680 stock payloads and made the same 3,246 card reads in the same order. The system image, kernel, QEMU and controller binaries matched. The boot archives matched after excluding the interpreter setting. Both kernels reported the same virtual hardware. The generated device trees differed in raw bytes. Two independent regenerations varied with the boot seed. Only the second original tree was available for a property comparison. [V]
+
+Each drive reached all three checkpoints, peaked at 46.8 km/h, switched to Night and back and then stayed in Park. AV stayed off. Neither session had panel input. Each final map matched its own parked daylight capture pixel for pixel. From 1:07:12 to 1:08:12 both logged 29 previews and 53 GPS messages. Both stayed active through the earlier stock exception window starting at 1:58:48. The first minute broadcasts came 70–72 seconds after boot. The 119 broadcasts cover the rest of each run without a missing minute. [V]
+
+**Clock discrepancy.** The VM budget and host wall clock diverged. Session file times indicate about 1:58:15 and 1:57:46 on the host. From the first Drive fix to the final fix, intervals on the simulation timer stayed within 0.98–1.02 seconds. The UTC values sent to GPS advanced 105 and 134 seconds less than that timer. Factory had 111 consecutive pairs with equal UTC and six two-second jumps. Interpreter had 163 and 29. The simulator schedules fixes with a monotonic clock and takes the UTC payload from the host wall clock. The earlier stock crash had one-second UTC increments throughout. The earlier edited crash occurred without the simulated drive. Treat this as a separate fidelity issue. [V]
+
 ### Repeat an unattended Home test
 
 Use the same [verified inputs](#repeat-locally) and run one session at a time. Both commands use the live board, Mesa and the desktop read-back path on Windows. They omit the Tk window and wait for the full report. Save the printed session path and exit code for each run.
@@ -116,11 +136,11 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 
 Omit `--drive` for stationary Home. Use `--seconds 3600` for one hour. Current live builds include the tuner and leave AV off until user input.
 
-For a runtime comparison keep the same stock input, time budget and drive, and change only `--dalvik`. The default, `factory`, leaves E543's runtime settings alone. The diagnostic modes change a temporary boot property before Android starts its apps. They affect the whole guest and can change boot time or scheduling.
+For the [two-hour runtime comparison](#stock-home-under-two-dalvik-modes) keep the same stock input, time budget and drive, and change only `--dalvik`. The default, `factory`, leaves E543's runtime settings alone. The diagnostic modes change a temporary boot property before Android starts its apps. They affect the whole guest and can change boot time or scheduling.
 
 ```powershell
-python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 225 --dalvik factory
-python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 225 --dalvik interpreter
+python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 7200 --dalvik factory
+python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 7200 --dalvik interpreter
 ```
 
 `interpreter` requests `int:fast`, the fast interpreter option in [Android's runtime startup code](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/froyo/core/jni/AndroidRuntime.cpp#562). The report checks for that property and the absence of a system server JIT startup message. `jit20` requests a compilation threshold of 20. The report checks for the threshold property and a JIT startup message. This cannot prove which methods were compiled. The [Gingerbread ARM interpreter](https://android.googlesource.com/platform/dalvik-snapshot/%2B/refs/heads/gingerbread/vm/mterp/out/InterpAsm-armv5te.S) provides a reference for dispatch. Upstream code alone cannot identify the fault in a vendor build.
