@@ -14,7 +14,7 @@ from unittest.mock import Mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_live
 from gen4lab import roads
-from gen4lab.vm import board, drive, stability, vehicle
+from gen4lab.vm import board, drive, stability, tour, vehicle
 
 
 def sample():
@@ -26,9 +26,111 @@ def sample():
             "groups": [[[u, v-600, u, v, u, v+900], [u+600, v, u, v, u-300, v]]]}
 
 
+def town():
+    data = sample()
+    u, v = data["groups"][0][0][2:4]
+    paths = {
+        tour.GEDDES: [(-400, 0), (0, 0), (2500, 0)],
+        tour.LEFORGE: [(0, -2700), (0, 0), (0, 2700)],
+        tour.PROSPECT: [(2500, -2700), (2500, 0), (2500, 2700), (2500, 4000)],
+        tour.WEST: [(1900, 2700), (0, 2700)],
+        tour.EAST: [(1900, 2700), (2500, 2700)],
+        tour.HOLMES: [(1900, 4000), (2500, 4000)],
+        tour.RIVER: [(1900, 4000), (1900, 2700)],
+        tour.NORTH: [(0, -2700), (2500, -2700)],
+    }
+    data["names"] = [list(paths)]
+    data["groups"] = [[[z for x, y in line for z in (u+x, v+y)] for line in paths.values()]]
+    return data
+
+
 class DriveTests(unittest.TestCase):
     def setUp(self):
         self.trip = drive.example(sample())
+
+    def test_two_hours_of_gps_ignore_wall_drift_jitter_and_midnight(self):
+        epoch = datetime(2026, 12, 31, 23, 59, 58, tzinfo=timezone.utc).timestamp()
+        for drift in (-134, -105, 80):
+            clock = vehicle.FixClock()
+            clock.seed(100, epoch)
+            for n in range(7200):
+                # WSL wall time and the VM timer can progress at different rates.
+                wall = epoch + n + drift*n/7199
+                instant, second, utc = clock.sample(100.25 + n + (n%3)*0.01, wall)
+                self.assertEqual((instant, second, utc.timestamp()), (100.25+n, n, epoch+n))
+                self.assertIsNone(clock.sample(100.5 + n, wall))
+            self.assertEqual((clock.missed, clock.wall_delta), (0, drift))
+
+    def test_late_receiver_and_stall_keep_boot_epoch_and_skip_stale_fixes(self):
+        clock = vehicle.FixClock()
+        clock.seed(8.25, 2000)
+        self.assertEqual(clock.sample(58.8, 2050)[1:], (50, datetime.fromtimestamp(2050, timezone.utc)))
+        self.assertEqual(clock.sample(62.9, 1000)[1:], (54, datetime.fromtimestamp(2054, timezone.utc)))
+        self.assertIsNone(clock.sample(63.3, 5000))
+        self.assertEqual(clock.missed, 3)
+
+    def test_serial_packets_and_telemetry_use_the_same_scheduled_position_and_utc(self):
+        lab = vehicle.Vehicle(self.trip, True, 0)
+        lab.clock.seed(0, datetime(2026, 12, 31, 23, 59, 43, tzinfo=timezone.utc).timestamp())
+        lab.preview = 1
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            folder = Path(tmp)
+            gps, _ = lab.connect(stack, folder)
+            gps.settimeout(1)
+            for slot, expected in [(16, "2026-12-31T23:59:59+00:00"), (17, "2027-01-01T00:00:00+00:00"),
+                                   (20, "2027-01-01T00:00:03+00:00")]:
+                lab.tick(slot + (0.07 if slot == 17 else 0), b"")
+                fix = self.trip.fix(slot-13)
+                packet = drive.receiver(fix, datetime.fromisoformat(expected))
+                self.assertEqual(gps.recv(len(packet)), packet)
+                row = gen4_live.last_fix(folder)
+                self.assertEqual((row["utc"], row["simSecond"], row["elapsed"]), (expected, slot, slot-13))
+            self.assertIn("GPS fix slots skipped", vehicle.warnings(lab.report("")))
+
+    def test_long_circuit_follows_linked_roads_without_jumps(self):
+        route = tour.Tour(town(), 4)
+        self.assertTrue(4100 < route.duration < 4900)
+        self.assertEqual(len(route.checkpoints), 40)
+        self.assertEqual(route.fix(-1), self.trip.fix(-1))
+        self.assertEqual(route.fix(route.duration+2).gear, "P")
+        prev = route.fix(0)
+        for i in range(1, math.ceil(route.duration*2)):
+            cur = route.fix(i/2)
+            step = drive.METRES * math.hypot(cur.latitude-prev.latitude,
+                    (cur.longitude-prev.longitude)*math.cos(math.radians(route.lat)))
+            self.assertAlmostEqual(step, (cur.speed+prev.speed)/4, delta=0.09)
+            self.assertLessEqual(abs(cur.speed-prev.speed), 1.01)
+            self.assertLess(abs((cur.course-prev.course+180)%360-180), 15)
+            prev = cur
+        self.assertEqual(len(set(name for _, name in route.captures)), len(route.captures))
+        self.assertLess(route.lights[0], route.lights[1])
+
+    def test_tour_does_not_bridge_missing_streets(self):
+        with self.assertRaises(ValueError):
+            tour.Tour(sample(), 1)
+        with self.assertRaises(ValueError):
+            tour.Tour(town(), 5)
+        with self.assertRaises(ValueError):
+            tour.between({1: {2}, 2: {1}}, 1, 3)
+
+    def test_automatic_tour_requests_one_fm_tap_and_compares_home_pixels(self):
+        from gen4lab.vm import panel
+        lab = vehicle.Vehicle(tour.Tour(town(), 1), True, 0)
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            gps, _ = lab.connect(stack, Path(tmp))
+            gps.settimeout(1)
+            lab.preview = 10
+            presses = []
+            for sec in range(10, 36):
+                if lab.tick(sec, bytes(panel.SIZE)):
+                    presses.append(sec)
+                gps.recv(1024)
+            self.assertEqual(presses, [16])
+            self.assertEqual(lab.tile_changes, 0)
+            self.assertGreater(lab.tile_checks, 0)
+            lab.tick(36, b"\xff"*panel.SIZE)
+            self.assertEqual(lab.tile_changes, 1)
+            self.assertTrue(any("FM" in s for s in vehicle.warnings(lab.report(""))))
 
     def test_refuse_ambiguous_or_missing_street_geometry(self):
         for name in ("Other", "Leforge Rd"):

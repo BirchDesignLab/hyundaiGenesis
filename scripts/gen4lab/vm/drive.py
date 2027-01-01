@@ -38,7 +38,7 @@ class Path:
         return interpolate(*self.points[i-1:i+1], (distance - lo) / (hi - lo))
 
 
-def example(sample):
+def approach_and_turn(sample):
     """Find the shared vertex, approach eastbound and turn south. No inferred routing."""
     lines = {"Geddes Rd": [], "Leforge Rd": []}
     for paths, names in zip(sample["groups"], sample["names"]):
@@ -71,7 +71,11 @@ def example(sample):
     # Round the corner instead of changing course by 90 degrees in one fix.
     turn = [interpolate(interpolate(west[0], (0, 0), f), interpolate((0, 0), south[0], f), f)
             for f in (i/20 for i in range(1, 20))]
-    return Trip((lat, lon), Path(west[::-1]), Path([west[0], *turn, *south]))
+    return (lat, lon), Path(west[::-1]), Path([west[0], *turn, *south])
+
+
+def example(sample):
+    return Trip(*approach_and_turn(sample))
 
 
 @dataclass(frozen=True)
@@ -87,33 +91,20 @@ class Fix:
         return "P" if self.phase in ("Parked", "Arrived") else "D"
 
 
-class Trip:
-    """Acceleration, a full stop, a low-speed turn, cruising and a final stop."""
+class Route:
+    """Integrate linear speed ramps along one continuous centerline."""
 
-    def __init__(self, origin, approach, departure):
+    def __init__(self, origin, path):
         self.lat, self.lon = origin
-        self.path = Path(approach.points + departure.points[1:])
-        # Linear ramps. Integrate speed so fixes and distance agree at all times.
+        self.path = path
         self.phases = []
         self.duration = 0
 
-        def add(phase, seconds, target):
-            if seconds <= 0:
-                raise ValueError("drive segment too short for speed profile")
-            self.phases.append((phase, seconds, target))
-            self.duration += seconds
-
-        add("In gear", 2, 0)
-        add("Eastbound", 6, 12)
-        add("Eastbound", (approach.length - 72) / 12, 12)
-        add("Braking", 6, 0)
-        add("Stopped", 4, 0)
-        add("Right turn", 3, 4)
-        add("Right turn", 4, 4)
-        add("Southbound", 6, 13)
-        add("Southbound", (departure.length - 6 - 16 - 51 - 45.5) / 13, 13)
-        add("Braking", 7, 0)
-        add("Stopped", 2, 0)
+    def add(self, phase, seconds, target):
+        if seconds <= 0:
+            raise ValueError("drive segment too short for speed profile")
+        self.phases.append((phase, seconds, target))
+        self.duration += seconds
 
     def fix(self, elapsed):
         speed = distance = 0
@@ -136,6 +127,25 @@ class Trip:
         course = degrees(atan2(b[0]-a[0], b[1]-a[1])) % 360
         return Fix(self.lat + y / METRES, self.lon + x / (METRES * cos(radians(self.lat))),
                    course, speed, phase)
+
+
+class Trip(Route):
+    """Acceleration, a full stop, a low-speed turn, cruising and a final stop."""
+
+    def __init__(self, origin, approach, departure):
+        super().__init__(origin, Path(approach.points + departure.points[1:]))
+        add = self.add
+        add("In gear", 2, 0)
+        add("Eastbound", 6, 12)
+        add("Eastbound", (approach.length - 72) / 12, 12)
+        add("Braking", 6, 0)
+        add("Stopped", 4, 0)
+        add("Right turn", 3, 4)
+        add("Right turn", 4, 4)
+        add("Southbound", 6, 13)
+        add("Southbound", (departure.length - 6 - 16 - 51 - 45.5) / 13, 13)
+        add("Braking", 7, 0)
+        add("Stopped", 2, 0)
 
 
 def _frame(message):

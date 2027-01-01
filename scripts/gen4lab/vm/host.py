@@ -1,5 +1,6 @@
 """Run the local ARM guest under Bubblewrap, without privileged host devices."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+import gzip
 import os
 from pathlib import Path
 import socket
@@ -166,7 +167,8 @@ def graphics(log, enabled):
 def log_pipe(path, observe=None):
     """Keep emulated UART writes off the Windows filesystem hot path."""
     errors = []
-    with path.open("xb", buffering=8192) as target:
+    sink = gzip.open(path, "xb", compresslevel=1) if path.suffix == ".gz" else path.open("xb", buffering=8192)
+    with sink as target:
         reader, writer = os.pipe()
 
         def drain():
@@ -192,7 +194,7 @@ def log_pipe(path, observe=None):
 
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
-         start="map", clock_offset=None, drive=None, dalvik="factory"):
+         start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False):
     device_tree(run)
     devices = peripherals(run, mesa, session is not None, drive is not None)
     fstab = None
@@ -200,19 +202,30 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
     extra = board.additions(**devices, fstab=fstab, home=home, start=start, drive=drive is not None,
-                            dalvik=dalvik)
+                            dalvik=dalvik, trace_binder=trace_binder)
     (run / "boot.cpio").write_bytes(ramdisk + extra)
+    trace = log_pipe(log.with_suffix(".binder.gz")) if trace_binder else nullcontext()
     with (log_pipe(log, drive.observe if drive else None) as output, log_pipe(log.with_suffix(".reads")) as reads,
+          trace as binder,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)
-        if clock_offset is not None:
+        fds = [fd]
+        if gpu_fd is not None:
+            fds.append(gpu_fd)
+        if binder is not None:
+            fds.append(binder.fileno())
+            args += ["-chardev", f"file,id=trace,path=/proc/self/fd/{binder.fileno()}",
+                     "-device", "virtserialport,bus=boardserial.0,nr=6,chardev=trace,name=trace"]
+        if clock_offset is not None or drive is not None:
             # WSL's wall clock can lag the desktop. Seed only QEMU's virtual RTC.
-            utc = time.gmtime(time.time() + clock_offset)
-            args += ["-rtc", "base=" + time.strftime("%Y-%m-%dT%H:%M:%S", utc)]
+            epoch = int(time.time() + (clock_offset or 0))
+            if drive is not None:
+                drive.clock.seed(time.monotonic(), epoch)
+            args += ["-rtc", "base=" + time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(epoch))]
         timed = ["timeout", "-k", "2", str(seconds), *args]
         options = dict(stdin=subprocess.DEVNULL, stdout=output, stderr=reads,
-                       pass_fds=(fd,) if gpu_fd is None else (fd, gpu_fd))
+                       pass_fds=tuple(fds))
         if session is None:
             outcome = subprocess.run(timed, **options)
         else:

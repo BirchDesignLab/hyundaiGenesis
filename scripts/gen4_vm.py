@@ -16,7 +16,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import compatibility, resources, roads
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, drive, host, live, media, panel, stability, vehicle
+from gen4lab.vm import binder, board, drive, host, live, media, panel, stability, tour, vehicle
 
 
 def home_bound(log):
@@ -249,9 +249,14 @@ def main():
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--drive", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--tour", type=int, choices=range(1, 5), help=argparse.SUPPRESS)
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
+    parser.add_argument("--trace-binder", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
+    args.drive = args.drive or bool(args.tour)
+    if args.trace_binder and not args.live:
+        parser.error("Binder tracing requires a live session")
     if args.dalvik != "factory" and (args.build_card or args.verify_card):
         parser.error("--dalvik requires a VM boot")
     if (args.unattended or args.drive) and (not args.live or args.start != "home"):
@@ -309,7 +314,8 @@ def main():
                 verify_seconds = time.monotonic() - start
             spans = media.ranges(pack, args.recipe)
             if args.drive:
-                route = drive.example(roads.sample(pack.files, drive.EXAMPLE))
+                sample = roads.sample(pack.files, drive.EXAMPLE)
+                route = tour.Tour(sample, args.tour) if args.tour else drive.example(sample)
                 trip = vehicle.Vehicle(route, args.unattended, clock_offset)
         import resource
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -325,16 +331,22 @@ def main():
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
-                                clock_offset=clock_offset, drive=trip, dalvik=args.dalvik)
+                                clock_offset=clock_offset, drive=trip, dalvik=args.dalvik,
+                                trace_binder=args.trace_binder)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         if trip:
             trip.save_images()
+        raw = log.read_bytes()
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "dalvikRequested": args.dalvik,
                   "budgetSeconds": args.seconds,
-                  "observed": observations(log.read_bytes(), trip)}
+                  "observed": observations(raw, trip)}
         observed = result["observed"]
         history = observed["stability"]
+        if args.trace_binder:
+            trace = binder.read(log.with_suffix(".binder.gz"), raw, history)
+            history["binder"] = trace
+            result["binderWarnings"] = binder.warnings(trace, history)
         if args.live:
             result["session"] = args.live
             result["start"] = args.start
@@ -381,6 +393,8 @@ def main():
             result["status"] = "telematics Binder exception observed"
         elif not stability.runtime_observed(history, args.dalvik):
             result["status"] = "Dalvik diagnostic setting unconfirmed"
+        elif result.get("binderWarnings"):
+            result["status"] = "incomplete Binder diagnostics"
         elif result.get("homeWarnings"):
             result["status"] = "incomplete unattended Home test"
         else:

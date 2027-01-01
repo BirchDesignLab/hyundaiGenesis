@@ -2,6 +2,14 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-01 · Factory Home with FM over 56 km
+
+- Kept factory Dalvik and fixed the simulated GPS clock. GPS and QEMU share a UTC starting point. Position and time advance together on a monotonic schedule. The runner reports any skipped fixes. All 4,951 intervals in the [four-circuit drive](docs/head-unit-vm.md#four-circuits-on-stock-e543) were exactly one second despite 123 seconds of host clock drift.
+- Ran stock E543 for 5,000 VM seconds with one scripted Radio/Media tap, 4,772 seconds in Drive, 34 starts and stops, night, day and a return to Park. G45 reached 40 of 40 checkpoints. The silent FM 98.7 tile matched in all 4,932 comparisons. The private replay contains 328 original Home frames.
+- Added optional [Binder tracing](docs/head-unit-vm.md#recording-binder-dispatch) with receiving threads, reverse replies and a history of calls before a matching crash signal. Replaying the trace and serial log reproduced the result. There were 58,052 requests to the system server with no reported loss, 2,332 previews and no restarts. Both earlier failure times fell during cruising. The crash cause remains open.
+- Verification covered 168 Python tests on Linux, 167 on Windows with one Linux-only skip, 12 Node tests, the alarm, controller, radio and Mesa smoke tests, and a byte comparison of all 328 PNGs with fresh conversions. Crash correlation has synthetic test coverage. No car, original card or updater access.
+- Next, repeat the earlier parked stock workload with the new clock and trace. If a fault recurs, check deliveries and replies on the affected thread before the signal. The longer drive changes movement, radio state and tracing together.
+
 ## 2027-01-01 · Two stock Home runs under different Dalvik settings
 
 - Ran [factory Dalvik and the fast interpreter](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) for 7,200 VM seconds each on `5552dc3`. The factory log showed a system server JIT start. The interpreter reported `int:fast` and no JIT start. Both ran to the limit with one system server, one navigation start, 119 minute broadcasts and no matching telematics exceptions. Factory delivered 3,418 Home previews and interpreter 3,403.

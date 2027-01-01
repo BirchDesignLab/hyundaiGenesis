@@ -256,6 +256,18 @@ def home_warnings(history, budget, expired, input_bytes):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binder", action="store_true", help="also replay the matching private .binder.gz trace")
     parser.add_argument("logs", type=Path, nargs="+", help="private guest serial logs")
     args = parser.parse_args()
-    print(json.dumps([dict(log=p.name, **summarize(serial_text(p.read_bytes()))) for p in args.logs], indent=2))
+    reports = []
+    for path in args.logs:
+        raw = path.read_bytes()
+        history = summarize(serial_text(raw))
+        if args.binder:
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+            from gen4lab.vm import binder
+            trace = binder.read(path.with_suffix(".binder.gz"), raw, history)
+            history.update(binder=trace, binderWarnings=binder.warnings(trace, history))
+        reports.append(dict(log=path.name, **history))
+    print(json.dumps(reports, indent=2))

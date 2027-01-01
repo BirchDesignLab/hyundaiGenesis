@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel
+from gen4lab.vm import board, host, live, media, panel, replay
 
 
 def mounted(path):
@@ -37,6 +37,10 @@ def command(args, key):
         cmd.append("--unattended")
     if args.drive:
         cmd.append("--drive")
+    if args.tour:
+        cmd += ["--tour", str(args.tour)]
+    if args.trace_binder:
+        cmd.append("--trace-binder")
     if args.dalvik != "factory":
         cmd += ["--dalvik", args.dalvik]
     if args.reference:
@@ -288,7 +292,7 @@ class Window:
         self.root.after(12 if self.raw is not None else 100, self.poll)
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("update", type=Path, help="stock E543 download directory")
     parser.add_argument("--reference", type=Path, help="independent copy of the release .ver")
@@ -297,17 +301,29 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")
-    parser.add_argument("--seconds", type=int, default=3600, help="90–7200, excluding verification")
+    parser.add_argument("--seconds", type=int, help="90–7200 excluding verification, default 3600 or tour budget")
     parser.add_argument("--unattended", action="store_true",
-                        help="leave Home untouched, skip Tk and wait for the full report and exit code")
+                        help="skip Tk, run the selected scenario and wait for its report and exit code")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
+    parser.add_argument("--trace-binder", action="store_true",
+                        help="record guest Binder dispatch metadata in the private session logs")
     parser.add_argument("--drive", action="store_true",
                         help="add simulated GPS, gear and lights. With --unattended run the drive automatically")
-    args = parser.parse_args()
+    parser.add_argument("--tour", type=int, choices=range(1, 5), metavar="LAPS",
+                        help="drive 1–4 long circuits. With --unattended turn on FM from Home before departure")
+    args = parser.parse_args(argv)
+    if args.seconds is None:
+        args.seconds = (3600, 1650, 2700, 4000, 5000)[args.tour or 0]
+    args.drive = args.drive or bool(args.tour)
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
     if (args.drive or args.unattended) and args.start != "home":
         parser.error("--drive and --unattended start on factory Home")
+    return args
+
+
+def main():
+    args = parse_args()
     runs = host.LAB / "runs"
     key = secrets.token_hex(8)
     folder = live.directory(runs, key)
@@ -335,6 +351,12 @@ def main():
             report = folder / "report.json"
             if report.is_file():
                 print(report.read_text(encoding="utf-8"))
+                if args.tour:
+                    try:
+                        print("Private drive review:", replay.write(folder))
+                    except (OSError, ValueError, KeyError) as exc:
+                        print(f"Drive review unavailable: {exc}", file=sys.stderr)
+                        return result or 3
             else:
                 print("Missing report. Check the private build and read-back logs.", file=sys.stderr)
                 return result or 3

@@ -99,8 +99,16 @@ def serve(folder, port, guest, screen, drive=None):
     shown = bytes(panel.SIZE)
     with (folder / "touch").open("rb", buffering=0) as source:
         while guest.poll() is None and not stop.exists():
-            if drive:
-                drive.tick(time.monotonic(), shown)
+            if drive and drive.tick(time.monotonic(), shown):
+                # Only the automatic circuit requests one fixed Home tile tap.
+                # Keep the external touch stream independent for input checks.
+                if pressed:
+                    raise ValueError("panel already pressed during automatic tour")
+                port.sendall(touch(DOWN, 620, 210))
+                acknowledge()
+                time.sleep(0.08)
+                port.sendall(touch(UP, 620, 210))
+                acknowledge()
             packet = source.read(PACKET.size)
             if packet and len(packet) < PACKET.size:
                 source.seek(-len(packet), 1)

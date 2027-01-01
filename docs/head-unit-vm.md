@@ -123,7 +123,7 @@ The second guest reported `int:fast`. Both boots verified all 680 stock payloads
 
 Each drive reached all three checkpoints, peaked at 46.8 km/h, switched to Night and back and then stayed in Park. AV stayed off. Neither session had panel input. Each final map matched its own parked daylight capture pixel for pixel. From 1:07:12 to 1:08:12 both logged 29 previews and 53 GPS messages. Both stayed active through the earlier stock exception window starting at 1:58:48. The first minute broadcasts came 70–72 seconds after boot. The 119 broadcasts cover the rest of each run without a missing minute. [V]
 
-**Clock discrepancy.** The VM budget and host wall clock diverged. Session file times indicate about 1:58:15 and 1:57:46 on the host. From the first Drive fix to the final fix, intervals on the simulation timer stayed within 0.98–1.02 seconds. The UTC values sent to GPS advanced 105 and 134 seconds less than that timer. Factory had 111 consecutive pairs with equal UTC and six two-second jumps. Interpreter had 163 and 29. The simulator schedules fixes with a monotonic clock and takes the UTC payload from the host wall clock. The earlier stock crash had one-second UTC increments throughout. The earlier edited crash occurred without the simulated drive. Treat this as a separate fidelity issue. [V]
+**Clock discrepancy.** The VM budget and host wall clock diverged. Session file times indicate about 1:58:15 and 1:57:46 on the host. From the first Drive fix to the final fix, intervals on the simulation timer stayed within 0.98–1.02 seconds. The UTC values sent to GPS advanced 105 and 134 seconds less than that timer. Factory had 111 consecutive pairs with equal UTC and six two-second jumps. Interpreter had 163 and 29. That version scheduled fixes with a monotonic clock and took the UTC payload from the host wall clock. The [four-circuit run](#four-circuits-on-stock-e543) checked the corrected clock. The earlier stock crash had one-second UTC increments throughout. The earlier edited crash occurred without the simulated drive. Treat this as a separate fidelity issue. [V]
 
 ### Repeat an unattended Home test
 
@@ -134,7 +134,7 @@ python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 7
 python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --drive --unattended --seconds 7200
 ```
 
-Omit `--drive` for stationary Home. Use `--seconds 3600` for one hour. Current live builds include the tuner and leave AV off until user input.
+Omit `--drive` for stationary Home. Use `--seconds 3600` for one hour. Both tests above leave AV off. The [long circuit](#long-drive-with-fm) instead taps the factory Radio/Media tile before leaving Park.
 
 For the [two-hour runtime comparison](#stock-home-under-two-dalvik-modes) keep the same stock input, time budget and drive, and change only `--dalvik`. The default, `factory`, leaves E543's runtime settings alone. The diagnostic modes change a temporary boot property before Android starts its apps. They affect the whole guest and can change boot time or scheduling.
 
@@ -154,6 +154,18 @@ The unattended test also checks for an early stop, input, missing controller rep
 ```powershell
 python -I scripts/gen4lab/vm/stability.py private/gen4/arm-lab/runs/guest-EXAMPLE.log
 ```
+
+### Recording Binder dispatch
+
+Add `--trace-binder` to the live command to record an optional trace inside the disposable guest. Factory Dalvik remains the default. After Android boot completion the guest enables transaction, receipt and selected signal events on a common kernel clock. A dedicated virtual port carries the metadata into a compressed `.binder.gz` file next to the serial log. The trace includes thread names and IDs, transaction codes and timing. It captures no Parcel payloads. Keep it private. Tracing adds work and can affect scheduling.
+
+```powershell
+python -I scripts/gen4lab/vm/stability.py --binder private/gen4/arm-lab/runs/guest-EXAMPLE.log
+```
+
+`observed.stability.binder` matches requests by transaction ID to the actual receiving thread. The telematics counts cover the main thread of the process identified in the serial log, grouped by system server, destination node and code. A reverse reply is a later reply from the receiving thread to the caller. A reply alone says nothing about the value returned. Transaction codes are local to each interface.
+
+For a native system server crash, `crashThreads` preserves the last twelve requests received by the affected thread before a matching signal. The signal must match the TID and type and fall within five seconds of the serial time bracket. A missing match leaves `lastObservedWithoutSignal` separate. That list can include later activity. Review `binderWarnings` for missing, dropped or incomplete trace data. Older sessions without a trace cannot supply this evidence.
 
 ### Home screen comparison
 
@@ -355,6 +367,8 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 
 The [route generator](../scripts/gen4lab/vm/drive.py) reads the two street centerlines from the verified local map near the factory starting point. It checks that the streets share a junction, rounds the right turn and integrates speed along the path. Over about 64 seconds it covers roughly 495 m. The vehicle shifts out of Park, accelerates east on Geddes Road, stops for four seconds in Drive, turns south on Leforge Road, reaches 29 mph, brakes and returns to Park. It stays there for the rest of that boot.
 
+The VM and GPS now start from the same UTC epoch. Each fix and its position use the same one-second slot on a monotonic timer, including across midnight. The host wall clock is sampled only for comparison after startup. `telemetry.jsonl` records the simulated second and `wallMinusGps`. A stalled sender resumes on the current slot, counts the missed slots and flags the gap in an unattended run.
+
 G45 opens its serial receiver directly. The first trial opened the port but sending NMEA produced no movement. The [simulator](../scripts/gen4lab/vm/vehicle.py) now sends UTC, satellite and fused position messages in the receiver's binary format once per second. Both position estimates follow the same path. A separate port tells the virtual controller about Park with the parking brake set, Drive at rest, Drive moving and the light switch. There is no independent wheel or inertial model, live traffic, route guidance test or reverse-camera simulation.
 
 In a separate edited run we exercised the buttons in a hidden Tk window. The map tile changed from Geddes Road to Leforge Road, the compass changed from east to south and the posted speed limit changed from 50 to 45. The light switch changed the parked map to night colors and back. **Map** opened full-screen G45 at that position. **Home** returned to the same street. The moving preview used the 700 ft scale and the returned preview showed 300 ft. [V]
@@ -370,6 +384,32 @@ python -I scripts/gen4_compare_panels.py STOCK_SESSION EDITED_SESSION private/ge
 Run these in order. Increase `--seconds` on a slower machine or use 3,600 for an hour including the parked period. The drive begins 12 seconds after the first preview. After arrival the lights turn on for 15 seconds and then switch off. The private session saves eight raw frames and PNGs. Supply the two printed session directories to the comparison command. In the offline viewer select a stage, then drag over the map. Independent boots can show different preview updates at the same point in the drive. Check alignment before interpreting any color counts.
 
 `telemetry.jsonl` records what the host sent. `report.json` under `observed.stability.drive` separately records G45's displayed positions and speeds, gear and motion callbacks, and the day/night requests. The automated test looks for three display positions in order within 50 m of the start, junction and finish. It also checks the two periods of movement in Drive, return to Park, illumination sequence and eight captures. A successful send alone cannot pass this test. Keep all logs, coordinates, captures and comparisons private.
+
+### Long drive with FM
+
+The [circuit](../scripts/gen4lab/vm/tour.py) follows eight named roads in the same local G45 sample. The western approach and finish use the short drive's neighborhood. Between them, the car follows connected centerlines across tile boundaries, slows for left and right turns, waits at simulated stops and alternates the River and Holmes detour with a direct crossing on Clark. The speed profile and queues are lab choices. The route does not model live traffic or legal turn restrictions.
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock --tour 4 --unattended --trace-binder
+```
+
+Choose one to four circuits. The default time budgets are 1,650, 2,700, 4,000 and 5,000 seconds respectively. An explicit `--seconds` overrides them. With `--unattended` the runner makes one fixed tap on the Radio/Media tile after the first preview, then starts the drive 20 seconds after that preview. It records the gesture in telemetry. External panel input still fails the check. FM uses the existing silent simulated tuner. Omit `--unattended` to use the viewer and control AV, departure and lights yourself.
+
+The automatic tour checks the FM launcher update before Drive and compares the title and frequency area against the parked frame once per fix. It also checks motion callbacks, automatic night and day during the trip, and G45 display coordinates within 80 m of the ordered checkpoints. Open `tour.html` in the private session folder to inspect the original Home images, including one every 15 seconds. The route and speed trace show the simulated inputs. The LCD can lag those inputs. Keep the adjacent PNG files with the review.
+
+### Four circuits on stock E543
+
+In a 5,000-second run on the four-CPU VM, the factory system server started its JIT once. Android and G45 each started once. The log recorded 2,332 Home previews and 83 minute broadcasts. There were no recorded system server faults, Java failures or matching telematics exceptions. [V]
+
+| Observation | Result |
+|---|---|
+| Drive | 4,772 seconds in Drive over a planned 55,967 m. Android reported 34 starts and stops, night and day, then Park. |
+| G45 | 40 of 40 display checkpoints in order, peak displayed speed 57.6 km/h. |
+| Radio | One tap and four FM1 updates before departure. FM 98.7 stayed visible. All 4,932 comparisons of the title and frequency matched. |
+| GPS | All 4,951 intervals between 4,952 fixes were one second. No missed slots. The host wall clock ended 123 seconds behind simulated GPS. |
+| Binder | 58,052 requests to the system server. No reported drops, unparsed events or evictions. |
+
+Three frequent transaction codes from the telematics main thread went to the same node. Each had 4,607 sends, 4,607 receipts and 4,607 replies from the receiving thread. Replaying the serial log and trace reproduced the stability report. This gives a baseline for a future fault. The crash correlation has only been exercised with synthetic signals. A clean drive cannot establish why the earlier guests restarted or predict reliability on E483. [V]
 
 ## Repeat locally
 

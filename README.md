@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2027-01-01** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) shows the factory [Radio/Media tile](docs/head-unit-vm.md#radio-and-media-on-home) beside a [moving navigation map](docs/head-unit-vm.md#drive-on-factory-home). [Two stock runs](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) reached two hours of VM time with factory Dalvik and the interpreter. The [earlier Android crashes](docs/head-unit-vm.md#following-the-android-crash) remain unexplained. The car still runs E483.
+> **2027-01-01** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) completed a [56 km simulated drive](docs/head-unit-vm.md#long-drive-with-fm) with factory Dalvik, the moving Home map and silent FM 98.7. GPS kept one-second intervals throughout. Android stayed up. The [earlier crashes](docs/head-unit-vm.md#following-the-android-crash) remain unexplained. The car still runs E483.
 
 ## Run the offline studio
 
@@ -78,8 +78,8 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
-| **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#drive-on-factory-home) followed a virtual right turn. Android reported Park, Drive, movement, stops, parking brake and lighting changes. | Simulated inputs only. No measurements from this car. |
-| **Android stability** | [Two late restarts](docs/head-unit-vm.md#following-the-android-crash) occurred with different cards. [Stock retests](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) under both Dalvik modes ran uninterrupted and exposed GPS clock drift. | No endurance test on E483. |
+| **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#long-drive-with-fm) reached 40 checkpoints in order. Android reported Drive, 34 starts and stops, night and day, then Park. GPS and motion share the VM timer. | Simulated inputs only. No measurements from this car. |
+| **Android stability** | [Two late restarts](docs/head-unit-vm.md#following-the-android-crash) occurred with different cards. [Two stock retests](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) and a drive with [Binder tracing](docs/head-unit-vm.md#recording-binder-dispatch) ran uninterrupted. | No endurance test on E483. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -130,6 +130,7 @@ timeline
                : The factory Radio/Media tile showed FM, AM and AUX beside the live map
                : Replay separated telematics errors before and after Android restarts
     2027-01-01 : Both stock Dalvik runs completed and revealed drift in simulated GPS time
+               : GPS kept time through a 56 km drive with FM on and Binder tracing enabled
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
@@ -160,7 +161,7 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 | [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
 | [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
 | [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
-| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel) or the full map. Use `--drive` for simulated movement and lights or `--unattended` for a timed Home test. |
+| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel) or the full map. Use `--drive` for a short trip or `--tour 4 --unattended --trace-binder` for a [long drive with FM](docs/head-unit-vm.md#long-drive-with-fm) and a private replay. |
 | [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare private VM captures against a studio recipe with an offline slider. Use `--home` for the launcher preview or `--drive` for [eight stages of a drive](docs/head-unit-vm.md#repeat-and-inspect-a-drive). |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
 | [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |

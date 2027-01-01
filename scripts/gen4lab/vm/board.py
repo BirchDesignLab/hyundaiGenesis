@@ -73,7 +73,7 @@ def entry(name, data, index, mode=0o100644):
 
 
 def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=None, touch=None, start="map",
-              drive=False, dalvik="factory"):
+              drive=False, dalvik="factory", trace_binder=False):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if start not in ("home", "map") or (start == "home" and touch is None):
         raise ValueError("expected a live Home session or the map probe")
@@ -99,6 +99,21 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         # The stock boot action can start Zygote before the board's boot
         # action. Set the diagnostic mode during the earlier filesystem stage.
         config = config.replace("on fs\n", f"on fs\n    setprop {DALVIK[dalvik]}\n")
+    if trace_binder:
+        if touch is None:
+            raise ValueError("Binder tracing requires a live board")
+        files.extend([("labdebug", b"", 0o40700),
+                      ("labtrace.sh", (HERE / "labtrace.sh").read_bytes(), 0o100644)])
+        config += """
+on property:sys.boot_completed=1
+    mount debugfs debugfs /labdebug nosuid nodev noexec mode=0700
+    start labtrace
+
+service labtrace /system/bin/sh /labtrace.sh
+    disabled
+    oneshot
+    console
+"""
     if drive:
         # G45 opens its own serial receiver. Neither Android's location
         # provider nor a privileged app on the system image is needed.
