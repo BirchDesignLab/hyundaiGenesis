@@ -48,6 +48,19 @@ def observations(raw, trip=None):
         "touchReady": "LAB_TOUCH_READY" in log,
         "touchRecognized": "name=sec_touchscreen, sources=00001002" in log,
         "panelReply": "LAB_PANEL_REPLY" in log,
+        "radio": {
+            "frontReady": "LAB_FRONT_READY" in log,
+            "buttonPresses": log.count("LAB_FRONT_PRESS"),
+            "statusRequests": log.count("REQ_RADIOSTATUS(0x49)"),
+            "fmReplies": log.count("LAB_RADIO_FM"),
+            "amReplies": log.count("LAB_RADIO_AM"),
+            "auxReplies": log.count("LAB_AUX_STATUS"),
+            # A controller reply or a cached update while off is insufficient.
+            "widgetUpdatesWhileOn": {
+                mode: log.count(f"{source}.widgetupdate / AV off : false / curMode : {mode}/")
+                for source, mode in (("radio", "FM1"), ("radio", "AM"), ("aux", "AUX"))
+            },
+        },
         "nightRequested": "changeDayNight(bNight:1" in log,
         "stability": history,
         "systemServerCrash": bool(history["serverCrashes"]),

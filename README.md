@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2026-12-31** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) starts on factory Home. The original E543 map follows a [simulated drive](docs/head-unit-vm.md#drive-on-factory-home) and changes to night colors with the lights. Stock and edited [hour-long Home retests](docs/head-unit-vm.md#one-hour-home-test) completed without another system server crash. The car still runs E483.
+> **2026-12-31** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) shows the factory [Radio/Media tile](docs/head-unit-vm.md#radio-and-media-on-home) beside a [moving navigation map](docs/head-unit-vm.md#drive-on-factory-home). In [two hours each on the same board](docs/head-unit-vm.md#two-hours-on-the-same-board), edited Home ran uninterrupted. Stock Android crashed after 68 minutes and recovered. The car still runs E483.
 
 ## Run the offline studio
 
@@ -77,6 +77,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#drive-on-factory-home) followed a virtual right turn. Android reported Park, Drive, movement, stops, parking brake and lighting changes. | Simulated inputs only. No measurements from this car. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
@@ -86,7 +87,7 @@ The factory card image preserves the original navigation data. It cannot restore
 
 Keep the factory unit, radio, climate display, navigation and rear camera. The goals are responsiveness, light customization and CarPlay if practical. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. We have no measured speedup.
 
-The PC test verifies the visible result on a stationary map. Other locations and scales, transitions with real lighting inputs, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
+The PC workbench covers a stationary map, a short drive and radio controls. The intermittent Android restart remains unexplained. Real lighting inputs, audio, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
 
 ## How we got here
 
@@ -124,6 +125,8 @@ timeline
                : Factory Home clock advanced and its map tile displayed edited roads
                : Stock and edited Home each ran an hour without repeating an earlier Android restart
                : G45 followed a simulated turn and switched from day to night and back on Home
+               : Two-hour tests caught a stock Android restart and an uninterrupted edited run
+               : The factory Radio/Media tile showed FM, AM and AUX beside the live map
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

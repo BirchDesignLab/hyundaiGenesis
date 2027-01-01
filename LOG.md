@@ -2,6 +2,14 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · Two-hour Home tests and the factory radio
+
+- Ran [two hours per card](docs/head-unit-vm.md#two-hours-on-the-same-board) on the same four-CPU revision `6cc3451`, stock then edited. Both drives reached all three checkpoints, returned to Park and cycled the lights. Both sessions ran to the limit without a tap. Stock logged 3,360 previews and 118 minute broadcasts. Edited logged 3,390 and 120 with one system server throughout.
+- Stock `system_server` crashed at 1:08:12–13. Home received the new server’s first preview at 1:10:30–31. This crash also happens without palette edits. As in the earlier edited failure, ten later samples of the affected thread show telematics Binder dispatch. The cause remains open. Replay now counts those samples. A repeated parked indication after restart no longer spoils the drive result. The crash still fails the run.
+- Then added a [simulated tuner, AUX jack and front panel](docs/head-unit-vm.md#radio-and-media-on-home). E543 renders the factory tile and full apps. Tapping the off tile shows FM 98.7, a second tap opens the dial and **Media** opens AUX. Verified tuning, seek, a full scan, presets, AM, AV power, AUX and moving day/night Home. Presets last for one boot. The workbench is silent.
+- A 210-second unattended stock drive on the new board exited cleanly. The off tile matched the baseline in all eight captures. Verification covered 150 Python tests on Linux, 149 on Windows with one Linux-only skip, 12 Node tests, the alarm, controller, radio and Mesa smoke tests, and both desktop layouts. The private handoff links the paired results and 13 captured screens.
+- Next, compare activity immediately before the two Dalvik crashes against the uninterrupted run. The new radio has had short interactive checks. Its endurance with AV on is still untested. No real device, original card, updater or car work.
+
 ## 2026-12-31 · Home stability and a simulated drive
 
 - Synced main after [PR #2](https://github.com/BirchDesignLab/hyundaiGenesis/pull/2) merged. Removed the merged local branch and continued on `codex/gen4-home-workbench`. All work stayed on the PC.

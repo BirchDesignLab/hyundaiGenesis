@@ -15,6 +15,9 @@ from . import panel
 
 POLL, DOWN, MOVE, UP, HOME, MAP, MENUS, SETUP = range(8)
 BUTTONS = {HOME: "Home", MAP: "Map", MENUS: "All Menus", SETUP: "Setup"}
+AV, RADIO, MEDIA, SEEK_DOWN, SEEK_UP, TUNE_DOWN, TUNE_ENTER, TUNE_UP = range(16, 24)
+FRONT = {AV: "AV", RADIO: "Radio", MEDIA: "Media", SEEK_DOWN: "Seek −", SEEK_UP: "Seek +",
+         TUNE_DOWN: "Tune −", TUNE_ENTER: "Enter", TUNE_UP: "Tune +"}
 PACKET = struct.Struct("<HHH")
 
 
@@ -34,7 +37,7 @@ def touch(op, x, y):
 
 
 def button(op):
-    if op not in BUTTONS:
+    if op not in BUTTONS and op not in FRONT:
         raise ValueError("unknown panel button")
     return PACKET.pack(op, 0, 0)
 
@@ -104,7 +107,7 @@ def serve(folder, port, guest, screen, drive=None):
                 packet = b""
             if packet:
                 op, x, y = PACKET.unpack(packet)
-                if op in BUTTONS:
+                if op in BUTTONS or op in FRONT:
                     if pressed or x or y:
                         raise ValueError("invalid button press")
                     port.sendall(button(op))

@@ -57,6 +57,21 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(result["touchRecognized"])
         self.assertTrue(result["systemServerCrash"])
 
+    def test_tuner_responses_are_distinct_from_powered_widget_updates(self):
+        raw = (b"LAB_FRONT_READY\nREQ_RADIOSTATUS(0x49)\nLAB_RADIO_FM\nLAB_RADIO_AM\nLAB_AUX_STATUS\n"
+               b"radio.widgetupdate / AV off : true / curMode : FM1/getCurrentModeManager()\n")
+        status = gen4_vm.observations(raw)["radio"]
+        self.assertTrue(status["frontReady"])
+        self.assertEqual([status[k] for k in ("statusRequests", "fmReplies", "amReplies", "auxReplies")],
+                         [1, 1, 1, 1])
+        self.assertEqual(status["widgetUpdatesWhileOn"], {"FM1": 0, "AM": 0, "AUX": 0})
+        raw += (b"LAB_FRONT_PRESS\nradio.widgetupdate / AV off : false / curMode : FM1/getCurrentModeManager()\n"
+                b"radio.widgetupdate / AV off : false / curMode : AM/getCurrentModeManager()\n"
+                b"aux.widgetupdate / AV off : false / curMode : AUX/getCurrentModeManager()\n")
+        powered = gen4_vm.observations(raw)["radio"]
+        self.assertEqual(powered["buttonPresses"], 1)
+        self.assertEqual(powered["widgetUpdatesWhileOn"], {"FM1": 1, "AM": 1, "AUX": 1})
+
     def test_virtual_touchscreen_is_opt_in(self):
         so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         exe = so[:16] + b"\x02\0\x28\0"
@@ -125,7 +140,7 @@ class PanelTests(unittest.TestCase):
                 self.assertNotIn("$", line)
 
     def test_bounds_and_short_frames(self):
-        for op in live.BUTTONS:
+        for op in (*live.BUTTONS, *live.FRONT):
             self.assertEqual(live.PACKET.unpack(live.button(op)), (op, 0, 0))
         with self.assertRaises(ValueError):
             live.button(9)
@@ -146,24 +161,24 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(fd)
 
-    def test_live_screen_publishes_stable_frame_and_forwards_only_touch(self):
+    def test_live_screen_publishes_stable_frame_and_forwards_touch_and_buttons(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             down = live.touch(live.DOWN, 799, 479)
             up = live.touch(live.UP, 799, 479)
-            (folder / "touch").write_bytes(down + up)
+            packets = [down, up, *(live.button(op) for op in live.FRONT)]
+            (folder / "touch").write_bytes(b"".join(packets))
             port, guest = Mock(), Mock()
-            guest.poll.side_effect = [None, None, 0]
-            port.recv.side_effect = [b"\0", b"\0", b"\0"]
+            guest.poll.side_effect = [None] * len(packets) + [0]
+            port.recv.side_effect = [b"\0"] * (1 + len(packets))
             live.serve(folder, port, guest, b"r" + bytes(panel.SIZE - 1))
             self.assertEqual((folder / "screen.rgb565").read_bytes(), b"r" + bytes(panel.SIZE - 1))
-            self.assertEqual([c.args[0] for c in port.sendall.call_args_list],
-                             [down, up])
+            self.assertEqual([c.args[0] for c in port.sendall.call_args_list], packets)
 
     def test_drop_out_of_order_and_unknown_commands_before_guest(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            for op in (live.UP, live.MOVE, live.POLL, *live.BUTTONS, 99):
+            for op in (live.UP, live.MOVE, live.POLL, *live.BUTTONS, *live.FRONT, 99):
                 (folder / "touch").write_bytes(live.PACKET.pack(op, 12, 34))
                 port, guest = Mock(), Mock()
                 guest.poll.return_value = None
@@ -171,3 +186,15 @@ class PanelTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     live.serve(folder, port, guest, bytes(panel.SIZE))
                 port.sendall.assert_not_called()
+
+    def test_front_keys_cannot_interrupt_a_touch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            down = live.touch(live.DOWN, 400, 240)
+            (folder / "touch").write_bytes(down + live.button(live.MEDIA))
+            port, guest = Mock(), Mock()
+            guest.poll.side_effect = [None, None, 0]
+            port.recv.return_value = b"\0"
+            with self.assertRaisesRegex(ValueError, "invalid button press"):
+                live.serve(folder, port, guest, bytes(panel.SIZE))
+            port.sendall.assert_called_once_with(down)

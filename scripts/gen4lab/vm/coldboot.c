@@ -1,7 +1,10 @@
 /* The E543 daemon has its own QEMU tty emulator on Android loopback.
  * The guest has no NIC. Simulate cold boot, four read-only audio levels,
- * and the interactive display selector. No vehicle or host audio I/O. */
+ * display selector and live tuner. No vehicle or host audio I/O. */
 #include "guest_port.h"
+#ifdef LAB_PANEL
+#include "radio.h"
+#endif
 
 static void receive(int fd, unsigned char *p, int left) {
     while (left) {
@@ -12,11 +15,14 @@ static void receive(int fd, unsigned char *p, int left) {
     }
 }
 
+#if defined(LAB_PANEL) || defined(LAB_DRIVE)
+typedef struct { int fd; short events, revents; } Poll;
+extern int poll(Poll *, unsigned, int);
+#endif
+
 #ifdef LAB_DRIVE
 /* This port exists only on the live drive board. Accept one of six
  * simulated states, never arbitrary packets, identifiers or commands. */
-typedef struct { int fd; short events, revents; } Poll;
-extern int poll(Poll *, unsigned, int);
 extern int open(const char *, int);
 enum { PARKED, STOPPED, MOVING, LAMPS = 4 };
 
@@ -55,10 +61,20 @@ void _start(void) {
     Poll ports[2] = {{fd, 1, 0}, {vehicle, 1, 0}};
     unsigned char state = PARKED;
     NOTE("LAB_VEHICLE_READY");
+#elif defined(LAB_PANEL)
+    Poll ports[] = {{fd, 1, 0}};
 #endif
     for (;;) {
+#if defined(LAB_PANEL) || defined(LAB_DRIVE)
+        int timeout = -1;
+#ifdef LAB_PANEL
+        timeout = radio_timeout(fd, &seq);
+#endif
+        int ready = poll(ports, sizeof(ports)/sizeof(ports[0]), timeout);
+        if (ready < 0) _exit(5);
+        if (!ready) continue;
+#endif
 #ifdef LAB_DRIVE
-        if (poll(ports, 2, -1) <= 0) _exit(5);
         if (ports[1].revents) {
             receive(vehicle, &state, 1);
             if (powered) car_info(fd, &seq, state);
@@ -84,6 +100,9 @@ void _start(void) {
             if (write(fd, reply, sizeof(reply)) != sizeof(reply)) _exit(4);
             seq++;
             awaiting_ack = 1;
+#ifdef LAB_PANEL
+            scan.tuner = 0;
+#endif
             NOTE("LAB_COLD_REPLY");
         }
         /* A new Android system server can repeat the boot handshake
@@ -100,8 +119,7 @@ void _start(void) {
 #endif
             NOTE("LAB_DESKTOP_ON");
         }
-        /* Remember a powered desktop with FM1 as the previous source.
-         * No tuner, phone or audio output is attached. */
+        /* Remember a powered desktop with FM1 as the previous source. */
         if (frame[2] == 0xe0 && frame[3] == 1 && frame[4] == 5 &&
             frame[5] == (frame[1] ^ 0xe0 ^ 1 ^ 5)) {
             unsigned char reply[] = {0x16, seq, 0xe0, 4, 0x15, 1, 0, 0x81,
@@ -133,6 +151,7 @@ void _start(void) {
             NOTE("LAB_VOLUME_REPLY");
         }
 #ifdef LAB_PANEL
+        radio_input(fd, &seq, frame);
         /* Advertise the remembered display mode at startup and acknowledge
          * changes through Setup. The sensor is a separate car-info input. */
         if (frame[2] == 0xd8) {

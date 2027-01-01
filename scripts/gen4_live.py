@@ -86,7 +86,7 @@ class Window:
         self.motion = self.saved = 0
         self.ended = False
         self.drive = drive
-        root.title("Genesis   /   G45 navigation lab")
+        root.title("Genesis   /   E543 virtual head unit")
         root.resizable(False, False)
         root.configure(bg="#111820")
         root.protocol("WM_DELETE_WINDOW", self.stop)
@@ -119,6 +119,7 @@ class Window:
         self.screen.bind("<B1-Motion>", lambda e: self.pointer(live.MOVE, e))
         self.screen.bind("<ButtonRelease-1>", lambda e: self.pointer(live.UP, e))
         root.bind("<FocusOut>", self.release)
+        self.front_panel()
         if drive:
             self.drive_bar()
         bar = tk.Frame(root, bg="#111820", padx=14, pady=12)
@@ -136,6 +137,22 @@ class Window:
             tk.Button(bar, text="Open folder", command=lambda: os.startfile(self.folder),
                       bg="#233141", fg="white", **options).pack(side="right")
         self.poll()
+
+    def front_panel(self):
+        """Keep the physical shortcuts separate from the factory LCD."""
+        tk = self.tk
+        strip = tk.Frame(self.root, bg="#0a1016", padx=10, pady=8)
+        strip.pack(fill="x")
+        for col, (op, label) in enumerate(live.FRONT.items()):
+            strip.columnconfigure(col, weight=1)
+            button = tk.Button(strip, text=label, state="disabled", cursor="hand2",
+                               bg="#253444", activebackground="#445b72", relief="flat",
+                               fg="#99e6d6" if op == live.AV else "#f6f7fb", activeforeground="white",
+                               font=("Segoe UI", 10, "bold"), padx=8, pady=4,
+                               command=lambda op=op: self.button(op))
+            button.grid(row=0, column=col, sticky="ew",
+                        padx=(12 if op in (live.SEEK_DOWN, live.TUNE_DOWN) else 2, 2))
+            self.buttons.append(button)
 
     def drive_bar(self):
         tk = self.tk
@@ -265,7 +282,7 @@ class Window:
             self.screen.coords(self.progress, 220, 242, 220 + 3.6 * percent, 248)
             self.status.configure(text=info)
         elif time.monotonic() - self.saved > 5:
-            self.status.configure(text="Click to tap. Drag to swipe. Use Home or Map to switch views.")
+            self.status.configure(text="Click to tap. Drag to swipe. Radio and AUX are simulated and silent.")
         self.root.after(12 if self.raw is not None else 100, self.poll)
 
 

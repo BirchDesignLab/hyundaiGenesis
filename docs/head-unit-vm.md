@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-31 · The desktop viewer starts on factory Home.** The clock advances, the tiles respond and the [map preview shows edited roads](#home-screen-comparison). On a [simulated drive](#drive-on-factory-home) the original G45 preview follows a right turn and changes to night colors when the lights come on. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
+**2026-12-31 · The desktop viewer starts on factory Home.** The [Radio/Media tile](#radio-and-media-on-home) shows FM, AM or AUX beside the [moving G45 preview](#drive-on-factory-home). The [two-hour stock run](#two-hours-on-the-same-board) recorded an Android crash and recovery. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -60,14 +60,31 @@ The original edited report said `incomplete graphics probe`. A second thread wro
 
 One trial used a single emulated CPU to match the physical core count. Its first preview arrived after 230 seconds and the startup probe timed out. The desktop lab retains four emulated CPUs. These timings do not predict speed on the car’s Cortex-A8. [V]
 
+### Two hours on the same board
+
+We ran stock and then edited on revision `6cc3451`, before adding the simulated tuner. Each disposable guest had four virtual CPUs, the same services and SPI reader, 7,200 seconds from boot, one drive, one light cycle and the remaining time in Park. Both touch files stayed empty. Each check verified the manifest and all 680 payloads. Each guest issued 3,246 card reads and covered the complete Milk and Night files, including all 54 changed bytes in each of those edited skins. [V]
+
+| Card | Result | System servers | G45 starts | Home previews | Minute broadcasts |
+|---|---|---:|---:|---:|---:|
+| Stock | Crash and automatic recovery | 2 | 2 | 3,360 | 118 |
+| Edited | Completed uninterrupted | 1 | 1 | 3,390 | 120 |
+
+The stock `system_server` received `SIGSEGV` **1:08:12–1:08:13** after boot. By then G45 had delivered 1,909 previews and Android had logged 68 minute broadcasts. The replacement server's first preview arrived at **1:10:30–1:10:31**. It received 1,415 previews in total. The final Home map was on the correct street at 300 ft. The edited run's final map matched its parked daylight capture byte for byte. Both runs reached the time limit. A healthy final picture alone would have missed the stock failure. [V]
+
+As in the [earlier edited failure](#one-hour-home-test), the native stack included Dalvik's interpreter. In each log, ten later dumps placed the reported thread in `ITM_HSCANService$Stub.onTransact`. A worker exception followed during recovery. Replay now counts each sampled method under `serverCrashes[].laterThreadFrameCounts` up to the next server start. These later samples cannot identify the faulting operation. The stock failure shows that the palette changes are unnecessary for this crash pattern. Neither two-hour run logged radio service retries, HSCAN connection failures, failed SPI writes or the separate CarPlay volume exception. [V]
+
+Both drives reached all three checkpoints, peaked at 46.8 km/h and completed night and day. The stock report also flagged the gear sequence because the restarted service repeated the final Park and parking brake indications. The checker now evaluates transitions and retains every raw state. The crash, restart and exception still fail the run. [V]
+
 ### Repeat an unattended Home test
 
 Use the same [verified inputs](#repeat-locally) and run one session at a time. Both commands use the live board, Mesa and the desktop read-back path on Windows. They omit the Tk window and wait for the full report. Save the printed session path and exit code for each run.
 
 ```powershell
-python -I scripts/gen4_live.py "UPDATE" --stock --unattended --seconds 3600
-python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --unattended --seconds 3600
+python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 7200
+python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERIMENT/recipe.json --drive --unattended --seconds 7200
 ```
+
+Omit `--drive` for stationary Home. Use `--seconds 3600` for one hour. Current live builds include the tuner and leave AV off until user input.
 
 Inspect `report.json` in each private session. Under `observed.stability`, each server entry covers the interval from that process creation marker until the next. `serverCrashes` separately records the counts **before** the crash. `serverExits`, repeated starts and Java exceptions survive a successful recovery. A time pair gives the preceding and following guest clock samples in seconds since RTC boot. The parser uses the guest's named zone, skips ambiguous clock histories and leaves missing bounds null. The serial stream can drop or interleave messages.
 
@@ -129,7 +146,8 @@ The Windows PC ran Ubuntu 22.04 under WSL2. The first attempt with ARM user-mode
 | Android | The stock E543 root archive, original init, Zygote, Android 2.3.4 framework, package manager and read-only system image. A second in-memory archive describes the virtual board, temporary data and cache, serial log and launcher. |
 | Navigation | The installed `HKMC_Navi.apk`, matching optimized code and vendor libraries. The stock service starts in the background for the launcher preview. A normal MAIN/LAUNCHER intent can open `com.mnsoft.navi/.NaviApp`. The original navigation service and loader handle the card. |
 | Display | An 800 × 480 RGB565 framebuffer. The [board module](../scripts/gen4lab/vm/gralloc.c) exposes two software buffers through E543's generic allocator. SurfaceFlinger uses PixelFlinger. The optional Mesa driver provides the ES2 context for navigation. |
-| Interactive panel | A [desktop viewer](../scripts/gen4_live.py) displays the guest framebuffer. The [virtual touchscreen](../scripts/gen4lab/vm/touch.c) reports one contact through the guest kernel's input subsystem. The ordinary headless probe has no touchscreen. |
+| Interactive panel | A [desktop viewer](../scripts/gen4_live.py) displays the guest framebuffer. The [virtual input devices](../scripts/gen4lab/vm/touch.c) report one touch contact and fixed front panel keys through the guest kernel. The ordinary headless probe omits both. |
+| Radio/Media | The live board routes controller requests to an [in-memory tuner and AUX jack](../scripts/gen4lab/vm/radio.h). No sound or host audio devices. |
 | Drive inputs | Two optional guest-only streams carry receiver data and six allowed combinations of motion and illumination. No vehicle interface, physical GPS, phone, antenna or network connection. |
 | Storage | One read-only virtual system disk. The optional second disk is a 32,000,000,000-byte file with an MBR partition and FAT32. The board maps Android's external volume to that virtio device and requests a mount from stock `vold` during cold boot. No SD identity is supplied. |
 | Isolation | Bubblewrap separates the host filesystem and network. QEMU has no NIC, host drive, interactive console or monitor. The guest gets read-only disk files, and disposable RAM for writable state. The runner never edits the stock application, its checks, the original download or a physical card. |
@@ -237,13 +255,25 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 3. **Save frame** writes the displayed pixels as a PNG and a one-frame `.rgb565` file. On Windows, **Open folder** shows this session under `private/gen4/arm-lab/runs/live-…/`. Use `--frames 1 1` with the comparison command below for two manual captures.
 4. **Stop VM** or close the window to finish. The default limit is one hour after verification. Use `--seconds` for 90 to 7,200 seconds. Settings live only in this boot. The temporary data and overlay disappear on exit. Screenshots, touch coordinates, traces and logs stay private.
 
-The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A virtual serial port accepts bounded press, move and release events and four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh). There is no network listener, remote shell, desktop capture or host input device. The guest kernel creates a virtual `sec_touchscreen`. E543’s InputReader recognized this board profile. [V]
+The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A virtual serial port accepts bounded touch events, four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh) and eight short [front panel presses](../scripts/gen4lab/vm/touch.c). The guest registers `sec_touchscreen` and `FrontPanel` with E543’s InputReader. There is no network listener, remote shell, desktop capture or host input device. [V]
 
 In a stock run the native navigation touch handler received both the press and the release from the desktop viewer. Tapping **Menu → Map Display** exposed Heading Up, North Up, 3D Map and 3D Buildings. The magnifying glass opened the factory keyboard. On Home, **All Menus** opens the scrollable factory grid, **Places** opens search, and **My Menu** opens the shortcuts. Tap the preview to return to the full map. The separate toolbar buttons still work. [V]
 
 The launcher keeps output and build diagnostics in separate `live-…` logs. A Windows card error may also produce a `.readback.log`. After shutdown the session’s `report.json` records verification time, run name, service observations and per-skin coverage. Home requires a bound launcher, initialized navigation, a pixel request and preview delivery. A full-screen frame is only required in Map mode.
 
 Check `alarmOpened`, `alarmSet`, `alarmFired` and `minuteTicks` for scheduling. Allow time for a full minute. Check `phonePublished`, `bluetoothPhoneIdle` and `phoneIdle` for service readiness. The warning flags are `alarmDriverFallback`, `phoneStateException` and `audioVolumeException`. The last two audio fields `volumeExceptions` and `levelsAfterLastException` identify failed calls and later replies. The runner preserves earlier failures even when the screen opens. [V]
+
+### Radio and Media on Home
+
+1. Wait for the Home map. Tap **Radio/Media Off** to turn on FM 98.7. Tap the frequency to open the full factory radio. Allow a few seconds for the dial to load before selecting a preset. **Home** returns to the two tiles.
+2. Use **Tune −/+** for individual steps or **Seek −/+** for the next simulated signal, even on Home. On the radio screen, drag the dial, select **AM** or **FM**, or tap a preset. Hold a preset for about two seconds to store the station for this boot. **Scan** visits each signal for five seconds. Tap it again to keep the current station.
+3. Press **Media** below the display, then **Home**. The factory AUX tile reads “External Device Connected.” Tap it to reopen AUX. **Radio** returns to the tuner. **AV** toggles power. Tapping the off tile again restores the last source.
+
+The [virtual tuner](../scripts/gen4lab/vm/radio.h) answers controller requests inside the live board. E543's original launcher, radio and AUX apps draw everything on the LCD. The two bands have separate station lists and twelve presets each. The simulated AUX jack always has a cable connected. The lab provides no audio, RF reception, HD, satellite, USB music or Bluetooth playback. A new guest resets both bands and starts with AV off.
+
+Before these replies, a tap enabled AV but left the tile on “Off” with repeated unanswered status requests. On stock, a complete scan visited ten simulated FM signals, wrapped from 107.9 to 87.7 and returned to preset three at 98.1. Tune stepped AM from 1400 to 1410 kHz. With AV off, the settled Home frame matched the earlier stock baseline at every pixel from row 75 down, both before and after using the radio. [V]
+
+During the edited drive, Home showed FM 100.1 through the turn, FM 104.1 with the lights on, then AUX through the return to daylight. AM preset four displayed 1400 kHz. After parking we stored FM 103.9 in preset six, selected another station, recalled six and confirmed 103.9 on Home. `report.json` under `observed.radio` separates controller replies from launcher updates while AV is on. Inspect the private frames to verify the visible result. [V]
 
 ### Changing map colors
 
@@ -316,7 +346,15 @@ For the graphics experiment, run one VM at a time and allow a longer time budget
 
 Run the standalone software renderer test with `python3 -I tests/mesa_smoke.py`. It draws a green indexed triangle, reads the entire image back and checks the coverage and GL error state. It requires the Ubuntu lab but no firmware.
 
-The [controller smoke test](../tests/controller_smoke.c) uses in-memory inputs and no guest firmware or hardware. Run it on Linux with `cc -std=c11 -ffreestanding -Wall -Wextra -Werror -O2 tests/controller_smoke.c -o /tmp/gen4-controller-smoke && /tmp/gen4-controller-smoke`.
+The [controller](../tests/controller_smoke.c), [radio](../tests/radio_smoke.c) and [alarm](../tests/alarm_smoke.c) smoke tests use in-memory inputs without guest firmware or hardware. Run them on Linux.
+
+```bash
+for name in controller radio alarm
+do
+    cc -std=c11 -ffreestanding -Wall -Wextra -Werror -O2 "tests/${name}_smoke.c" -o "/tmp/gen4-$name-smoke" || exit 1
+    "/tmp/gen4-$name-smoke" || exit 1
+done
+```
 
 To check the [same roads and palette](compatibility.md#a-visible-test-for-an-actual-g45-capture), first verify that the PNGs show the same scale and street geometry. Run the [pixel comparison](../scripts/gen4_compare_panels.py) on the corresponding raw frames. Its default rectangle excludes the clock and menu bars. The tool reduces recipe colors to RGB565, counts exact transitions at the same coordinates and merges duplicate color pairs.
 
