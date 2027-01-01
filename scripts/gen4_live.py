@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import host, live, media, panel
+from gen4lab.vm import board, host, live, media, panel
 
 
 def mounted(path):
@@ -37,6 +37,8 @@ def command(args, key):
         cmd.append("--unattended")
     if args.drive:
         cmd.append("--drive")
+    if args.dalvik != "factory":
+        cmd += ["--dalvik", args.dalvik]
     if args.reference:
         cmd += ["--reference", path(args.reference.resolve())]
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
@@ -298,6 +300,7 @@ def main():
     parser.add_argument("--seconds", type=int, default=3600, help="90–7200, excluding verification")
     parser.add_argument("--unattended", action="store_true",
                         help="leave Home untouched, skip Tk and wait for the full report and exit code")
+    parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--drive", action="store_true",
                         help="add simulated GPS, gear and lights. With --unattended run the drive automatically")
     args = parser.parse_args()
@@ -336,7 +339,10 @@ def main():
                 print("Missing report. Check the private build and read-back logs.", file=sys.stderr)
                 return result or 3
             return result
-        Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card", args.drive)
+        label = "Edited roads" if args.recipe else "Stock card"
+        if args.dalvik != "factory":
+            label += " / " + args.dalvik
+        Window(tk, root, folder, process, label, args.drive)
         root.mainloop()
     finally:
         if process.poll() is None:

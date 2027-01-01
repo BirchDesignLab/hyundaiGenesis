@@ -2,6 +2,14 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2026-12-31 · Separating Android restarts from map changes
+
+- Pushed the workbench to [PR #3](https://github.com/BirchDesignLab/hyundaiGenesis/pull/3). [The two-hour runs](docs/head-unit-vm.md#what-the-two-hours-measure) each included 64 GPS fixes in Drive and a long parked interval. The Android system was identical. The edited guest read two skins containing 108 of the 216 changed palette bytes. A stock failure establishes that this virtual board can crash without those changes. One run per card cannot measure their effect on reliability.
+- [Compared the two late crashes](docs/head-unit-vm.md#following-the-android-crash) with five uninterrupted controls. Both faults were in Dalvik at different locations. Later samples of both threads showed telematics dispatch. The earlier edited log had GPS and dispatch exceptions immediately before its crash. Stock had them only after recovery. Map previews and GPS messages continued at similar rates through the last minute before each failure.
+- The report now separates the native frame, later thread samples and the preceding minute. It assigns telematics exceptions to the correct system server period and flags them even if the guest stays up. Added temporary [Dalvik diagnostic settings](docs/head-unit-vm.md#repeat-an-unattended-home-test) with guest read-back. Normal launches keep the factory settings.
+- Stock drives with the factory settings, interpreter and earlier compilation request all reached the three checkpoints and completed the light cycle. The 225–500 second runs ended before either known failure time. Verification covered 155 Python tests on Linux, 154 on Windows with one Linux-only skip, 12 Node tests and the alarm, controller, radio and Mesa smoke tests. The private handoff links the time comparison and raw evidence. No real unit, card or updater access.
+- Next, hold the stock card and drive fixed in longer comparisons of normal execution and the interpreter. A clean short drive only confirms the setup. The cause remains open.
+
 ## 2026-12-31 · Two-hour Home tests and the factory radio
 
 - Ran [two hours per card](docs/head-unit-vm.md#two-hours-on-the-same-board) on the same four-CPU revision `6cc3451`, stock then edited. Both drives reached all three checkpoints, returned to Park and cycled the lights. Both sessions ran to the limit without a tap. Stock logged 3,360 previews and 118 minute broadcasts. Edited logged 3,390 and 120 with one system server throughout.

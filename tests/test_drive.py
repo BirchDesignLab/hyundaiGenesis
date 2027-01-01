@@ -168,6 +168,11 @@ class DriveTests(unittest.TestCase):
                 self.assertEqual(state.recv(1), bytes([value]))
             lab.tick(3600, b"later")
             self.assertEqual(lab.epochs, 121)
+            counts = lab.report("")
+            self.assertEqual(counts["fixesSent"], 121)
+            self.assertEqual(counts["fixesInDrive"], 64)
+            self.assertGreater(counts["movingFixes"], 0)
+            self.assertLess(counts["movingFixes"], counts["fixesInDrive"])
             last = gen4_live.last_fix(folder)
             self.assertEqual((last["gear"], last["mph"], last["lights"]), ("P", 0, False))
 

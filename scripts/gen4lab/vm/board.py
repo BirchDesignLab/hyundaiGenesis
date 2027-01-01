@@ -6,6 +6,10 @@ import struct
 
 
 HERE = Path(__file__).resolve().parent
+DALVIK = {"factory": "", "interpreter": "dalvik.vm.execution-mode int:fast",
+          "jit20": "dalvik.vm.extra-opts -Xjitthreshold:20"}
+DALVIK_HELP = ("keep E543 defaults, use the fast interpreter without JIT, "
+               "or request earlier compilation at threshold 20 for diagnosis")
 HARDWARE = ("alsa.ibox", "gps.ibox", "gralloc.default", "gralloc.imx5x",
             "lights.ibox", "overlay.imx5x")
 VIRTUAL_SD = "/devices/a003e00.virtio_mmio/virtio31/block/vdb"
@@ -69,7 +73,7 @@ def entry(name, data, index, mode=0o100644):
 
 
 def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=None, touch=None, start="map",
-              drive=False):
+              drive=False, dalvik="factory"):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if start not in ("home", "map") or (start == "home" and touch is None):
         raise ValueError("expected a live Home session or the map probe")
@@ -89,6 +93,12 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
     files.append(("labhw/gralloc.virt.so", driver, 0o100755))
     config = (HERE / "init.virt.rc").read_text(encoding="ascii")
+    if dalvik not in DALVIK:
+        raise ValueError("unknown Dalvik configuration")
+    if DALVIK[dalvik]:
+        # The stock boot action can start Zygote before the board's boot
+        # action. Set the diagnostic mode during the earlier filesystem stage.
+        config = config.replace("on fs\n", f"on fs\n    setprop {DALVIK[dalvik]}\n")
     if drive:
         # G45 opens its own serial receiver. Neither Android's location
         # provider nor a privileged app on the system image is needed.

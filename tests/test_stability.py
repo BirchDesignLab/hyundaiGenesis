@@ -8,7 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_live
 import gen4_vm
-from gen4lab.vm import stability
+from gen4lab.vm import board, stability
 
 
 BOOT = "setting system clock to 2026-12-31 23:59:00 UTC (0)\nTimeZone=UTC\n"
@@ -23,6 +23,81 @@ def clock(second):
 
 
 class StabilityTests(unittest.TestCase):
+    def test_runtime_settings_are_temporary_and_allowlisted(self):
+        so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
+        exe = so[:16] + b"\x02\0\x28\0"
+
+        def archive(mode):
+            return board.additions(so, exe, exe, exe, exe, dalvik=mode)
+
+        self.assertNotIn(b"setprop dalvik.", archive("factory"))
+        self.assertIn(b"on fs\n    setprop dalvik.vm.execution-mode int:fast\n", archive("interpreter"))
+        self.assertIn(b"on fs\n    setprop dalvik.vm.extra-opts -Xjitthreshold:20\n", archive("jit20"))
+        with self.assertRaises(ValueError):
+            archive("custom")
+
+    def test_runtime_request_needs_independent_evidence(self):
+        marker = "LAB_DALVIK_MODE=int:fast\n"
+        jit = "dalvikvm JIT started for system_server\n"
+        earlier = "LAB_JIT_THRESHOLD_20\n"
+        seen = stability.runtime_observed
+        self.assertTrue(seen(stability.summarize(""), "factory"))
+        self.assertFalse(seen(stability.summarize(""), "interpreter"))
+        self.assertTrue(seen(stability.summarize(marker * 3), "interpreter"))
+        self.assertFalse(seen(stability.summarize(marker + jit), "interpreter"))
+        self.assertFalse(seen(stability.summarize(earlier), "jit20"))
+        self.assertFalse(seen(stability.summarize(jit), "jit20"))
+        self.assertFalse(seen(stability.summarize(jit + earlier + marker), "jit20"))
+        self.assertTrue(seen(stability.summarize(jit + earlier), "jit20"))
+
+    def test_binder_exceptions_are_scoped_to_the_recorded_server_period(self):
+        remote = ("JavaBinder *** Uncaught remote exception!  (test)\n"
+                  "java.lang.ArrayIndexOutOfBoundsException\n"
+                  " at test.ITM_HSCANService$Stub.onTransact(ITM_HSCANService.java:39)\n")
+        caller = ("System.err java.lang.NullPointerException  System.err  at "
+                  "android.os.Parcel.readException(Parcel.java:1328)  System.err  at "
+                  "test.ITM_HSCANService$Stub$Proxy.setLastGpsData(ITM_HSCANService.java:3289)\n")
+        unrelated = (remote.replace("ITM_HSCANService", "Other") + caller.replace("setLastGpsData", "other")
+                     + caller.replace("java.lang.NullPointerException", "android.os.DeadObjectException"))
+        first = BOOT + SERVER + clock(43) + caller + clock(44)
+        history = stability.summarize(first + SERVER + clock(67) + remote + clock(68) + unrelated)
+        self.assertEqual(history["hscanExceptions"], [
+            {"kind": "setLastGpsDataNull", "at": [43, 44], "serverPeriod": 1},
+            {"kind": "onTransactBounds", "at": [67, 68], "serverPeriod": 2},
+        ])
+        self.assertIn("HSCAN Binder exception recorded", stability.home_warnings(
+            stability.summarize(first), 60, True, 0))
+        self.assertFalse(stability.summarize(unrelated)["hscanExceptions"])
+
+    def test_fault_and_later_java_frames_remain_separate(self):
+        log = (SERVER + "DEBUG pid: 42, tid: 133  >>> system_server <<<\n"
+               "DEBUG #00  pc 00012345  /system/lib/libdvm.so (example)\n"
+               "dalvikvm | sysTid=133 nice=0\nstats\n  dalvikvm  at example.run(Example.java:~39)\n")
+        fault = stability.summarize(log)["serverCrashes"][0]
+        self.assertEqual(fault["nativeFrame"], {"library": "libdvm.so", "offset": "00012345"})
+        self.assertEqual(fault["laterThreadLocations"], {"example.run:~39": 1})
+        other = stability.summarize(">>> system_server <<<\n>>> another.process <<<\n"
+                                    "#00 pc 00000001 /system/lib/libdvm.so")
+        self.assertNotIn("nativeFrame", other["serverCrashes"][0])
+
+    def test_crash_window_needs_a_minute_on_one_server_with_a_continuous_clock(self):
+        updates = stability.PREVIEW + "\n" + stability.GPS_UPDATE + "\n"
+        ticks = "".join(clock(t) + updates for t in range(20, 90))
+        crash = ">>> system_server <<<\n"
+
+        def evidence(interval, after=clock(91)):
+            return stability.summarize(BOOT + SERVER + interval + crash + after + updates)["serverCrashes"][0]
+
+        fault = evidence(ticks + clock(90))
+        self.assertEqual(fault["precedingMinute"],
+                         {"gpsUpdateMessages": 60, "previews": 60, "hscanExceptions": 0})
+        self.assertEqual(fault["previewsBefore"], 70)
+        self.assertNotIn("precedingMinute", evidence(ticks.replace(clock(60), SERVER)))
+        self.assertNotIn("precedingMinute", evidence(ticks.replace(clock(60), "").replace(clock(61), "")))
+        self.assertNotIn("precedingMinute", evidence(ticks.replace(clock(29), "")))
+        self.assertNotIn("precedingMinute", evidence(ticks, ""))
+        self.assertNotIn("precedingMinute", evidence(ticks, clock(120)))
+
     def test_launcher_binding_can_be_interleaved_on_the_shared_uart(self):
         start = "Launcher startBinding\n"
         end = "Launcher AnotherService reading map files finishBindingItems"
@@ -134,7 +209,7 @@ class StabilityTests(unittest.TestCase):
         self.assertIn("gap over 90s in logged minutes", stability.home_warnings(history, 210, True, 0))
 
     def test_unattended_preserves_worker_status_and_does_not_open_a_window(self):
-        command = ["gen4_live.py", "update", "--stock", "--unattended"]
+        command = ["gen4_live.py", "update", "--stock", "--unattended", "--dalvik", "interpreter"]
         with tempfile.TemporaryDirectory() as tmp, patch.object(gen4_live.host, "LAB", Path(tmp).resolve()), \
                 patch.object(sys, "argv", command), patch.object(gen4_live, "Window") as window, \
                 patch.object(gen4_live.subprocess, "Popen") as popen, patch("builtins.print"):
@@ -150,4 +225,6 @@ class StabilityTests(unittest.TestCase):
             worker.wait.side_effect = finish
             self.assertEqual(gen4_live.main(), 3)
             self.assertIn("--unattended", popen.call_args.args[0])
+            args = popen.call_args.args[0]
+            self.assertEqual(args[args.index("--dalvik")+1], "interpreter")
             window.assert_not_called()

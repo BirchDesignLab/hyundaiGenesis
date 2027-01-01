@@ -12,6 +12,10 @@ for sec in $ticks
 do
     sleep $sec
     echo LAB_STATE_$sec
+    echo LAB_DALVIK_MODE=$(getprop dalvik.vm.execution-mode)
+    case "$(getprop dalvik.vm.extra-opts)" in
+        -Xjitthreshold:20) echo LAB_JIT_THRESHOLD_20 ;;
+    esac
     echo Product=$(getprop ro.build.product)
     echo TimeZone=$(getprop persist.sys.timezone)
     echo Zygote=$(getprop init.svc.zygote)

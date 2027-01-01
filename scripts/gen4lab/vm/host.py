@@ -192,14 +192,15 @@ def log_pipe(path, observe=None):
 
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
-         start="map", clock_offset=None, drive=None):
+         start="map", clock_offset=None, drive=None, dalvik="factory"):
     device_tree(run)
     devices = peripherals(run, mesa, session is not None, drive is not None)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
-    extra = board.additions(**devices, fstab=fstab, home=home, start=start, drive=drive is not None)
+    extra = board.additions(**devices, fstab=fstab, home=home, start=start, drive=drive is not None,
+                            dalvik=dalvik)
     (run / "boot.cpio").write_bytes(ramdisk + extra)
     with (log_pipe(log, drive.observe if drive else None) as output, log_pipe(log.with_suffix(".reads")) as reads,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):

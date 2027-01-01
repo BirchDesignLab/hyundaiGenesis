@@ -249,8 +249,11 @@ def main():
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--drive", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
+    if args.dalvik != "factory" and (args.build_card or args.verify_card):
+        parser.error("--dalvik requires a VM boot")
     if (args.unattended or args.drive) and (not args.live or args.start != "home"):
         parser.error("the drive and unattended tests require a live Home session")
     if not args.live and args.start == "home":
@@ -322,11 +325,12 @@ def main():
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
-                                clock_offset=clock_offset, drive=trip)
+                                clock_offset=clock_offset, drive=trip, dalvik=args.dalvik)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         if trip:
             trip.save_images()
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
+                  "dalvikRequested": args.dalvik,
                   "budgetSeconds": args.seconds,
                   "observed": observations(log.read_bytes(), trip)}
         observed = result["observed"]
@@ -373,6 +377,10 @@ def main():
             result["status"] = "startup observed with a phone or alarm warning"
         elif history["javaFailures"] or observed["appNotResponding"]:
             result["status"] = "Android application failure observed"
+        elif history["hscanExceptions"]:
+            result["status"] = "telematics Binder exception observed"
+        elif not stability.runtime_observed(history, args.dalvik):
+            result["status"] = "Dalvik diagnostic setting unconfirmed"
         elif result.get("homeWarnings"):
             result["status"] = "incomplete unattended Home test"
         else:

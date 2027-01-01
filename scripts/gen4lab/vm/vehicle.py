@@ -26,6 +26,7 @@ class Vehicle:
         self.lamps = False
         self.last_state = None
         self.epochs = 0
+        self.in_drive = self.moving = 0
         self.captures = []
 
     def connect(self, stack, folder):
@@ -87,6 +88,8 @@ class Vehicle:
         utc = datetime.fromtimestamp(time.time() + self.offset, timezone.utc)
         self.gps.sendall(drive.receiver(fix, utc))
         self.epochs += 1
+        self.in_drive += gear != 0
+        self.moving += gear == 2
         record = dict(utc=utc.isoformat(timespec="seconds"), ready=self.preview is not None,
                       elapsed=round(elapsed, 2), phase=fix.phase, gear=fix.gear, lights=self.lamps,
                       latitude=round(fix.latitude, 7), longitude=round(fix.longitude, 7),
@@ -127,7 +130,8 @@ class Vehicle:
             "Dposition status changed to : 0")[0]
         motion = r"Driving staus changed to : (true|false)"
         return {
-            "fixesSent": self.epochs, "serialOpenFailed": "/dev/ttyGPS1 open failed" in log,
+            "fixesSent": self.epochs, "fixesInDrive": self.in_drive, "movingFixes": self.moving,
+            "serialOpenFailed": "/dev/ttyGPS1 open failed" in log,
             "serialConnected": "[GPS Open] Port Connect Success!!" in log,
             "positionsReported": len(positions), "distinctPositions": len(set(positions)),
             "peakDisplayKph": max((sample[3] for sample in samples), default=0) / 10,

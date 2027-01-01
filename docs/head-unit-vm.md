@@ -75,6 +75,36 @@ As in the [earlier edited failure](#one-hour-home-test), the native stack includ
 
 Both drives reached all three checkpoints, peaked at 46.8 km/h and completed night and day. The stock report also flagged the gear sequence because the restarted service repeated the final Park and parking brake indications. The checker now evaluates transitions and retains every raw state. The crash, restart and exception still fail the run. [V]
 
+### What the two hours measure
+
+The long test checks whether this **virtual board** can keep Android, the clock and the G45 preview running and recover from a restart. Both late crashes occurred well beyond the normal startup check. It also gives the workbench a stock control for changes to the virtual card. [V]
+
+The paired test used the same read-only E543 system image both times. The edited card differs by 216 palette bytes across four navigation skins. Only Milk and Night were read in these runs. Neither the Android runtime nor the telematics service changed between cards. The comparison cannot establish an effect on the failure rate from one run per card. [V]
+
+Each run sent 64 one-second fixes in Drive, 56 with nonzero displayed input speed. Stock sent 7,151 fixes in total and edited sent 7,149. The rest of the test exercised a parked unit with background services still active. The test covered no button presses, route guidance, sustained driving or audio playback. The car runs E483 on a different CPU and kernel. No result here establishes reliability in the car. [V]
+
+Use a short drive to check visible changes. A 240-second budget usually covers startup, the route and the light cycle on the lab PC. Allow extra time for slower configurations. For an intermittent failure, hold the virtual card fixed and change one board setting at a time. Use longer tests for late failures, and compare stock with edited on the same board when investigating a card effect.
+
+### Following the Android crash
+
+Both late incidents include a native fault inside `libdvm.so`, at different module offsets. Both have later samples of the affected thread in the telematics service's Binder dispatcher. The approximate Java locations also differ. Three older startup failures share a third Dalvik offset, with the audio service dispatcher in two of those later traces. Grouping every Android restart as one failure would obscure these differences. [V]
+
+| Serial evidence | Earlier edited hour, stationary | Stock two hours | Edited two hours |
+|---|---|---|---|
+| Native system server fault | 41:49–50 | 1:08:12–13 | None observed |
+| Map previews in the minute before the fault | 29 | 28 | 29 at both corresponding times |
+| GPS update messages in that minute | 54 | 53 | 53 and 51 at the corresponding times |
+| Null pointer reported to `setLastGpsData` | 41:36–37 | Six, all after restart | None observed |
+| Array bounds exception in `ITM_HSCANService` dispatch | 41:48–49 | Three, all after restart | None observed |
+
+The stock exceptions started at 1:58:48–49, long after the replacement server started. Neither failing minute logged a low-memory kill or an out-of-memory error. Neither exception was present in the other four one-hour control logs. The earlier edited guest had no simulated drive. Both local copies of the telematics dispatcher map the bounds exception's reported line to a switch. Neither contains a direct array access. The trace could be imprecise. These observations narrow the investigation to a recurring service path. They do not identify the exact failing call or prove a compiler, GPS, memory or emulator defect. [V]
+
+`observed.stability.hscanExceptions` reports each matched caller or dispatcher exception with time bounds and the ordinal of the system server period. Zero means no server start was seen yet. A caller exception requires the Parcel read stack. A dispatcher exception requires the remote exception header and the matching method. A later dead-object message during recovery cannot satisfy either check. The unattended runner flags these exceptions even if Android stays up.
+
+`serverCrashes[].nativeFrame` records the first native library and relative offset when present. `laterThreadLocations` keeps the subsequent Java samples separate. `precedingMinute` requires a clock sample 60 seconds before the last pre-crash tick, clock gaps of at most two seconds, a nearby following sample and the same server period. GPS message counts indicate activity only.
+
+The drive report separates fixes sent by the PC from map positions reported by the guest. `fixesInDrive` includes stops in Drive. `movingFixes` uses the controller's motion threshold of 0.1 m/s. The first fix while accelerating can show a positive speed in the rounded telemetry before reaching that threshold.
+
 ### Repeat an unattended Home test
 
 Use the same [verified inputs](#repeat-locally) and run one session at a time. Both commands use the live board, Mesa and the desktop read-back path on Windows. They omit the Tk window and wait for the full report. Save the printed session path and exit code for each run.
@@ -85,6 +115,17 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 ```
 
 Omit `--drive` for stationary Home. Use `--seconds 3600` for one hour. Current live builds include the tuner and leave AV off until user input.
+
+For a runtime comparison keep the same stock input, time budget and drive, and change only `--dalvik`. The default, `factory`, leaves E543's runtime settings alone. The diagnostic modes change a temporary boot property before Android starts its apps. They affect the whole guest and can change boot time or scheduling.
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 225 --dalvik factory
+python -I scripts/gen4_live.py "UPDATE" --stock --drive --unattended --seconds 225 --dalvik interpreter
+```
+
+`interpreter` requests `int:fast`, the fast interpreter option in [Android's runtime startup code](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/froyo/core/jni/AndroidRuntime.cpp#562). The report checks for that property and the absence of a system server JIT startup message. `jit20` requests a compilation threshold of 20. The report checks for the threshold property and a JIT startup message. This cannot prove which methods were compiled. The [Gingerbread ARM interpreter](https://android.googlesource.com/platform/dalvik-snapshot/%2B/refs/heads/gingerbread/vm/mterp/out/InterpAsm-armv5te.S) provides a reference for dispatch. Upstream code alone cannot identify the fault in a vendor build.
+
+The first stock checks all reached the three checkpoints, switched to Night and back and kept one system server. The 225-second factory run received its first preview at 47–48 seconds, the 225-second interpreter pilot at 89–90 seconds and the 500-second `jit20` pilot at 53–54 seconds. Only the interpreter pilot had no logged system server JIT start. All three finished well before either known late crash. These runs check configuration and basic functionality. They leave the cause open. [V]
 
 Inspect `report.json` in each private session. Under `observed.stability`, each server entry covers the interval from that process creation marker until the next. `serverCrashes` separately records the counts **before** the crash. `serverExits`, repeated starts and Java exceptions survive a successful recovery. A time pair gives the preceding and following guest clock samples in seconds since RTC boot. The parser uses the guest's named zone, skips ambiguous clock histories and leaves missing bounds null. The serial stream can drop or interleave messages.
 

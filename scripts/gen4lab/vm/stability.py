@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 PREVIEW = "send completed navi widget image to Launcher"
+GPS_UPDATE = "@@GIS@@setGPSData"
 TICK = "BroadcastReceiver action: android.intent.action.TIME_TICK"
 MINUTE = "PowerOffService " + TICK
 START = re.compile(r"System server process (\d{1,8}) has been created")
@@ -67,17 +68,43 @@ def crash_detail(log, pos, end):
     header = re.search(r"pid: (\d+), tid: (\d+) +$", log[max(0, pos-80):pos])
     signal = re.search(r"signal \d+ \((SIG[A-Z]+)\)", log[pos:min(end, pos+220)])
     detail = {"signal": signal[1] if signal else None}
+    # debuggerd gives a module-relative PC. Keep it separate from the later
+    # Java stack samples and never borrow frames from another crash.
+    head = log[pos+len(CRASH):min(end, pos+8192)].partition(">>> ")[0]
+    native = re.search(r"#00 +pc +([0-9a-f]{8}) +/system/lib/([\w.-]+\.so)\b", head)
+    if native:
+        detail["nativeFrame"] = {"library": native[2], "offset": native[1]}
     if header:
         detail.update(pid=int(header[1]), tid=int(header[2]))
         thread = re.compile(r"sysTid=" + header[2] + r"\b[^\n]{0,180}\n[^\n]{0,180}\n"
-                            r" +dalvikvm +at ([\w.$]+)\(")
+                            r" +dalvikvm +at ([\w.$]+)\((?:[\w$]+\.java:(~?-?\d+)\))?")
         # Keep the first frame for older readers. Count each later sample,
         # including different frames, without extending past a restart.
-        frames = Counter(m[1] for m in thread.finditer(log, pos, end))
+        frames, locations = Counter(), Counter()
+        for m in thread.finditer(log, pos, end):
+            frames[m[1]] += 1
+            if m[2]:
+                locations[f"{m[1]}:{m[2]}"] += 1
         if frames:
             detail["laterThreadFrame"] = next(iter(frames))
             detail["laterThreadFrameCounts"] = dict(frames)
+        if locations:
+            detail["laterThreadLocations"] = dict(locations)
     return detail
+
+
+def hscan_exceptions(log):
+    """Match complete Binder stack fragments, excluding later dead-object noise."""
+    # The remote stub and its caller are separate observations. The
+    # dispatch stack alone cannot identify the requested operation.
+    remote = re.compile(r"Uncaught remote exception![^\n]{0,110}\n"
+                        r"java\.lang\.ArrayIndexOutOfBoundsException\s+at "
+                        r"[\w.]+\.ITM_HSCANService\$Stub\.onTransact\(ITM_HSCANService\.java:\d+\)")
+    proxy = re.compile(r"java\.lang\.NullPointerException"
+                       r"(?:\s+System\.err\s+at android\.os\.Parcel\.readException\(Parcel\.java:\d+\)){1,2}"
+                       r"\s+System\.err\s+at [\w.]+\.ITM_HSCANService\$Stub\$Proxy\.setLastGpsData\(")
+    return sorted([(m.start(), "onTransactBounds") for m in remote.finditer(log)] +
+                  [(m.start(), "setLastGpsDataNull") for m in proxy.finditer(log)])
 
 
 def minute_events(log):
@@ -108,6 +135,8 @@ def summarize(log):
                 "last": times[-1] if times else None, "longestGapAtLeast": max([0, *gaps]) if gaps else None}
 
     starts = list(START.finditer(log))
+    start_positions = [m.start() for m in starts]
+    events = hscan_exceptions(log)
     previews = [m.start() for m in re.finditer(PREVIEW, log)]
     minutes = minute_events(log)
     periods = []
@@ -117,6 +146,7 @@ def summarize(log):
         periods.append({
             "pid": int(start[1]), "started": bounds(first),
             "previews": activity(previews, first, end), "minutes": activity(minutes, first, end),
+            "gpsUpdateMessages": log.count(GPS_UPDATE, first, end),
             "coldReplies": log.count("LAB_COLD_REPLY", first, end),
             "supplyOn": log.count("LAB_DESKTOP_ON", first, end),
             "lastPowerReplies": log.count("LAB_DESKTOP_REPLY", first, end),
@@ -126,14 +156,37 @@ def summarize(log):
     failures = []
     for crash in re.finditer(CRASH, log):
         pos = crash.start()
-        end = next((s.start() for s in starts if s.start() > pos), len(log))
-        failures.append({"at": bounds(pos), **crash_detail(log, pos, end),
-                         "previewsBefore": bisect_left(previews, pos),
-                         "minutesBefore": bisect_left(minutes, pos)})
+        period = bisect_left(start_positions, pos)
+        end = start_positions[period] if period < len(starts) else len(log)
+        fault = {"at": bounds(pos), **crash_detail(log, pos, end),
+                 "previewsBefore": bisect_left(previews, pos),
+                 "minutesBefore": bisect_left(minutes, pos)}
+        # Only compare complete clock windows inside the same server.
+        # This counts observed messages, not successful GPS transactions.
+        last, following = fault["at"]
+        if (period and last is not None and last >= 60
+                and following is not None and following - last <= 2):
+            first = bisect_left(seconds, last - 60)
+            window = seconds[first:bisect_left(positions, pos)]
+            if (window and window[0] == last - 60 and positions[first] >= start_positions[period-1]
+                    and all(b-a <= 2 for a, b in zip(window, window[1:]))):
+                begin = positions[first]
+                fault["precedingMinute"] = {
+                    "previews": log.count(PREVIEW, begin, pos),
+                    "gpsUpdateMessages": log.count(GPS_UPDATE, begin, pos),
+                    "hscanExceptions": sum(begin <= offset < pos for offset, _ in events),
+                }
+        failures.append(fault)
     entries = log.count("Entered the Android system server!")
     exits = [{"pid": int(m[1]), "at": bounds(m.start())} for m in EXIT.finditer(log)]
     return {
         "clock": info, "servers": periods, "serverEntries": entries, "serverExits": exits,
+        "dalvikModes": sorted(set(re.findall(r"LAB_DALVIK_MODE=(int:\w+)\b", log))),
+        "jitThreshold20Property": "LAB_JIT_THRESHOLD_20" in log,
+        "systemServerJitStarts": log.count("JIT started for system_server"),
+        "hscanExceptions": [{"at": bounds(pos), "kind": kind,
+                             "serverPeriod": bisect_left(start_positions, pos)}
+                            for pos, kind in events],
         "serverRestarted": max(len(starts), entries) > 1, "serverCrashes": failures,
         "navigationStarts": log.count("Start proc com.mnsoft.navi "),
         "previews": len(previews), "minutes": len(minutes),
@@ -154,6 +207,17 @@ def summarize(log):
     }
 
 
+def runtime_observed(history, requested):
+    """Read-back checks for diagnostic boots. A property alone cannot prove compilation."""
+    if requested == "interpreter":
+        return (history["dalvikModes"] == ["int:fast"] and not history["jitThreshold20Property"]
+                and history["systemServerJitStarts"] == 0)
+    if requested == "jit20":
+        return (history["jitThreshold20Property"] and history["systemServerJitStarts"] > 0
+                and history["dalvikModes"] in ([], ["int:jit"]))
+    return requested == "factory"
+
+
 def home_warnings(history, budget, expired, input_bytes):
     """Check unattended Home continuity, with or without a simulated drive."""
     warnings = []
@@ -167,6 +231,8 @@ def home_warnings(history, budget, expired, input_bytes):
         warnings.append("system server interrupted")
     if history["javaFailures"] or history["volumeExceptions"]:
         warnings.append("application exception recorded")
+    if history.get("hscanExceptions"):
+        warnings.append("HSCAN Binder exception recorded")
     if (history["clock"]["lastSecond"] or 0) < budget - 15:
         warnings.append("guest clock missing near the end")
     if history["servers"]:
