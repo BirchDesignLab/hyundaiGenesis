@@ -167,6 +167,30 @@ python -I scripts/gen4lab/vm/stability.py --binder private/gen4/arm-lab/runs/gue
 
 For a native system server crash, `crashThreads` preserves the last twelve requests received by the affected thread before a matching signal. The signal must match the TID and type and fall within five seconds of the serial time bracket. A missing match leaves `lastObservedWithoutSignal` separate. That list can include later activity. Review `binderWarnings` for missing, dropped or incomplete trace data. Older sessions without a trace cannot supply this evidence.
 
+### Traced stock failure
+
+On 2027-01-01 we repeated the mostly parked workload on `38d4853`. The stock run reached its time limit and **failed**. The four-CPU board ran factory Dalvik, with one JIT start in each system server. It completed the 495 m drive, all three checkpoints, the return to Park and a light cycle. AV stayed off and the panel received no input. [V]
+
+```powershell
+python -I scripts/gen4_live.py "UPDATE" --stock --start home --drive --unattended --seconds 7200 --dalvik factory --trace-binder
+```
+
+The VM verified 680 stock payloads. The system image, kernel, QEMU and controller binaries matched the [earlier factory run](#stock-home-under-two-dalvik-modes). Both made the same 3,246 card requests by sector, size and count. Their order differed. The two boots had different raw device trees and this one added tracing. All 7,146 GPS fixes used consecutive simulated seconds even as the host wall clock ended 187 seconds behind. [V]
+
+| Time since the guest read its RTC | Observation |
+|---|---|
+| 51:04–51:53 | Four null pointer exceptions reading replies to `setLastGpsData` and one array bounds exception in HSCAN dispatch. |
+| 52:09–10 | `system_server` received SIGSEGV. The top frame was in Dalvik's `dvmInterpretDbg`. |
+| 55:10–11 | First Home preview after the automatic restart. A separate telematics worker exception occurred during recovery. |
+| 1:47:44–45 | Last of 3,012 Home previews. Clock messages stopped too. |
+| 1:59:54 | G45 still logged a timestamp. The panel remained frozen until shutdown. |
+
+**The crash.** The kernel trace shows the faulting thread replying to a speed query, then receiving synchronous transaction 108 from the telematics main thread. The first matching SIGSEGV followed **447 µs after receipt**. Both E543 HSCAN proxy copies assign 108 to `setLastGpsData`. Ten later samples of the thread show HSCAN dispatch and the caller reported a dead server at that method. This was the only one of 2,709 deliveries of that call to the first server without a recorded reverse reply. The other 2,708 had a median delivery-to-reply time of 468 µs. Replies can carry exceptions. The active call is identifiable, but the reason Dalvik faulted remains unknown. [V]
+
+**The later stall.** The replacement server had 2,729 GPS write deliveries and matching reverse replies. Its final five synchronous requests reached five different threads without recorded replies. The first came from `NaviGLThread`. The first three targeted the same node. No second native server crash was logged. G45 recorded 130 more display positions after the last Home clock message. [V]
+
+**Trace coverage.** The trace captured 70,569 requests to the two servers and reported no drops. The last event was at kernel second 6,486, about 714 seconds before the VM deadline. The original `binderWarnings` check compared against the last Android clock message at second 6,465, so it missed this gap. Compare the final event with the time limit as well. Silence alone cannot distinguish a blocked service from a loss of observation. The replay of both logs reproduced the report. All times and fault evidence apply to this virtual E543 board. [V]
+
 ### Home screen comparison
 
 At the default 300 ft scale, the preview above the street banner had 5,238 changed pixels out of 131,140. **3,970** matched exact stock-to-edited Milk color pairs. All three other palettes scored zero on those same pixels. The right half below the status bar was identical. The earlier full-screen test at that scale had 6,863 exact matches out of 241,200 pixels. The two rectangles cover different views. [V]

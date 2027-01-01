@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2027-01-01** · The [PC workbench](docs/head-unit-vm.md#open-the-live-panel) completed a [56 km simulated drive](docs/head-unit-vm.md#long-drive-with-fm) with factory Dalvik, the moving Home map and silent FM 98.7. GPS kept one-second intervals throughout. Android stayed up. The [earlier crashes](docs/head-unit-vm.md#following-the-android-crash) remain unexplained. The car still runs E483.
+> **2027-01-01** · After a [56 km drive with FM](docs/head-unit-vm.md#long-drive-with-fm), a [two-hour stock test](docs/head-unit-vm.md#traced-stock-failure) caught Android crashing during a telematics GPS call. Home recovered, then stalled. Simulated GPS kept time throughout. The root cause is open. The car still runs E483.
 
 ## Run the offline studio
 
@@ -79,7 +79,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#long-drive-with-fm) reached 40 checkpoints in order. Android reported Drive, 34 starts and stops, night and day, then Park. GPS and motion share the VM timer. | Simulated inputs only. No measurements from this car. |
-| **Android stability** | [Two late restarts](docs/head-unit-vm.md#following-the-android-crash) occurred with different cards. [Two stock retests](docs/head-unit-vm.md#stock-home-under-two-dalvik-modes) and a drive with [Binder tracing](docs/head-unit-vm.md#recording-binder-dispatch) ran uninterrupted. | No endurance test on E483. |
+| **Android stability** | Restarts occurred with stock and edited cards. A [traced stock run](docs/head-unit-vm.md#traced-stock-failure) caught a Dalvik crash with `setLastGpsData` outstanding. The replacement server later stopped updating Home. | No endurance test on E483. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
@@ -131,6 +131,7 @@ timeline
                : Replay separated telematics errors before and after Android restarts
     2027-01-01 : Both stock Dalvik runs completed and revealed drift in simulated GPS time
                : GPS kept time through a 56 km drive with FM on and Binder tracing enabled
+               : Tracing caught a stock Android crash during a GPS call and a later Home stall
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

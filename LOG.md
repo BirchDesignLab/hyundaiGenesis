@@ -2,6 +2,13 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-01 · A traced stock crash and a later Home stall
+
+- Pushed `a7ba7df` and `38d4853` to PR #3 and verified its open head. Repeated the [mostly parked stock test](docs/head-unit-vm.md#traced-stock-failure) on `38d4853` with factory Dalvik, the corrected GPS clock, AV off and Binder tracing. The run reached 7,200 VM seconds and failed. All 7,145 GPS intervals were one second.
+- At 52:09–10 the Android system server received SIGSEGV in Dalvik. The receiving thread had taken a `setLastGpsData` request 447 µs earlier. No reply was observed. Four caller exceptions and one HSCAN dispatch exception preceded the fault. The trace identifies the outstanding call. The root cause remains open.
+- Android recovered without input. The new server's first Home preview came at 55:10–11. Home stopped updating around 1:47:45. G45 logged positions through the final minute. The last five synchronous requests to the second server have no recorded replies. There was no second system server crash report.
+- Replayed the complete serial log and compressed trace, checked the captures and compared the virtual card reads with the earlier factory run. The private handoff links the event records and screens. Next, measure trace coverage against the VM deadline independently of Android's clock and collect thread state if Home stalls again. No physical device or original card access.
+
 ## 2027-01-01 · Factory Home with FM over 56 km
 
 - Kept factory Dalvik and fixed the simulated GPS clock. GPS and QEMU share a UTC starting point. Position and time advance together on a monotonic schedule. The runner reports any skipped fixes. All 4,951 intervals in the [four-circuit drive](docs/head-unit-vm.md#four-circuits-on-stock-e543) were exactly one second despite 123 seconds of host clock drift.
