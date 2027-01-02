@@ -105,8 +105,9 @@ def build(jdk, ghidra):
         subprocess.run([java, "-cp", os.pathsep.join(jars), HERE / "Bridge.java"], cwd=temp, check=True)
         pkg = Path(temp) / "Birch.apk"
         shutil.copyfile(jdk / "include/jni.h", OUTPUT / "jni.h")
-        for image in Path(temp).glob("*.png"):
-            image.replace(OUTPUT / image.name)
+        for ext in ("*.png", "*.565", "*.argb", "*.alpha"):
+            for image in Path(temp).glob(ext):
+                image.replace(OUTPUT / image.name)
         pkg.replace(OUTPUT / pkg.name)
     print("VM Home declarations and instrument art:", OUTPUT)
 

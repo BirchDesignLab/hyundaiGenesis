@@ -2,6 +2,16 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-02 · First touch and physical controls
+
+- Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) on the [E543 virtual board](docs/birch-home.md#first-touch). The owner reports a 15–30 second wait on E483. The car, its clock, phone and card were untouched.
+- The earlier Cabin boot first showed pixels around 26.7 s and Home around 43.8 s. Birch now shows local time and a selectable dock in the guest before Android. In one Forest run the panel lit at 3.21 s and responded to an opening tap in 31 ms after release. An Emerald run lit at 2.95 s. Both reached full launcher focus around 43 s. The factory notice still handles its text, button enablement, confirmation and timeout. Checked 68,990 original text and button pixels per state for two states and two finishes. [V]
+- Fixed a black interval when the display allocator took over, a crash opening Media with the knob and an incorrect Back destination after revisiting Map while editing a favorite. The saved choice survived a knob detour during startup. A hands-free interruption blocked track changes. Returning from full navigation preserved the station. First full G45 launch still showed a black interval of 0.56 s on edited maps and 0.49 s on stock. [V]
+- Added virtual wheel, knob, Back and volume controls. Android registered native front and wheel volume presses. A wheel volume press during a drag preserved the gesture and the receiver confirmed FM 101.9 after release. Three rapid detents took 100.1 to 100.7. The preview simulates track selection and volume silently. [V]
+- Both expanded timing boots confirmed the selected Menu, 60 touch targets and 30 key destinations each. Each saw 59 press highlights. The later boot had medians of 41.1 ms after release for local pages, 40.3 ms for finishes, 227.9 ms for confirmed band changes and 40.6 ms from key request to page. The earlier 39 ms page result remains faster. Each of three 495 m trips reached all three checkpoints with 64 fixes in Drive, no skipped fixes and no launcher exits. [V]
+- Passed 189 Linux Python tests, 188 Windows tests with one Linux-only skip, 12 Node tests, five smoke tests and all 22 desktop button bindings. Verified 70 PNGs against raw guest frames and 54 walkthrough views at two widths.
+- Next, isolate the full-map opening gap and measure the startup stages separately on the actual car if authorized. An idle phone service says nothing about time to stereo connection. No real Bluetooth link, speaker output, clock motor or camera test.
+
 ## 2027-01-02 · Bluetooth recovery and tap response
 
 - Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4). Separated the phone connection, requested input, factory mode and confirmed playback in [Birch](docs/birch-home.md#try-an-interruption). Recover a lost stereo source once, defer through hands-free audio and projection, and respect the driver's source changes or AV off. The factory stack owns pairing and audio focus.

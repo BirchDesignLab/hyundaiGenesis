@@ -74,8 +74,7 @@ static void cancel_timeout(JNIEnv *e) {
         J(CallBooleanMethod,panel,method(e,panel,"removeCallbacks","(" RUNNABLE ")Z"),timeout);
 }
 static void deadline(JNIEnv *e) {
-    if(!timeout) timeout=J(NewGlobalRef,create(e,"lab/Timeout"));
-    else cancel_timeout(e);
+    cancel_timeout(e);
     J(CallBooleanMethod,panel,method(e,panel,"postDelayed","(" RUNNABLE "J)Z"),timeout,(jlong)2700);
 }
 void Java_lab_Timeout_run(JNIEnv *e, jobject self) {
@@ -115,7 +114,7 @@ static void link_changed(JNIEnv *e, jobject ctx, int state) {
     int had=audio.available;
     int select=stereo_link(&audio,state);
     if(had && !audio.available && audio.source==NONE) reset_tags();
-    LOG("Stereo link %d recover %d",state,select);
+    LOG("Stereo link %d recover %d at %u",state,select,uptime());
     if(select) request_source(e,ctx,BT);
 }
 static void attention(JNIEnv *e, jobject ctx, int call, int projection) {

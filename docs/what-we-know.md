@@ -64,3 +64,9 @@ The owner downloaded the U.S. update again and has a 32 GB microSD with an SD ad
 > the brown and green fit the leather, wood, stone, glass, nature, quiet luxury thing i'm into. i do like the ability to switch themes on a tap.
 
 > then i want that level of polish applied everywhere. let's tackle the rest of the menus, media, climate, and carplay. if carplay requires usb, let's make bluetooth audio the default and let me swap the carplay button for media. i want it to remember that along with my theme, clock and favorites between starts.
+
+## Owner update (2027-01-02)
+
+> i want every interaction to feel instant and seamless from the moment i start the car, whether i'm using the touchscreen or the physical controls.
+
+> i will say there's already some delays on the version i have now. the warning splash screen that i'd either like gone or completely customized, the manual clock spinning around to catch up to the current time, my phone to connect to bluetooth. there's realistically a 15-30 second warmup of the head unit on every single startup today

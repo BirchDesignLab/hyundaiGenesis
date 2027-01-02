@@ -131,6 +131,7 @@ class Bridge {
                 .callback("onCreate", "V", type("android.os.Bundle"))
                 .callback("onNewIntent", "V", INTENT).callback("onBackPressed", "V")
                 .callback("onResume", "V").callback("onPause", "V")
+                .callback("onWindowFocusChanged", "V", "Z")
                 .callback("onDestroy", "V").build(),
             new Bridge("com.android.launcher2.service.MyService", "android.app.Service").load()
                 .callback("onBind", type("android.os.IBinder"), INTENT).build(),
@@ -145,6 +146,7 @@ class Bridge {
             new Bridge("lab.Timeout", "java.lang.Object")
                 .callback("run", "V").build(type("java.lang.Runnable")),
             new Bridge("lab.Panel", "android.view.View")
+                .callback("applyKey", "V", "I")
                 .callback("onDraw", "V", type("android.graphics.Canvas"))
                 .callback("onTouchEvent", "Z", type("android.view.MotionEvent")).build());
         DexFileFactory.writeDexFile("classes.dex", new ImmutableDexFile(Opcodes.forApi(10), classes));

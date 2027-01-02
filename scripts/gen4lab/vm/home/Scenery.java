@@ -790,8 +790,106 @@ class Scenery {
         return reduce(hi);
     }
 
+    static void caption(Graphics2D g, String s, int x, int y, int size, int ink, boolean book) {
+        g.setFont(new Font(book ? Font.SERIF : Font.SANS_SERIF,Font.PLAIN,size));
+        g.setColor(new Color(ink));
+        g.drawString(s,x-g.getFontMetrics().stringWidth(s)/2,y);
+    }
+
+    // Early Linux has a single RGB565 framebuffer and no Android Canvas.
+    // Keep every hit area on the same six columns as Home.
+    BufferedImage arrival(BufferedImage scene, boolean carplay) {
+        var frame=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+        var g=graphics(frame);
+        g.drawImage(scene,0,0,null);
+        int gold=light.metal, paper=0xfffbee;
+        g.setPaint(new GradientPaint(220,0,new Color(light.shadow),574,0,new Color(light.shadow,true)));
+        g.fillRect(0,0,W,DOCK);
+        var badge=(Graphics2D)g.create();
+        badge.translate(74,71);
+        wings(badge,gold);
+        badge.dispose();
+        caption(g,"G E N E S I S",208,79,22,paper,false);
+        g.setColor(new Color(gold));
+        segment(g,1,40,116,96,116);
+        g.fillOval(104,114,5,5);
+        g.setFont(new Font(Font.SERIF,Font.PLAIN,42));
+        g.setColor(new Color(paper));
+        g.drawString("Welcome",37,185);
+        g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,20));
+        g.setColor(new Color(gold));
+        g.drawString(light.name,40,222);
+        caption(g,"Choose an opening screen",400,359,23,paper,false);
+        String[] labels={"Home","Map","Radio",carplay ? "CarPlay" : "Media","Climate","Menu"};
+        for(int i=0;i<6;i++) {
+            int x=(2*i+1)*W/12;
+            var icon=(Graphics2D)g.create();
+            icon.translate(x,421);
+            icon.setColor(new Color(gold));
+            if(i==3 && !carplay) {
+                segment(icon,2,-7,8,-7,-10,12,-14,12,4);
+                segment(icon,2,-7,-5,12,-9);
+                icon.fillOval(-15,5,10,8);
+                icon.fillOval(4,1,10,8);
+            } else symbol(icon,i);
+            icon.dispose();
+            caption(g,labels[i],x,466,20,paper,false);
+        }
+        g.dispose();
+        return frame;
+    }
+
+    // Backdrop only. The system draws and controls the complete notice.
+    BufferedImage notice(BufferedImage scene) {
+        var frame=new BufferedImage(W,H,BufferedImage.TYPE_INT_RGB);
+        var g=graphics(frame);
+        int gold=light.metal;
+        g.drawImage(scene,0,0,W,244,0,44,W,343,null);
+        g.setPaint(new GradientPaint(0,36,new Color(light.shadow,true),0,154,new Color(light.shadow)));
+        g.fillRect(0,0,W,H);
+        g.setPaint(new GradientPaint(0,242,new Color(0,true),0,H,new Color(0x64000000,true)));
+        g.fillRect(0,242,W,H-242);
+        var badge=(Graphics2D)g.create();
+        badge.translate(79,56);
+        wings(badge,gold);
+        badge.dispose();
+        caption(g,"G E N E S I S",209,64,22,0xfffbee,false);
+        g.setColor(new Color(gold));
+        segment(g,1,38,137,762,137);
+        g.drawOval(39,92,28,28);
+        caption(g,"i",54,114,22,gold,true);
+        caption(g,"Before you drive",196,116,27,0xfffbee,true);
+        // Only the outlines sit beside the two original buttons.
+        for(int i=0;i<2;i++) g.drawRoundRect(6+396*i,420,391,50,20,20);
+        g.dispose();
+        return frame;
+    }
+
+    static void pixels(Path path, BufferedImage img, boolean argb) throws Exception {
+        var data=java.nio.ByteBuffer.allocate(W*H*(argb ? 4 : 2)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for(int y=0;y<H;y++) for(int x=0;x<W;x++) {
+            int p=img.getRGB(x,y);
+            if(argb) data.putInt(p);
+            else data.putShort((short)((p>>8&0xf800)|(p>>5&0x7e0)|(p>>3&31)));
+        }
+        java.nio.file.Files.write(path,data.array());
+    }
+
+    static void clockDigits(Path out) throws Exception {
+        var glyphs=new BufferedImage(22*14,36,BufferedImage.TYPE_INT_ARGB);
+        var g=graphics(glyphs);
+        for(int i=0;i<14;i++)
+            caption(g,"0123456789:APM".substring(i,i+1),11+i*22,28,i<11 ? 30 : 21,0xffffff,false);
+        g.dispose();
+        byte[] alpha=new byte[22*14*36];
+        for(int y=0;y<36;y++) for(int x=0;x<22*14;x++)
+            alpha[y*22*14+x]=(byte)(glyphs.getRGB(x,y)>>>24);
+        java.nio.file.Files.write(out.resolve("Clock.alpha"),alpha);
+    }
+
     public static void main(String[] args) throws Exception {
         Path out=Path.of(args[0]);
+        clockDigits(out);
         BufferedImage gallery=new BufferedImage(720,132,BufferedImage.TYPE_INT_RGB);
         Graphics2D g=graphics(gallery);
         for(int index=0;index<LIGHTS.length;index++) {
@@ -800,7 +898,15 @@ class Scenery {
             ImageIO.write(image,"png",out.resolve(scene.light.name+".png").toFile());
             var trim=scene.instruments(image);
             ImageIO.write(trim,"png",out.resolve(scene.light.name+"Trim.png").toFile());
-            ImageIO.write(scene.details(image,trim),"png",out.resolve(scene.light.name+"Cabin.png").toFile());
+            var cabin=scene.details(image,trim);
+            String name=scene.light.name;
+            ImageIO.write(cabin,"png",out.resolve(name+"Cabin.png").toFile());
+            pixels(out.resolve(name+".argb"),image,true);
+            pixels(out.resolve(name+"Trim.argb"),trim,true);
+            pixels(out.resolve(name+"Cabin.argb"),cabin,true);
+            pixels(out.resolve(name+"Media.565"),scene.arrival(image,false),false);
+            pixels(out.resolve(name+"CarPlay.565"),scene.arrival(image,true),false);
+            pixels(out.resolve(name+"Notice.565"),scene.notice(image),false);
             g.drawImage(image,index*240,0,(index+1)*240,132,80,0,W,DOCK,null);
         }
         g.dispose();

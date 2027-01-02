@@ -13,7 +13,7 @@ python -I scripts/gen4lab/vm/home/build.py --jdk "JDK_DIRECTORY" --ghidra "GHIDR
 python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
 ```
 
-Rebuild after changing the manifest, Java bridge or artwork, including when coming from Scenic. The first command puts the APK, JNI header and ten generated images in `private/gen4/arm-lab/home/`. The VM compiles the ARM code every boot. Omit `--birch` for factory Home. To use edited roads, replace `--stock` with `--recipe private/gen4/experiments/EXPERIMENT/recipe.json`.
+Rebuild when coming from a previous revision and after changing the manifest, Java bridge or artwork. The first command puts the APK, JNI header, ten PNGs, raw artwork and clock glyphs in `private/gen4/arm-lab/home/`. Only the selected finish, two matching startup backgrounds and the small clock sheet travel as raw data, about 5.9 MiB extra in the boot archive. The VM compiles the ARM code every boot. Omit `--birch` for factory Home. To use edited roads, replace `--stock` with `--recipe private/gen4/experiments/EXPERIMENT/recipe.json`.
 
 | On the panel | What to try |
 |---|---|
@@ -33,6 +33,65 @@ Rebuild after changing the manifest, Java bridge or artwork, including when comi
 **Preview.** Add `--birch-demo` for a silent player with sample titles and a cabin set to 72°F and 69°F. Tap **Preview** at the top of Media, Radio or Apple CarPlay to [try an interruption](#try-an-interruption). This mode uses the separate `preview` profile unless you name one explicitly. Ordinary boots wait for real messages from the guest services.
 
 To exercise the map without a window, add `--unattended --seconds 195` to the drive command. The guest then starts on the split map. The runner checks both receipt and drawing of the preview. Interactive sessions can receive it while the clock is visible. The long `--tour` radio checks still require factory Home.
+
+## First touch
+
+Choose a dock tile during startup with a tap, a turn of the knob or a steering wheel track button. A gold line marks the choice. Change it freely until Android takes the panel. The last selection opens for **this boot only**. Without a choice Birch opens Home. The unattended map test still opens Map.
+
+The guest's [front panel](../scripts/gen4lab/vm/touch.c) draws the saved finish and the local time on the blank virtual framebuffer before Android Home is available. The [clock](../scripts/gen4lab/vm/arrival.h) reads local time on this board and updates on a minute change. It sends no commands to the physical clock. An early choice is one column number. A touch held across the display handoff cannot press a button in the next window.
+
+The [virtual display module](../scripts/gen4lab/vm/gralloc.c) styles two observed English states of the E543 safety and privacy notice. It checks the complete 800 × 480 frame and keeps the original text, button faces, positions, enabled state and timing. Other languages, popups and pressed states fall back to their original appearance. The system owns confirmation. Neither the welcome screen nor the timing test presses Confirm. Omitting `--birch` uses the original virtual display path.
+
+### What is ready and when
+
+The [owner reports a 15–30 second warmup](what-we-know.md#owner-update-2027-01-02) in the E483 car. The following measurements are from an edited-map **E543 PC boot** after host file verification and build. [V]
+
+| Elapsed | Observed event |
+|---|---|
+| 3.21 s | The viewer received a clock and a selectable dock. A tap on Menu showed feedback 31 ms after release. Turning the knob to Climate and back took 31 and 22 ms. |
+| About 27 s | Android displayed the factory notice with the saved finish. |
+| About 30 s | The first readable time message from the factory clock service appeared. This tells us when the software sent time. The VM has no clock motor. |
+| About 32 s | Birch registered its receiver before loading the chosen artwork. |
+| About 33 s | The launcher drew its first page behind the notice. |
+| About 34 s | The factory service enabled Confirm and Language. |
+| About 43–44 s | The factory timeout expired, the selected Menu appeared and the launcher gained focus. |
+
+The first screen is useful earlier. The normal timeout and the path to full Android control remain. An earlier unmodified Cabin boot showed its first pixels around 26.7 seconds and Home at 43.8 seconds. The runs used different inputs. They do not establish a shorter full boot. In the stock timing run, the phone service reported idle without a stereo connection event. A physical Bluetooth connection still depends on the factory stack and phone.
+
+Review `display.tsv` and `report.json` together. The former uses host time since QEMU launch. The latter includes guest uptime in `observed.birchStartup.guestMs`. The first clock message uses the RTC and Android zone in `observed.stability.clock.firstClockMessageSecond`. In Preview, a stereo event is simulated. Missing readings stay unknown.
+
+## Keys and motion
+
+| In the viewer | In Birch |
+|---|---|
+| Scroll over the panel or press Left / Right | Turn the knob. Highlight a menu item, change the media input selection or step a station. |
+| Enter | Open the highlighted item, select the focused input or open Favorites from the dial. With an active track and no input highlighted, toggle playback. |
+| Escape or Backspace | Return to the previous page. Back while editing cancels the edit. |
+| Home, R or A | Open Home, Radio or Media. The physical Media shortcut remains available with CarPlay in the dock. |
+| Brackets or wheel Previous / Next | Seek the next simulated signal or change track. |
+| M or wheel Mode | Cycle available sources without leaving the current view. Bluetooth needs a stereo link. USB participates in Preview with a simulated drive inserted. |
+| Up / Down, Ctrl + scroll or S | Send volume up, down or mute. In the normal VM the readout acknowledges the key. The original system receives the press. Only the silent Preview displays a modeled level. |
+
+Try **Menu → Sound → Media → Map**, then press Back three times. The player, Sound and Menu return in order. Revisit Map during a favorite move and press Back to continue the pending edit. Tap Done to save. A return from full G45 uses Android's own Back handling. The edited trip had a 0.56 s all-black interval during the first full-screen map launch. Back returned to the split view with FM 98.7. [V]
+
+The active dock tile changes immediately. A thin highlight travels for up to 135 ms, using elapsed time. New input can redirect it. The guest clips redraws for a single pressed tile or the narrow moving highlight. The short wheel readout stays to the right of the map. Controls stay live during motion.
+
+In a stock-map drive with a separate Emerald, digital clock and CarPlay profile, the first visible panel arrived at 2.95 seconds and the selected CarPlay page got focus at 42.63 seconds. Both disabled and enabled notices in Forest and Emerald matched all 68,990 checked text and button pixels per state against unstyled E543. While dragging the dial we pressed wheel volume up, kept dragging and released at 101.9. Android logged a native wheel press and the receiver confirmed FM 101.9. Three rapid tune steps later moved 100.1 to 100.7. This trip also reached all three checkpoints with 64 GPS fixes in Drive and none missed. The first full G45 launch included a 0.49 s blank. [V]
+
+### Touch and key results
+
+The expanded `--measure-controls` test uses temporary defaults. It first recognizes the prepared Forest dock, turns the knob from Home to Menu, checks the gold marker and later compares that opening page with a settled touchscreen Menu. It then runs the original 60 taps and five rounds of Map, Radio, Back to Map, Menu, Media and Home using the physical shortcuts. Each key must reach its touchscreen reference. Key latency starts at the button request. Touch latency starts at release and excludes the 70 ms hold. Both stop at matching pixels. [V]
+
+| Median | First pass | With clipped redrawing and an opaque RGB565 scene |
+|---|---:|---:|
+| 40 page changes | 45.8 ms | 41.1 ms |
+| 10 finish changes | 43.4 ms | 40.3 ms |
+| 10 confirmed FM / AM changes | 233.1 ms | 227.9 ms |
+| 30 physical shortcuts | 48.1 ms | 40.6 ms |
+
+Both boots matched the early selection and all 90 destinations. Both observed 59 press highlights before release. The later run missed the first Forest highlight. It observed the first local minute change, the factory clock message at second 29, Home focus at 42.8 s and the first G45 preview around 48–49 s. No stereo link event arrived. The earlier build at `aeb545f` measured 39 ms for page and finish changes on a separate run. These are individual VM runs with scheduling variation. They do not demonstrate faster warm taps than that build.
+
+Both 495 m preview trips reached all three checkpoints and Park. The stock-map preview uncovered a Back-history bug when revisiting Map mid-edit. On the edited-map repeat, Back restored the pending favorite move, which was saved to slot four. The first knob-only test also uncovered a launcher crash on entry to Media. The activity now creates its timeout object before any physical event, and a key enters through a Panel method. The repeated cold sequence opened Sound and Media using the knob without a touchscreen launch or launcher exit. [V]
 
 ## Try an interruption
 
@@ -65,7 +124,7 @@ To repeat the sequence headlessly with temporary settings, run the following aft
 python -I scripts/gen4_live.py "UPDATE" --stock --birch --measure-controls --seconds 275
 ```
 
-Inspect the private session's `check-*.png`, `interaction.json` and `report.json`. The [test](../scripts/gen4lab/vm/interaction.py) checks Menu, Apps, Media, Climate, Home, Map, Radio, AM, FM, Home again, Emerald and Forest. It compares the selected dock and a fixed screen region, including the frequency digits for the two band changes. Map measures the layout only. A missing press sample stays null. The release and total times still include that trial. A completed test requires all 60 final matches.
+Inspect the private session's `check-*.png`, `interaction.json` and `report.json`. The [test](../scripts/gen4lab/vm/interaction.py) checks Menu, Apps, Media, Climate, Home, Map, Radio, AM, FM, Home again, Emerald and Forest. It compares the selected dock and a fixed screen region, including the frequency digits for the two band changes. Map measures the layout only. A missing press sample stays null. The release and total times still include that trial. The [current test](#touch-and-key-results) also requires the opening choice and 30 key matches.
 
 A separate headless rerun matched all 60 targets and saw 59 highlights before release. The medians after release were 39 ms for local navigation, 39 ms for finishes and 205 ms for band changes. Its startup, graphics and audio checks passed. The first attempt had flagged an incomplete startup check because a climate message split a serial log line. The parser now requires a nearby Birch tag and an ordered driver load and Home resume to recognize a split attachment message. [V]
 
@@ -128,13 +187,13 @@ To inspect the artwork with just a JDK, create an empty directory for the output
 java -Djava.awt.headless=true scripts/gen4lab/vm/home/Scenery.java "OUTPUT_DIRECTORY"
 ```
 
-The app listens for radio, AUX and AV power events. An FM widget value can be a formatted string. A cached station alone does not establish that AV is on. During a drag the scale shows a tentative frequency. Release sends one channel request to the radio app. After release the readout follows widget updates from the receiver. Knob, seek keys, factory presets and simulated signals still belong to the [virtual front panel and tuner](head-unit-vm.md#radio-and-media-on-home).
+The app listens for radio, AUX and AV power events. An FM widget value can be a formatted string. A cached station alone does not establish that AV is on. During a drag the scale shows a tentative frequency. Release sends one channel request to the radio app. After release the readout follows widget updates from the receiver. With Birch in focus, [key events](../scripts/gen4lab/vm/home/panel_keys.h) use the same source requests as touch. The knob and seek buttons use the same channel centers and [simulated signals](../scripts/gen4lab/vm/stations.h) as the [virtual tuner](head-unit-vm.md#radio-and-media-on-home).
 
 The [boot archive](../scripts/gen4lab/vm/board.py) gives Android a temporary app directory. It links the other packages to the original read-only mount and supplies Birch in place of the launcher APK and its precompiled code. Android starts with empty data. Birch has no shared UID. It requests only `com.hkmc.permission.AUTOMOTIVE_STATE` for the status listener and uses the guest’s `com.windriver` library. Its two generated entries use an ephemeral development identity and the legacy v1 JAR format for this guest. The native library lives only in the virtual boot archive. The original app, system disk, map download and Android package checks are unchanged. The next ordinary boot uses the original launcher.
 
 ## Measure a round trip
 
-Use **Save frame** with AV off after navigation is ready. Keep both RGB565 files for each launcher in its private run directory. On factory Home capture the shortcuts and then **All Menus** at the top of the grid with every icon present. In Birch capture the default Forest analog clock page with **Media** in the dock and then **Menu**. Use a fresh named profile for these references. Timing always starts with temporary defaults and leaves saved profiles alone. Earlier Birch references are incompatible with Cabin.
+Use **Save frame** with AV off after navigation is ready. Keep both RGB565 files for each launcher in its private run directory. On factory Home capture the shortcuts and then **All Menus** at the top of the grid with every icon present. In Birch capture the default Forest analog clock page with **Media** in the dock and then **Menu**. Use a fresh named profile for these references. Timing always starts with temporary defaults and leaves saved profiles alone. Retake the two reference captures after a layout, artwork or pixel format change.
 
 ```text
 python -I scripts/gen4_live.py "UPDATE" --stock --measure-home "FACTORY_HOME.rgb565" "GRID.rgb565"

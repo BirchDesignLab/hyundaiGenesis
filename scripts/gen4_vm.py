@@ -48,6 +48,20 @@ def birch_startup_message(log, message):
     return False
 
 
+def arrival(log):
+    """Guest monotonic startup stamps. Missing or split evidence remains unknown."""
+    points = {}
+    for key, ms in re.findall(r"Birch Startup (create|listening|drawn|focused) (\d{1,8})\b", log):
+        points.setdefault(key, int(ms))
+    stereo = re.search(r"Birch Stereo link 0 recover [01] at (\d{1,8})\b", log)
+    return {"guestMs": points, "firstStereoEventMs": int(stereo[1]) if stereo else None,
+            "earlyScreen": "LAB_WELCOME" in log, "openingChoices": log.count("LAB_OPENING_PAGE"),
+            "earlyClock": "LAB_CLOCK_VISIBLE" in log, "clockTicks": log.count("LAB_CLOCK_TICK"),
+            "noticeStyles": sorted(set(re.findall(r"Birch notice style ([12])\b", log))),
+            "panelKeys": log.count("LAB_BIRCH_PRESS"),
+            "keyFailure": "Birch Key listener unavailable" in log or "LAB_PANEL_UNAVAILABLE" in log}
+
+
 def observations(raw, trip=None, personal_home=False):
     """Record positive observations only. Serial logging can interleave or drop messages."""
     log = stability.serial_text(raw)
@@ -66,6 +80,8 @@ def observations(raw, trip=None, personal_home=False):
         "panelReply": "LAB_PANEL_REPLY" in log,
         "radio": {
             "frontReady": "LAB_FRONT_READY" in log,
+            "wheelReady": "LAB_WHEEL_READY" in log,
+            "wheelPresses": log.count("LAB_WHEEL_PRESS"),
             "buttonPresses": log.count("LAB_FRONT_PRESS"),
             "statusRequests": log.count("REQ_RADIOSTATUS(0x49)"),
             "fmReplies": log.count("LAB_RADIO_FM"),
@@ -152,6 +168,7 @@ def observations(raw, trip=None, personal_home=False):
         "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
         "birchMapReceived": "Birch Preview received 396x395" in log,
+        "birchStartup": arrival(log) if personal_home else None,
         "birchUiFailure": "Birch Incomplete artwork" in log or "Birch Unavailable app " in log,
         "birchProfileFailure": bool(re.search(r"Birch Profile (read|write) failed", log)),
         "birchClimateListener": birch_startup_message(log, "Climate listener 1"),
@@ -420,6 +437,8 @@ def main():
             result["status"] = "Birch Home exited"
         elif args.birch and observed["birchUiFailure"]:
             result["status"] = "Birch artwork or app unavailable"
+        elif args.birch and observed["birchStartup"]["keyFailure"]:
+            result["status"] = "Birch panel input unavailable"
         elif args.birch and observed["birchProfileFailure"]:
             result["status"] = "Birch profile unavailable"
         elif args.birch and not observed["birchMapReceived"]:

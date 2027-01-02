@@ -25,8 +25,16 @@ extern int pthread_mutex_unlock(volatile int *);
 #define RADIO "com.hkmc.av.app.radiona"
 #define CLIMATE "com.hkmc.telematics.service.apps.climate"
 
+static JavaVM *runtime;
+struct BootTime { long seconds, nanos; };
+extern int clock_gettime(int,struct BootTime *);
+static unsigned uptime(void) {
+    struct BootTime t={0};
+    clock_gettime(1,&t);
+    return (unsigned)t.seconds*1000u+(unsigned)t.nanos/1000000u;
+}
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
-    (void)vm; (void)reserved;
+    runtime=vm; (void)reserved;
     if (access("/init.virt.rc", 4) || access("/labhw/gralloc.virt.so", 4)) return JNI_ERR;
     return JNI_VERSION_1_4;
 }
@@ -43,7 +51,9 @@ static jmethodID method(JNIEnv *e, jobject obj, const char *name, const char *si
 
 static jobject create(JNIEnv *e, const char *name) {
     jclass type = CLASS(name);
-    return J(NewObject, type, J(GetMethodID, type, "<init>", "()V"));
+    if(!type) return 0;
+    jmethodID constructor=J(GetMethodID,type,"<init>","()V");
+    return constructor ? J(NewObject,type,constructor) : 0;
 }
 
 /* Only snapshot references cross Binder and the UI thread. No drawing or
@@ -139,6 +149,7 @@ static jobject events, paint;
 static int pressed;
 static int hours, minutes;
 static char date[40], clock_text[12], digits[8];
+static void detach_keys(void);
 static void init_panel(JNIEnv *e);
 static void release_panel(JNIEnv *e);
 static void read_clock(JNIEnv *e) {
@@ -229,8 +240,11 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
     swap_global(e, &panel, view, 0);
     paint = J(NewGlobalRef, create(e, "android/graphics/Paint"));
     VOID(paint, "setAntiAlias", "(Z)V", 1);
-    init_panel(e);
-    VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
+    LOG("Startup create %u",uptime());
+    // Resolve app classes on the Activity path, before a native Looper
+    // callback can request audio using Android's bootstrap class loader.
+    timeout=J(NewGlobalRef,create(e,"lab/Timeout"));
+    if(!timeout) return;
     events = J(NewGlobalRef, create(e, "lab/Events"));
     jobject filter = create(e, "android/content/IntentFilter");
     const char *actions[] = {"radio.widgetupdate", "aux.widgetupdate", "audio.widgetupdate",
@@ -241,6 +255,9 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
         VOID(filter, "addAction", "(" STRING ")V", STR(actions[i]));
     CALL(activity, "registerReceiver", "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)"
          INTENT, events, filter);
+    LOG("Startup listening %u",uptime());
+    init_panel(e);
+    VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
     listen_climate(e,activity);
     LOG("Home attached");
 }
@@ -268,12 +285,14 @@ void ACT(onResume)(JNIEnv *e, jobject activity) {
 }
 
 void ACT(onPause)(JNIEnv *e, jobject activity) {
+    detach_keys();
     pressed = 0;
     broadcast(e, activity, "com.android.launcher2.WIDGET_DEACTIVATE");
     lifecycle(e, activity, "onPause");
 }
 
 void ACT(onDestroy)(JNIEnv *e, jobject activity) {
+    detach_keys();
     stop_climate(e);
     cancel_timeout(e);
     if(timeout) { J(DeleteGlobalRef,timeout); timeout=0; }
@@ -289,3 +308,4 @@ void ACT(onDestroy)(JNIEnv *e, jobject activity) {
 }
 
 #include "panel.h"
+#include "panel_keys.h"

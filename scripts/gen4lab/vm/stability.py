@@ -122,6 +122,7 @@ def minute_events(log):
 def summarize(log):
     """Report serial observations in order. Times bracket events, not instruction execution."""
     info, positions, seconds = clock_samples(log)
+    info["firstClockMessageSecond"] = seconds[0] if seconds else None
 
     def bounds(pos):
         index = bisect_left(positions, pos)

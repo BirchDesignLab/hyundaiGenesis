@@ -92,6 +92,12 @@ def last_fix(folder):
         pass
 
 
+KEYS = {"Left": live.TUNE_DOWN, "Right": live.TUNE_UP, "Return": live.TUNE_ENTER,
+        "Escape": live.BACK, "BackSpace": live.BACK, "Home": live.HOME, "Up": live.LOUDER,
+        "Down": live.QUIETER, "bracketleft": live.PREV, "bracketright": live.NEXT,
+        "m": live.MODE, "r": live.RADIO, "a": live.MEDIA, "s": live.SILENCE}
+
+
 class Window:
     def __init__(self, tk, root, folder, process, label, drive=False):
         self.tk, self.root, self.folder, self.process = tk, root, folder, process
@@ -100,21 +106,26 @@ class Window:
         self.motion = self.saved = self.last_touch = 0
         self.ended = False
         self.drive = drive
-        root.title("Genesis   /   E543 virtual head unit")
+        birch = label.startswith("Birch Home / ")
+        root.title("Genesis   /   E543   /   " + label)
         root.resizable(False, False)
         root.configure(bg="#111820")
         root.protocol("WM_DELETE_WINDOW", self.stop)
         bar = tk.Frame(root, bg="#111820", padx=16, pady=11)
         bar.pack(fill="x")
-        tk.Label(bar, text="GENESIS   /   G45", font=("Segoe UI", 12, "bold"),
+        brand = "GENESIS   /   BIRCH" if birch else "GENESIS   /   G45"
+        tk.Label(bar, text=brand, font=("Segoe UI", 12, "bold"),
                  fg="#f6f7fb", bg="#111820").pack(side="left")
-        tk.Label(bar, text=label, font=("Segoe UI", 10),
-                 fg="#90dcd3", bg="#111820", padx=16).pack(side="left")
+        if birch and "Simulated phone" in label:
+            tk.Label(bar, text="Preview", font=("Segoe UI", 10), fg="#efcf98",
+                     bg="#111820", padx=10).pack(side="left")
         self.clock = tk.Label(bar, font=("Consolas", 10), fg="#c0cbd7", bg="#111820")
         self.clock.pack(side="right")
         self.buttons = []
         for op, text in live.BUTTONS.items():
-            b = tk.Button(bar, text=text, state="disabled", padx=12, relief="flat", cursor="hand2",
+            if birch and op == live.MENUS:
+                text = "Menu"
+            b = tk.Button(bar, text=text, state="disabled", padx=10, relief="flat", cursor="hand2",
                           font=("Segoe UI", 10), fg="white", bg="#334352",
                           command=lambda op=op: self.button(op))
             b.pack(side="left", padx=4)
@@ -134,6 +145,10 @@ class Window:
         self.screen.bind("<ButtonRelease-1>", lambda e: self.pointer(live.UP, e))
         root.bind("<FocusOut>", self.release)
         self.front_panel()
+        root.bind("<KeyPress>", self.key)
+        self.screen.bind("<MouseWheel>", self.knob)
+        self.screen.bind("<Button-4>", self.knob)
+        self.screen.bind("<Button-5>", self.knob)
         if drive:
             self.drive_bar()
         bar = tk.Frame(root, bg="#111820", padx=14, pady=12)
@@ -155,18 +170,34 @@ class Window:
     def front_panel(self):
         """Keep the physical shortcuts separate from the factory LCD."""
         tk = self.tk
-        strip = tk.Frame(self.root, bg="#0a1016", padx=10, pady=8)
-        strip.pack(fill="x")
-        for col, (op, label) in enumerate(live.FRONT.items()):
-            strip.columnconfigure(col, weight=1)
-            button = tk.Button(strip, text=label, state="disabled", cursor="hand2",
-                               bg="#253444", activebackground="#445b72", relief="flat",
-                               fg="#99e6d6" if op == live.AV else "#f6f7fb", activeforeground="white",
-                               font=("Segoe UI", 10, "bold"), padx=8, pady=4,
-                               command=lambda op=op: self.button(op))
-            button.grid(row=0, column=col, sticky="ew",
-                        padx=(12 if op in (live.SEEK_DOWN, live.TUNE_DOWN) else 2, 2))
-            self.buttons.append(button)
+        for name, controls, color in (("PANEL", live.FRONT, "#253444"), ("WHEEL", live.WHEEL, "#193633")):
+            strip = tk.Frame(self.root, bg="#0a1016", padx=8, pady=3)
+            strip.pack(fill="x")
+            tk.Label(strip, text=name, width=7, bg="#0a1016", fg="#b1c6c0",
+                     font=("Segoe UI", 9, "bold")).grid(row=0, column=0)
+            for col, (op, label) in enumerate(controls.items(), 1):
+                strip.columnconfigure(col, weight=1)
+                button = tk.Button(strip, text=label, state="disabled", cursor="hand2",
+                                   bg=color, activebackground="#445b72", relief="flat",
+                                   fg="#99e6d6" if op == live.AV else "#f6f7fb", activeforeground="white",
+                                   font=("Segoe UI", 10, "bold"), padx=4, pady=4,
+                                   command=lambda op=op: self.button(op))
+                button.grid(row=0, column=col, sticky="ew", padx=2)
+                self.buttons.append(button)
+
+    def key(self, event):
+        if not event.state & 0x0c and event.keysym in KEYS:
+            self.button(KEYS[event.keysym])
+            return "break"
+
+    def knob(self, event):
+        delta = getattr(event, "delta", 0)
+        up = event.num == 4 or (event.num != 5 and delta > 0)
+        if event.state & 4:
+            self.button(live.LOUDER if up else live.QUIETER)
+        else:
+            self.button(live.TUNE_UP if up else live.TUNE_DOWN)
+        return "break"
 
     def drive_bar(self):
         tk = self.tk
@@ -224,7 +255,7 @@ class Window:
         self.pressed = None if op == live.UP else (x, y)
 
     def button(self, op):
-        if self.pressed is None and self.raw is not None and not self.ended:
+        if (self.pressed is None or op in live.VOLUME_KEYS) and self.raw is not None and not self.ended:
             self.enqueue(live.button(op))
 
     def enqueue(self, packet):
@@ -301,7 +332,7 @@ class Window:
             self.screen.coords(self.progress, 220, 242, 220 + 3.6 * percent, 248)
             self.status.configure(text=info)
         elif time.monotonic() - self.saved > 5:
-            self.status.configure(text="Click to tap. Drag to swipe. Radio and AUX are simulated and silent.")
+            self.status.configure(text="Scroll to turn the dial. Enter to select. Esc to go back. Audio is silent.")
         active = time.monotonic() - self.last_touch < .3
         self.root.after(100 if self.raw is None else 5 if active else 12, self.poll)
 
@@ -324,7 +355,7 @@ def parse_args(argv=None):
     parser.add_argument("--measure-home", type=Path, nargs=2, metavar=("HOME", "GRID"),
                         help="time 11 parked menu round trips with private RGB565 reference frames")
     parser.add_argument("--measure-controls", action="store_true",
-                        help="time twelve Birch actions, including FM, AM and changing finishes")
+                        help="check the opening choice, 60 taps and 30 physical shortcuts in Birch")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--trace-binder", action="store_true",
                         help="record guest Binder dispatch metadata in the private session logs")
@@ -384,7 +415,7 @@ def main():
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
         if args.measure_home or args.measure_controls:
-            timing = (interaction.measure(folder, process) if args.measure_controls else
+            timing = (interaction.measure(folder, process, host.LAB / "home/ForestMedia.565") if args.measure_controls else
                       response.measure(folder, process, refs, args.birch))
             print(json.dumps(timing, indent=2), flush=True)
             result = process.wait()

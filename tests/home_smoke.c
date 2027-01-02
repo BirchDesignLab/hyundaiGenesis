@@ -4,6 +4,9 @@
 
 #include "../scripts/gen4lab/vm/home/driver.h"
 #include "../scripts/gen4lab/vm/home/signals.h"
+#include "../scripts/gen4lab/vm/home/interaction.h"
+#include "../scripts/gen4lab/vm/buttons.h"
+#include "../scripts/gen4lab/vm/arrival.h"
 
 static void check_profile(void) {
     unsigned char data[RECORD_SIZE];
@@ -144,7 +147,96 @@ static int hit(int page,int x,int y,int on_air,int connected) {
     return target(page,x,y,on_air,connected,0,BT_AUDIO);
 }
 
+static void check_interactions(void) {
+    struct Trail trail={0};
+    visit(&trail,SCENIC,MENU);
+    visit(&trail,MENU,SPLIT);
+    visit(&trail,SPLIT,TUNER);
+    visit(&trail,TUNER,FAVORITES);
+    visit(&trail,FAVORITES,SPLIT);
+    assert(pop_page(&trail)==FAVORITES);
+    assert(pop_page(&trail)==TUNER);
+    assert(pop_page(&trail)==MENU);
+    assert(pop_page(&trail)==SCENIC && pop_page(&trail)==SCENIC);
+    for(int i=0;i<400;i++) {
+        int current=1+i%(PAGE_COUNT-1);
+        int next=1+(i+1)%(PAGE_COUNT-1);
+        visit(&trail,current,next);
+        visit(&trail,next,next);
+        assert(trail.depth<PAGE_COUNT && trail.path[trail.depth-1]==current);
+    }
+    visit(&trail,SPLIT,SCENIC);
+    assert(!trail.depth);
+    assert(dock_index(MEDIA_PAGE,1)<0 && dock_index(MEDIA_PAGE,0)==3);
+    assert(dock_index(FAVORITES,0)==TUNER);
+    assert(position(66,733,0)==66 && position(66,733,135)==733);
+    for(unsigned t=0;t<TRAVEL_MS;t++) {
+        assert(position(733,66,t)>=position(733,66,t+1));
+        assert(position(66,733,t)<=position(66,733,t+1));
+    }
+    for(int p=SCENIC;p<PAGE_COUNT;p++) {
+        int n=choices(p);
+        assert(!location(p,n).w);
+        if(!n) continue;
+        assert(turn(0,-1,n)==n-1 && turn(n-1,1,n)==0);
+        for(int i=0;i<n;i++) {
+            struct Focus f=location(p,i);
+            int key=target(p,f.x,f.y,0,0,0,0);
+            assert(key!=IDLE && f.y+f.h/2<395 && f.x+f.w/2<800);
+            if(p==MENU) assert(key==SELECT_FINISH+i);
+            if(p==APPS) assert(key==apps[i]);
+            if(p==FAVORITES) assert(key==SLOT1+i);
+            if(p>=SOUND_PAGE && p<=SYSTEM_PAGE) assert(key==rows[p-SOUND_PAGE][i]);
+            if(p==MEDIA_PAGE) assert(key==(i<3 ? BLUETOOTH_KEY+i : PHONE_KEY));
+        }
+    }
+    assert(seek_value(1,989,1)==1001 && seek_value(1,1001,0)==987);
+    assert(seek_value(1,1079,1)==877 && seek_value(0,530,0)==1710);
+    struct Level volume={0};
+    for(int i=0;i<60;i++) adjust(&volume,1);
+    assert(volume.value==35);
+    adjust(&volume,0);
+    assert(volume.muted && volume.value==35);
+    for(int i=0;i<60;i++) adjust(&volume,-1);
+    assert(!volume.muted && volume.value==0);
+    struct Receiver r={0};
+    assert(stereo_link(&r,0) && begin_source(&r,BT,0));
+    receiver_power(&r,0);
+    assert(!r.pending && !r.recover);
+    assert(!stereo_link(&r,2) && !stereo_link(&r,0));
+}
+
+static void check_arrival(void) {
+    static Pixel frame[PIXELS], backdrop[PIXELS];
+    assert(blank(frame) && !notice_state(frame));
+    assert(opening_key(TUNE_DOWN,0)==5 && opening_key(TRACK_UP,5)==0);
+    assert(opening_key(MEDIA_BUTTON,0)==3 && opening_key(POWER,0)<0);
+    assert(opening_key(VOLUME_UP,3)<0 && opening_key(ENTER_BUTTON,5)==5);
+    mark_slot(frame,5);
+    assert(frame[395*800+733] && !frame[395*800+66]);
+    mark_slot(frame,0);
+    assert(!frame[395*800+733] && frame[395*800+66]);
+    // Unrecognized frames, including other languages, never match.
+    frame[117*800+400]=2774;
+    assert(!notice_state(frame));
+    frame[200*800+220]=0xdefb;
+    frame[445*800+182]=1;
+    frame[445*800+590]=2;
+    backdrop[44]=0x3020;
+    style_notice(frame,backdrop);
+    assert(frame[44]==0x3020 && frame[200*800+220]==0xdefb);
+    assert(frame[445*800+182]==1 && frame[445*800+590]==2);
+    struct EarlyClock clock={0};
+    clock.alpha[0][CELL]=255;
+    render_time(frame,&clock,0); /* midnight, twelve */
+    assert(frame[800*CLOCK_Y+CLOCK_X]!=0);
+    render_time(frame,&clock,13*60+20);
+    assert(clock.minute==800);
+}
+
 int main(void) {
+    check_interactions();
+    check_arrival();
     check_profile();
     check_sources();
     assert(bank_destination(SOUND_PAGE)==FAVORITES);

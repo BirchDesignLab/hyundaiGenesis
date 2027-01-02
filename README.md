@@ -4,7 +4,7 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2027-01-02** · [Birch Home · Cabin](docs/birch-home.md) can recover Bluetooth audio after a link drop, wait through hands-free audio or CarPlay and keep the source you choose. In the E543 VM a finish change fell from **298 ms to 38 ms** after release. The car still runs E483.
+> **2027-01-02** · [Birch Home](docs/birch-home.md#first-touch) now shows the local clock and accepts an opening page **3.2 seconds into an E543 VM boot**. The factory notice still controls when Android takes input. The car remains on E483.
 
 ## Try Birch Home
 
@@ -14,9 +14,11 @@ With the [virtual board](docs/head-unit-vm.md#repeat-locally) ready, [build the 
 python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
 ```
 
+On the welcome screen, tap an opening page or turn the virtual knob. The last choice wins for this boot. Try **Menu**, then turn the knob to **Sound** and press **Enter** twice to open Media. Press **Map**, then **Back** to return to Media. [Keyboard and wheel shortcuts](docs/birch-home.md#keys-and-motion) work inside the viewer.
+
 Tap a swatch for **Forest**, **Walnut** or **Emerald**. Tap the clock to change its face. Hold the fourth dock button for 700 ms and release to choose **Media** or **CarPlay**. Choose **Radio → FM**, drag the scale, then save a station in **Favorites**. Try **Edit** to rearrange stations. Start Birch again to see your choices restored.
 
-Open **Menu → Apps** for both media shortcuts, Climate, navigation, the tuner and the factory grid. Add `--birch-demo` for a separate profile and simulated cabin readings. Tap **Preview** in Media to [test interruptions and reconnection](docs/birch-home.md#try-an-interruption) in the silent player. Use `--measure-controls` instead of demo for the [60-tap timing test](docs/birch-home.md#response-on-2027-01-02). Choose **Map** and wait for the preview before **Start drive**. Tap the preview for full-screen navigation. Omit `--birch` to start factory Home on the next boot.
+Open **Menu → Apps** for both media shortcuts, Climate, navigation, the tuner and the factory grid. Add `--birch-demo` for a separate profile and simulated cabin readings. Tap **Preview** in Media to [test interruptions and reconnection](docs/birch-home.md#try-an-interruption) in the silent player. Use `--measure-controls` instead of demo for the [startup, 60-tap and 30-key test](docs/birch-home.md#touch-and-key-results). Choose **Map** and wait for the preview before **Start drive**. Tap the preview for full-screen navigation. Omit `--birch` to start factory Home on the next boot.
 
 ## Run the offline studio
 
@@ -89,7 +91,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
-| **Custom Home** | [Cabin](docs/birch-home.md) keeps six favorites, a clock, a finish and a Media or CarPlay shortcut. Media can switch to AUX in one tap and recover a Bluetooth source when a simulated phone returns. | Bluetooth playback, live phone projection and cabin values remain unverified. No installation or speed test on the car. |
+| **Custom Home** | [Birch](docs/birch-home.md) remembers the finish, clock, dock and favorites. Touch, knob and wheel share controls. The early clock and opening page work during VM startup. | The owner reports a 15–30 second warmup. Clock motor timing and phone connection remain unmeasured. No installation. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#long-drive-with-fm) reached 40 checkpoints in order. Android reported Drive, 34 starts and stops, night and day, then Park. GPS and motion share the VM timer. | Simulated inputs only. No measurements from this car. |
 | **Android stability** | Restarts occurred with stock and edited cards. A [traced stock run](docs/head-unit-vm.md#traced-stock-failure) caught a Dalvik crash with `setLastGpsData` outstanding. The replacement server later stopped updating Home. | No endurance test on E483. |
@@ -99,7 +101,7 @@ The factory card image preserves the original navigation data. It cannot restore
 
 ## The plan
 
-Keep the factory unit, radio, climate display, navigation and rear camera. Focus on the controls used every day, a design that fits the cabin and the transition into CarPlay. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. [Four VM boots](docs/birch-home.md#first-birch-build) showed shorter warm waits for the factory grid with the first Birch build. Cabin puts frequent actions in its own Menu. Opening the full factory grid is a separate task. The car's timing is unknown.
+Keep the factory unit, radio, climate display, navigation and rear camera. Focus on the controls used every day, a design that fits the cabin and the transition into CarPlay. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. [Four VM boots](docs/birch-home.md#first-birch-build) showed shorter warm waits for the factory grid with the first Birch build. Cabin puts frequent actions in its own Menu. Opening the full factory grid is a separate task. The owner reports 15–30 seconds to warm up. Individual startup stages in the car are unmeasured.
 
 The PC workbench covers a [56 km drive with FM](docs/head-unit-vm.md#long-drive-with-fm) on factory Home and short drives with Birch. The [intermittent Android crash](docs/head-unit-vm.md#traced-stock-failure) remains unexplained. Real lighting inputs, audio, HVAC signals, rear camera behaviour, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
 
@@ -150,6 +152,7 @@ timeline
                : Scenic added a working radio dial, favorites, a CarPlay entry screen and a six-action menu
                : Cabin restored driver choices after cold boots and added Bluetooth-first Media, Climate and new menus
     2027-01-02 : Birch kept the selected source through simulated interruptions and timed 60 taps on each build
+               : The opening page became selectable before Android Home with simulated wheel and knob controls
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

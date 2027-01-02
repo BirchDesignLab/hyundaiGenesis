@@ -74,11 +74,31 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-ART = tuple(theme + suffix for theme in ("Forest", "Walnut", "Emerald")
+THEMES = ("Forest", "Walnut", "Emerald")
+ART = tuple(theme + suffix for theme in THEMES
             for suffix in ("", "Trim", "Cabin")) + ("Gallery",)
 
 
-def home_files(listing, apk, library, images, split=False, profile=preferences.DEFAULT, demo=False):
+def startup_art(folder, profile):
+    """Only the selected finish travels uncompressed for the first frame."""
+    theme = THEMES[preferences.checked(profile)[3]]
+    names = (("arrival.565", "CarPlay.565" if profile[5] else "Media.565"), ("notice.565", "Notice.565"),
+             *((theme + suffix + ".argb", suffix + ".argb") for suffix in ("", "Trim", "Cabin")))
+    result = []
+    for dest, suffix in names:
+        path = folder / (theme + suffix)
+        size = 800 * 480 * (2 if suffix.endswith(".565") else 4)
+        if path.resolve() != path or not path.is_file() or path.stat().st_size != size:
+            raise ValueError("rebuild the Birch startup art")
+        result.append(("birch/" + dest, path.read_bytes(), 0o100444))
+    clock = folder / "Clock.alpha"
+    if clock.resolve() != clock or not clock.is_file() or clock.stat().st_size != 22 * 14 * 36:
+        raise ValueError("rebuild the Birch startup clock")
+    result.append(("birch/clock", clock.read_bytes(), 0o100444))
+    return result
+
+
+def home_files(listing, apk, library, images, split=False, profile=preferences.DEFAULT, demo=False, folder=None):
     """A boot-local view of /system/app. All other apps point at the read-only mount."""
     names = set()
     for row in listing.splitlines():
@@ -102,6 +122,8 @@ def home_files(listing, apk, library, images, split=False, profile=preferences.D
             raise ValueError(f"invalid Birch artwork for {name}")
     art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART]
     art.append(("birch/profile", preferences.checked(profile), 0o100444))
+    if folder is not None:
+        art.extend(startup_art(folder, profile))
     if demo:
         art.append(("birch/demo", b"", 0o100444))
     if split:
@@ -139,7 +161,8 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         files.extend(home_files(*personal))
         # Output-only lab device. The host accepts exactly a fixed set of
         # finish, clock, dock and station values. No filesystem passthrough.
-        config = config.replace("on boot\n", "on boot\n    chmod 0222 /dev/vport0p7\n")
+        config = config.replace("on boot\n", "on boot\n    mkdir /dev/birch 0755 shell shell\n"
+                                             "    chmod 0222 /dev/vport0p7\n")
         config = config.replace("    mount none /system/lib/hw",
                                 "    mount none /system/app /stockapps bind\n"
                                 "    mount none /labapps /system/app bind\n"

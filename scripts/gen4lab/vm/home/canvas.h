@@ -4,7 +4,8 @@
 #define BOX "Landroid/graphics/Rect;"
 #define FACE "Landroid/graphics/Typeface;"
 static jobject landscape, trim, cabin, gallery, src, dst, sans, serif;
-static jmethodID draw_part, bounds, typeface;
+static jmethodID draw_part, bounds, typeface, clip_id;
+static jfieldID top_id,bottom_id,left_id,right_id;
 /* Resolve Canvas methods once. No frame timer or per-frame bitmap allocation. */
 static jmethodID color_id, line_id, width_id, rect_id, circle_id, size_id, text_id, measure_id;
 #define PAINT "Landroid/graphics/Paint;"
@@ -12,6 +13,12 @@ static void methods(JNIEnv *e, jobject canvas) {
     if (color_id) return;
     draw_part = method(e, canvas, "drawBitmap", "(" BITMAP BOX BOX PAINT ")V");
     bounds = method(e, src, "set", "(IIII)V");
+    clip_id = method(e, canvas, "getClipBounds", "(" BOX ")Z");
+    jclass box=J(GetObjectClass,src);
+    top_id=J(GetFieldID,box,"top","I");
+    bottom_id=J(GetFieldID,box,"bottom","I");
+    left_id=J(GetFieldID,box,"left","I");
+    right_id=J(GetFieldID,box,"right","I");
     typeface = method(e, paint, "setTypeface", "(" FACE ")" FACE);
     color_id = method(e, paint, "setColor", "(I)V");
     width_id = method(e, paint, "setStrokeWidth", "(F)V");
@@ -69,6 +76,31 @@ static jobject resource(JNIEnv *e, const char *type, const char *fn, const char 
 
 static jobject image(JNIEnv *e, const char *name, const char *suffix) {
     char path[64];
+    /* A single, pre-expanded finish in the disposable boot archive avoids
+     * decoding three large PNGs on the cold UI thread. No saved frame. */
+    snprintf(path,sizeof(path),"/birch/%s%s.argb",name,suffix);
+    int fd=open(path,0);
+    if(fd>=0) {
+        enum { COUNT=800*480 };
+        jintArray data=J(NewIntArray,COUNT);
+        jint *raw=data ? J(GetIntArrayElements,data,0) : 0;
+        int loaded=raw && read(fd,raw,4*COUNT)==4*COUNT;
+        close(fd);
+        if(raw) J(ReleaseIntArrayElements,data,raw,0);
+        if(loaded) {
+            jclass type=CLASS("android/graphics/Bitmap");
+            const char *config="Landroid/graphics/Bitmap$Config;";
+            jclass cf=CLASS("android/graphics/Bitmap$Config");
+            // The opaque scene goes straight to the panel format. Preserve
+            // full alpha for the two transparent instrument sheets.
+            jobject argb=J(GetStaticObjectField,cf,J(GetStaticFieldID,cf,*suffix ? "ARGB_8888" : "RGB_565",config));
+            jobject bmp=J(CallStaticObjectMethod,type,J(GetStaticMethodID,type,"createBitmap",
+                "([IIILandroid/graphics/Bitmap$Config;)" BITMAP),data,800,480,argb);
+            J(DeleteLocalRef,data);
+            if(bmp) return J(NewGlobalRef,bmp);
+        }
+        if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+    }
     snprintf(path,sizeof(path),"/birch/%s%s.png",name,suffix);
     return resource(e,"android/graphics/BitmapFactory","decodeFile","(" STRING ")" BITMAP,path);
 }

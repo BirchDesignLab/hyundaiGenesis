@@ -68,8 +68,8 @@ static int interrupt_audio(struct Receiver *r, int call, int projection) {
 }
 static void receiver_power(struct Receiver *r, int on) {
     if(on) r->started=1;
-    else if(r->enabled) {
-        // Respect AV off, even if the phone returns later.
+    else if(r->enabled || r->pending || r->recover) {
+        // Respect AV off even during an unconfirmed startup request.
         r->recover=r->pending=r->failed=r->playing=0;
         r->route=r->source=NONE;
         r->frequency=0;

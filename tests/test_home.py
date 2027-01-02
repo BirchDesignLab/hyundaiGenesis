@@ -131,6 +131,56 @@ class HomeTests(unittest.TestCase):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 cmd(extra)
 
+    def test_boot_pack_restricts_raw_images_to_selected_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            for name in ("EmeraldCarPlay.565", "EmeraldNotice.565", "Emerald.argb",
+                         "EmeraldTrim.argb", "EmeraldCabin.argb"):
+                (folder / name).write_bytes(bytes(panel.SIZE * (2 if name.endswith(".argb") else 1)))
+            packet = preferences.DEFAULT[:3] + bytes([2, 1, 1]) + bytes(6)
+            with self.assertRaises(ValueError):
+                board.startup_art(folder, packet)
+            (folder / "Clock.alpha").write_bytes(bytes(22*14*36))
+            files = board.startup_art(folder, packet)
+            self.assertEqual([path for path, *_ in files], ["birch/arrival.565", "birch/notice.565",
+                             "birch/Emerald.argb", "birch/EmeraldTrim.argb", "birch/EmeraldCabin.argb",
+                             "birch/clock"])
+            with self.assertRaises(ValueError):
+                board.startup_art(folder, preferences.DEFAULT)
+            (folder / "EmeraldTrim.argb").write_bytes(b"truncated")
+            with self.assertRaises(ValueError):
+                board.startup_art(folder, packet)
+
+    def test_startup_distinguishes_phone_service_from_a_stereo_link(self):
+        raw = (b"Birch Startup create 31592\nBirch Startup listening 31697\n"
+               b"Birch Startup drawn 32001\nBirch Startup focused 43231\nBirch Startup focused 90000\n"
+               b"LAB_WELCOME\nLAB_CLOCK_VISIBLE\nLAB_OPENING_PAGE\nLAB_OPENING_PAGE\n"
+               b"LabDisplay Birch notice style 1\nLabDisplay Birch notice style 2\n"
+               b"BT PHONE STATE - IDLE\nBirch Stereo link 1 recover 0 at 44000\n")
+        report = gen4_vm.observations(raw, personal_home=True)["birchStartup"]
+        self.assertEqual(report["guestMs"]["focused"], 43231)
+        self.assertEqual(report["openingChoices"], 2)
+        self.assertEqual(report["noticeStyles"], ["1", "2"])
+        self.assertTrue(report["earlyClock"])
+        self.assertIsNone(report["firstStereoEventMs"])
+        report = gen4_vm.observations(raw + b"Birch Stereo link 0 recover 1 at 54099\n"
+                                    b"LAB_PANEL_UNAVAILABLE", personal_home=True)["birchStartup"]
+        self.assertEqual(report["firstStereoEventMs"], 54099)
+        self.assertTrue(report["keyFailure"])
+        self.assertIsNone(gen4_vm.observations(raw)["birchStartup"])
+
+    def test_timer_requires_an_intact_opening_screen_before_any_press(self):
+        reference = bytes(range(256)) * (panel.SIZE // 256)
+        raw = bytearray(reference)
+        raw[250*1600:250*1600+40] = bytes(40)
+        self.assertTrue(interaction.opening_frame(raw, reference))
+        raw[45] ^= 1
+        self.assertFalse(interaction.opening_frame(raw, reference))
+        self.assertFalse(interaction.opening_frame(bytes(panel.SIZE), bytes(panel.SIZE)))
+        self.assertFalse(interaction.opening_frame(reference[:300], reference))
+        self.assertTrue(all(name in {s[0] for s in interaction.STEPS}
+                            for _, name in interaction.KEY_STEPS))
+
     def test_control_timer_uses_confirmed_digits_and_selection(self):
         raw = bytearray(panel.SIZE)
         ref = interaction.target(raw, interaction.STATION)

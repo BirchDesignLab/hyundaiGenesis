@@ -87,11 +87,11 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
         (run / "stdio.h").touch()
         (run / "stdarg.h").write_text("typedef __builtin_va_list va_list;\n", encoding="ascii")
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-I", home, "-Wl,-soname,birch.so",
-                        "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog"],
+                        "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog", "-landroid"],
                        env=env, cwd=run, check=True)
         artwork = {name: (home / (name+".png")).read_bytes() for name in board.ART}
         personal = (listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes(),
-                    artwork, split, profile.current, demo)
+                    artwork, split, profile.current, demo, home)
     return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
                 coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
                 spi=(run / "labspi").read_bytes(), gpu=gpu, personal=personal,

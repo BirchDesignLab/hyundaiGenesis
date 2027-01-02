@@ -14,7 +14,13 @@ static const struct Finish {
 static struct Driver driver;
 static struct Edit draft;
 static int profile_ready, profile_fd=-1, profile_error;
-static int page, drag, drag_band, notice, previous_page=MENU, preview_return=MEDIA_PAGE;
+#include "interaction.h"
+static int page, drag, drag_band, notice, rotary, interactive;
+static struct Trail trail;
+static unsigned glide, hint_time;
+static int glide_from, glide_to, hint;
+static struct Level level={10,0};
+enum { LEVEL_HINT=1, SOURCE_HINT, LINK_HINT, QUIETER_HINT, MUTE_HINT, LOUDER_HINT };
 #define GOLD (finishes[driver.finish].metal)
 #define GLASS(a) ((finishes[driver.finish].glass & 0x00ffffff) | ((unsigned)(a)<<24))
 
@@ -50,9 +56,15 @@ static void save_driver(void) {
     LOG("Driver saved");
 }
 
-static void show_page(int next) {
-    draft.open=draft.selected=0;
-    if(next==FINISHES && page!=FINISHES) previous_page=page==DISPLAY_PAGE ? page : MENU;
+static void display_page(int next) {
+    int a=dock_index(page,driver.carplay), b=dock_index(next,driver.carplay);
+    if(interactive && a>=0 && b>=0 && a!=b) {
+        unsigned now=uptime();
+        glide_from=glide ? position(glide_from,glide_to,now-glide) : (2*a+1)*800/12;
+        glide_to=(2*b+1)*800/12;
+        glide=now;
+    } else if(b<0) glide=0;
+    if(page!=next) rotary=0;
     page=next;
     notice=0;
     pthread_mutex_lock(&mutex);
@@ -61,12 +73,26 @@ static void show_page(int next) {
     LOG("Page %d",page);
 }
 
+static void show_page(int next) {
+    visit(&trail,page,next);
+    display_page(next);
+}
+
 static void init_panel(JNIEnv *e) {
+    int first_launch=!profile_ready;
     read_driver();
     load_resources(e);
     load_material(e,driver.finish);
     warm_materials(e);
-    show_page(access("/birch/split",4)==0 ? SPLIT : SCENIC);
+    int split=access("/birch/split",4)==0;
+    unsigned char slot=0;
+    if(!first_launch) { display_page(page); return; }
+    int fd=open("/dev/birch/start",0);
+    if(fd>=0) {
+        if(read(fd,&slot,1)!=1 || slot>5) slot=0;
+        close(fd);
+    }
+    show_page(split ? SPLIT : slot==PHONE && !driver.carplay ? MEDIA_PAGE : slot);
 }
 
 static void arrow(JNIEnv *,jobject,int,int,int,int,unsigned);
@@ -106,11 +132,11 @@ static void header(JNIEnv *e, jobject c) {
     } else LABEL(clock_text,710,43,26,PAPER);
 }
 
-static void dock(JNIEnv *e, jobject c) {
+static void dock(JNIEnv *e, jobject c, int only) {
     const char *names[]={"Home","Map","Radio",driver.carplay ? "CarPlay" : "Media","Climate","Menu"};
-    int active=page==FAVORITES ? TUNER : submenu(page) ? MENU : page==MEDIA_PAGE ? PHONE : page;
-    if((page==MEDIA_PAGE && driver.carplay) || (page==PHONE && !driver.carplay)) active=-1;
+    int active=dock_index(page,driver.carplay);
     for(int i=0;i<6;i++) {
+        if(only>=0 && i!=only) continue;
         int x=(2*i+1)*800/12;
         int lit=i==active || pressed==HOME_KEY+i;
         if(lit) {
@@ -204,9 +230,11 @@ static int media_active(void) {
 
 static void now_playing(JNIEnv *e, jobject c) {
     if(pressed==PLAYING) RULE(404,283,396,107,GLASS(130));
-    if(audio.call || (audio.projection && audio.source==BT) || audio.recover || audio.pending) {
+    int joining=audio.connecting && !audio.enabled && !audio.pending;
+    if(audio.call || (audio.projection && audio.source==BT) || audio.recover || audio.pending || joining) {
         const char *hint=audio.call ? "Hands-free audio" : audio.projection ? "Apple CarPlay" :
-            audio.recover ? "Waiting for phone" : radio_band(audio.pending) ? "Tuning radio" : "Switching source";
+            joining ? "Connecting phone" : audio.recover ? "Waiting for phone" :
+            radio_band(audio.pending) ? "Tuning radio" : "Switching source";
         track_line(e,c,hint,431,350,300,30,PAPER,1);
     } else if(on_air()) {
         char value[16];
@@ -335,6 +363,68 @@ static void radio_page(JNIEnv *e, jobject c) {
     radio_bar(e,c);
 }
 
+static void indicate(int what) {
+    hint_time=uptime();
+    hint=what;
+}
+
+static void motion(JNIEnv *e,jobject view,jobject c) {
+    unsigned now=uptime();
+    if(glide && !pressed && now-glide<TRAVEL_MS) {
+        int x=position(glide_from,glide_to,now-glide);
+        if(page!=SPLIT || x-42>=397) {
+            RULE(x-42,391,84,4,GLASS(172));
+            RULE(x-40,392,80,2,GOLD);
+            RULE(x-14,392,28,2,PAPER);
+        }
+        VOID(view,"postInvalidateDelayed","(JIIII)V",(jlong)20,page==SPLIT ? 397 : 0,390,800,395);
+    } else glide=0;
+}
+static void details(JNIEnv *e,jobject c) {
+    if(rotary && choices(page)) {
+        struct Focus box=location(page,trail.cursor[page]);
+        int l=box.x-box.w/2,r=l+box.w,t=box.y-box.h/2,b=t+box.h;
+        RULE(l,t,box.w,box.h,0x10fff5ce);
+        RULE(l,t,box.w,2,GOLD);
+        RULE(l,b-2,box.w,2,GOLD);
+        RULE(l,t,2,box.h,GOLD);
+        RULE(r-2,t,2,box.h,GOLD);
+    }
+    if(!hint) return;
+    if(uptime()-hint_time>=1050) { hint=0; return; }
+    // A temporary readout never moves or disables the main controls.
+    int compact=page==SPLIT;
+    int left=compact ? 397 : 0;
+    RULE(left,0,800-left,68,GLASS(255));
+    RULE(left,67,800-left,1,EDGE);
+    if(hint>=QUIETER_HINT) {
+        const char *action=hint==MUTE_HINT ? "Mute key" : hint==LOUDER_HINT ? "Volume up" : "Volume down";
+        LABEL(action,compact ? 600 : 400,44,25,GOLD);
+    } else if(hint==LEVEL_HINT) {
+        char number[8];
+        snprintf(number,sizeof(number),"%d",level.value);
+        LABEL(compact ? "Preview" : "Preview volume",compact ? 463 : 114,43,compact ? 19 : 22,PAPER);
+        for(int i=0;i<35;i++)
+            RULE(compact ? 520+i*5 : 231+i*13,26,compact ? 3 : 9,17,!level.muted && i<level.value ? GOLD : EDGE);
+        LABEL(level.muted ? "Muted" : number,742,44,level.muted ? 21 : 28,GOLD);
+    } else {
+        int route=audio.pending ? audio.pending : audio.source;
+        const char *label=hint==LINK_HINT ? "Bluetooth" : audio.call ? "Hands-free" :
+                          audio.projection ? "CarPlay" : route==FM ? "FM" : route==AM ? "AM" :
+                          route==USB ? "USB" : route==AUX ? "AUX" : "Bluetooth";
+        char frequency[16];
+        int value=dial_preview(&audio);
+        if(radio_band(route) && value) station(frequency,route,value);
+        const char *value_text=hint==LINK_HINT ? "Waiting for phone" : suspended(&audio) ? "Audio controls on hold" :
+            radio_band(route) ? value ? frequency : "Tuning" : audio.pending ? "Switching source" :
+            route==AUX ? "Auxiliary input" : route==NONE ? "Select an audio source" : track_name();
+        LABEL(label,compact ? 469 : 112,43,compact ? 20 : 22,GOLD);
+        RULE(compact ? 538 : 214,17,1,34,EDGE);
+        track_line(e,c,value_text,compact ? 553 : 238,44,compact ? 232 : 520,compact ? 22 : 27,PAPER,1);
+        if(audio.pending) RULE(left,66,800-left,2,GOLD);
+    }
+}
+
 void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     methods(e,c);
     if (!landscape || !trim || !gallery || !cabin) {
@@ -345,8 +435,23 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     }
     int height=INT(view,"getHeight","()I");
     if (height!=480) VOID(c,"translate","(FF)V",0.0,(float)(height-480));
+    // A new gesture can merge with a scheduled redraw. Trust the Canvas
+    // clip, never a remembered assumption about which region is dirty.
+    int top=0;
+    if(height==480 && J(CallBooleanMethod,c,clip_id,src)) top=J(GetIntField,src,top_id);
     blit(e,c,landscape,0,0,800,480,0,0);
+    if(top>=DOCK) {
+        int l=J(GetIntField,src,left_id),r=J(GetIntField,src,right_id);
+        int slot=pressed-HOME_KEY;
+        dock(e,c,slot>=0 && slot<6 && l>=slot*800/6 && r<=(slot+1)*800/6 ? slot : -1);
+        return;
+    }
     if (page!=SCENIC && page!=SPLIT) RULE(0,0,800,DOCK,GLASS(page==TUNER ? 218 : 202));
+    if (height==480 && top>=390 && J(GetIntField,src,bottom_id)<=DOCK &&
+        (page!=SPLIT || J(GetIntField,src,left_id)>=397)) {
+        motion(e,view,c);
+        return;
+    }
     if (height==480) header(e,c);
     switch(page) {
         case SCENIC: watch(e,c); now_playing(e,c); break;
@@ -361,11 +466,17 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
         case TUNER: radio_page(e,c); break;
         case FAVORITES: memory_page(e,c); break;
     }
+    if(height==480) {
+        motion(e,view,c);
+        details(e,c);
+    }
     if(profile_error) {
         RULE(0,0,800,68,GLASS(255));
         LABEL("Unable to save preferences",400,44,24,PAPER);
     }
-    dock(e,c);
+    dock(e,c,-1);
+    static int first=1;
+    if(first) { first=0; LOG("Startup drawn %u",uptime()); }
 }
 
 static void open_app(JNIEnv *e, jobject ctx, const char *pkg, const char *activity, const char *action) {
@@ -401,9 +512,8 @@ static void tune(JNIEnv *e, jobject ctx, int band, int f) {
 
 #define PREFS "com.android.settings"
 static void back_page(void) {
-    if(draft.open) { draft.open=0; return; }
-    show_page(page==SIMULATOR ? preview_return : page==FINISHES ? previous_page : page==FAVORITES ? TUNER :
-              page>=SOUND_PAGE ? MENU : SCENIC);
+    if(page==FAVORITES && draft.open) { draft.open=0; return; }
+    display_page(pop_page(&trail));
 }
 
 static void preview_phone(JNIEnv *e, jobject ctx) {
@@ -414,14 +524,23 @@ static void preview_phone(JNIEnv *e, jobject ctx) {
 }
 static void open_media(JNIEnv *e, jobject ctx) {
     preview_phone(e,ctx);
-    input=input_for(audio.pending ? audio.pending : audio.enabled ? audio.source : NONE);
+    int current=audio.pending ? audio.pending : audio.enabled ? audio.source : NONE;
+    if(current==BT || current==AUX || current==USB) input=input_for(current);
     show_page(MEDIA_PAGE);
 }
 static void choose_input(JNIEnv *e,jobject ctx,int kind) {
     int source=input_source(kind);
     if(audio.call || (audio.projection && kind!=AUX_AUDIO)) return;
     input=kind;
-    if(is_active(&audio,source)) return;
+    if(source==BT && !audio.available) {
+        if(!audio.pending && !audio.enabled) {
+            audio.recover=audio.started=1;
+            audio.failed=0;
+            LOG("Bluetooth selected while offline");
+        }
+        return;
+    }
+    if(is_active(&audio,source)) { audio.recover=0; return; }
     request_source(e,ctx,source);
 }
 
@@ -491,7 +610,7 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
             else choose_input(e,ctx,input);
             break;
         case PREVIEW:
-            if(demo) { preview_phone(e,ctx); preview_return=page; show_page(SIMULATOR); }
+            if(demo) { preview_phone(e,ctx); show_page(SIMULATOR); }
             break;
         case LINK_TEST: case CALL_TEST: case PROJECTION_TEST: case USB_TEST: case LATE_TEST: case RETURN_TEST:
             if(!demo || page!=SIMULATOR) break;
@@ -559,7 +678,8 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
 void ACT(onNewIntent)(JNIEnv *e, jobject activity, jobject intent) {
     jclass base=CLASS("android/app/Activity");
     J(CallNonvirtualVoidMethod,activity,base,J(GetMethodID,base,"onNewIntent","(" INTENT ")V"),intent);
-    show_page(SCENIC);
+    if(J(CallBooleanMethod,intent,method(e,intent,"hasCategory","(" STRING ")Z"),
+         STR("android.intent.category.HOME"))) show_page(SCENIC);
     update(e,panel);
 }
 
@@ -581,9 +701,15 @@ jboolean Java_lab_Panel_onTouchEvent(JNIEnv *e, jobject view, jobject motion) {
        (media_blocked() || audio.pending==input_source(input) ||
         (demo && input==AUX_AUDIO && is_active(&audio,AUX)))) hit=IDLE;
     if(demo && hit==PROJECTION) hit=PREVIEW;
-    if(draft.open) hit=edit_target(hit,x,y,draft.selected);
+    if(page==FAVORITES && draft.open) hit=edit_target(hit,x,y,draft.selected);
     int old=pressed, previous=drag;
     if (action==0) {
+        if(rotary || hint) {
+            rotary=0;
+            if(hint && y<68 && (page!=SPLIT || x>=397)) hit=IDLE;
+            hint=0;
+            update(e,view);
+        }
         pressed=hit;
         drag_band=audio.source;
     }
