@@ -2,6 +2,11 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-02 · PR #4 documentation and handoff
+
+- Updated the [project overview](README.md), [documentation index](docs/README.md) and [current findings](docs/the-unit.md#current-work-2027-01-02) for [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4). The [paired measurements](docs/birch-home.md#cold-start) describe the E543 PC build at `7d0fa68`. This pass changed documentation only.
+- Recorded the owner’s [success criteria](docs/what-we-know.md#success-criteria). Archived the detailed private run notes and left a short handoff for an independent project review. The owner handles the merge.
+
 ## 2027-01-02 · A lighter Birch cold start
 
 - Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) on the disposable E543 board. The owner wants the styled interface to be at least as responsive as the original, with the phone connected by Drive. The car, phone and card stayed untouched.
@@ -210,7 +215,7 @@ Newest first. One entry per session: what was done, what was learned, what is ne
 - Verified all 680 payloads against the Hyundai manifest. The previous 59-file subset matched by SHA-256. The download is the working baseline. The factory image stays a comparison source.
 - Corrected the skin reader. Byte patterns previously treated as colour markers also occur inside float fields. Record offsets and global style references now drive comparisons. Fourteen road keys matched across seven distinct skins. Editing three RGB bytes per key in memory, reparsing and undoing restored every original byte.
 - Indexed the three junction artwork archives and compared the day, night and overlay WebPs by ID. The private viewer passed a browser check of 101 entries and 206 displayed images. Seventeen synthetic tests passed.
-- Updated [the evidence on replacement media](docs/the-unit.md#current-download-and-media-2026-12-29). The previous clone failure does not reveal the exact E483 check. No vehicle or card interaction, installation, teardown or purchase.
+- Updated [the evidence on replacement media](docs/the-unit.md#current-download-and-media-2026-12-30). The previous clone failure does not reveal the exact E483 check. No vehicle or card interaction, installation, teardown or purchase.
 - Next, establish how the downloaded navigation UI selects its map skins. The three menu labels and four skins do not establish a mapping by themselves.
 
 ## 2026-12-04: diagrams in every doc

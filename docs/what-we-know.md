@@ -76,3 +76,7 @@ The owner downloaded the U.S. update again and has a 32 GB microSD with an SD ad
 > as long as the startup sequence, use of the screen, and any new features we build in are at least equivalent in time this is a massive win. trimming any time at all is great to me.
 
 > ultralean, ultralightweight, ultrastylized, and as fast as we can get it
+
+### Success criteria
+
+> ultralean, ultralightweight, ultrastylized, and as fast as we can get it are my bar for success. anything short of that is a failure

@@ -1,24 +1,44 @@
-# hyundaiGenesis
+# Hyundai Genesis · Standard Gen4
 
-**Getting inside the head unit of a 2016 Hyundai Genesis sedan, and putting something of our own on its screen. Without breaking the car.**
+This project brings the 2016 Genesis sedan’s 8-inch infotainment system to a PC. The [virtual head unit](docs/head-unit-vm.md) runs Hyundai’s E543 Android software and its G45 navigation app. Choose factory Home or [Birch Home](docs/birch-home.md), a custom launcher built for the original 800 × 480 display. The [offline studio](docs/studio.md) lets you inspect the maps and test changes to their appearance.
 
-The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
+The owner plans to keep this 100,000-mile car for years. The goal is to keep the factory hardware, radio, climate display, navigation and rear camera working while meeting [one standard](docs/what-we-know.md#success-criteria) for the interface.
 
-> **2027-01-02** · [Birch Home](docs/birch-home.md#cold-start) showed a clock and selectable dock at **3.2 seconds** and gained Android focus at **39.1 seconds**, 2.7 seconds earlier in a paired E543 VM test. The car remains on E483. A physical phone connection is still untested.
+> **Ultralean, ultralightweight, ultrastylized, and as fast as we can get it.**
+
+**2027-01-02** · [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) brings Birch to the E543 PC workbench. The car still runs **E483** with its original map card. Vehicle installation and rollback remain unverified.
 
 ## Try Birch Home
 
-With the [virtual board](docs/head-unit-vm.md#repeat-locally) ready, [build the Home app once](docs/birch-home.md#try-it). Replace `UPDATE` with the local download folder.
+[Set up the virtual board](docs/head-unit-vm.md#repeat-locally) and [build Birch](docs/birch-home.md#try-it). Rebuild once if you have an older APK or artwork. Replace `UPDATE` with the local download folder.
 
 ```text
 python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
 ```
 
-On the welcome screen, tap an opening page or turn the virtual knob. The last choice wins for this boot. Try **Menu**, then turn the knob to **Sound** and press **Enter** twice to open Media. Press **Map**, then **Back** to return to Media. [Keyboard and wheel shortcuts](docs/birch-home.md#keys-and-motion) work inside the viewer.
+| On the panel | What to try |
+|---|---|
+| [Startup](docs/birch-home.md#first-touch) | Tap a dock tile or turn the knob as the clock appears. The last choice opens when Android gives Home focus. The factory notice keeps its original controls and timeout. |
+| [Personalize](docs/birch-home.md#try-it) | Tap Forest, Walnut or Emerald. Tap the clock to switch faces. Hold the fourth dock button for 700 ms to choose Media or CarPlay. These choices and six radio favorites survive a restart on this PC. |
+| [Touch, knob and wheel](docs/birch-home.md#keys-and-motion) | Choose **Menu**, turn to **Sound** and press **Enter** twice for Media. Press **Map**, then **Back** to return. In **Radio**, drag the dial and save a station. |
+| [Media and Climate](docs/birch-home.md#try-an-interruption) | Media defaults to Bluetooth audio when idle. CarPlay setup calls for USB. Add `--birch-demo` for a separate profile with simulated cabin readings and a silent player. Tap **Preview** to try a call, disconnect or source change. |
+| [Navigation](docs/head-unit-vm.md#drive-on-factory-home) | Choose **Map**, wait for the preview and click **Start drive** in the viewer. Tap the map for full-screen G45. Omit `--birch` on the next boot to try factory Home. |
 
-Tap a swatch for **Forest**, **Walnut** or **Emerald**. Tap the clock to change its face. Hold the fourth dock button for 700 ms and release to choose **Media** or **CarPlay**. Choose **Radio → FM**, drag the scale, then save a station in **Favorites**. Try **Edit** to rearrange stations. Start Birch again to see your choices restored.
+## What we measured
 
-Open **Menu → Apps** for both media shortcuts, Climate, navigation, the tuner and the factory grid. Add `--birch-demo` for a separate profile and simulated cabin readings. Tap **Preview** in Media to [test interruptions and reconnection](docs/birch-home.md#try-an-interruption) in the silent player. Use `--measure-controls` instead of demo for the [startup, 60-tap and 30-key test](docs/birch-home.md#touch-and-key-results). Choose **Map** and wait for the preview before **Start drive**. Tap the preview for full-screen navigation. Omit `--birch` to start factory Home on the next boot.
+The [paired cold starts](docs/birch-home.md#cold-start) used the same Birch build, Forest artwork and stock maps on one PC. The new schedule prepares satellite radio files during Android preload and starts the Bluetooth manager alongside other boot receivers. Times begin at VM launch, after verification and build.
+
+| E543 milestone | Previous schedule | Parallel schedule |
+|---|---:|---:|
+| First clock and selectable dock | 3.11 s | 3.18 s |
+| First valid outgoing clock packet | 29.33 s | 25.71 s |
+| Bluetooth connection check, radio off | 42.04 s | 32.86 s |
+| **Home takes input** | **41.77 s** | **39.11 s** |
+| First G45 preview received | 47.08 s | 45.00 s |
+
+Both runs reached all **60 touch and 30 button destinations**. In the parallel run, median page changes took 39 ms after release and shortcuts took 37 ms from the button request. FM/AM confirmation went from 200 to 211 ms. [Repeat the comparison](docs/birch-home.md#repeat-the-comparison) with `--measure-controls` on both runs and `--birch-baseline` on just one.
+
+The [Forest artwork](docs/birch-home.md#smaller-artwork) shrank from 8.93 to 7.29 MiB across revisions. The checked regions of all 12 screens matched. The VM cannot measure a real phone connection, physical clock movement or the car’s reported 15–30 second warmup.
 
 ## Run the offline studio
 
@@ -36,7 +56,7 @@ Open `private/gen4/index.html` in a browser. Drag the divider across the interch
 
 ## The unit
 
-Not the 9.2" LG/MeeGo unit the public work covers. This car has the **8" Hyundai Mobis "Standard Gen4"** navigation unit, still on its factory 2015 software, never updated.
+This car has the **8-inch Hyundai Mobis Standard Gen4** navigation unit with its original 2015 software.
 
 | | |
 |---|---|
@@ -79,9 +99,9 @@ Full detail, graded line by line: **[docs/the-unit.md](docs/the-unit.md)**.
 
 ## The doors
 
-Every way in found so far, and what is known on each side of the update. **E543** was read in Hyundai's update package; **E483** is what the car actually runs, and mostly unread.
+The E543 column combines package inspection with PC experiments. The E483 column records what we know about this car.
 
-| Door | On E543 (read offline) | On E483 (the car) |
+| Door | On E543 (offline) | On E483 (the car) |
 |---|---|---|
 | **Engineering mode** (hidden gesture) | Look-only. No shell, no APK install. Variant coding writes on tap. | Not yet opened on this car. Whether it asks for a code is unknown. |
 | **Internal debug connector** | Root shell on the serial console from boot; adbd always on. | Unknown. Needs the unit out of the dash. |
@@ -91,19 +111,20 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
-| **Custom Home** | [Birch](docs/birch-home.md) remembers the finish, clock, dock and favorites. Touch, knob and wheel share controls. Compare [two startup schedules](docs/birch-home.md#cold-start) with the same controls and artwork. | The owner reports a 15–30 second warmup. Clock motor timing and phone connection remain unmeasured. No installation. |
+| **Custom Home** | [Birch](docs/birch-home.md) remembers the finish, clock, dock and favorites. [Touch, knob and wheel](docs/birch-home.md#keys-and-motion) share controls. The [early dock](docs/birch-home.md#first-touch) accepts a page choice before Android Home. | The owner reports a 15–30 second warmup. Clock motor timing and phone connection remain unmeasured. No installation. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
+| **Phone and projection** | Birch checks for a connected stereo source and handles [simulated interruptions](docs/birch-home.md#try-an-interruption). Both [startup tests](docs/birch-home.md#a-phone-that-connects-before-home) found Bluetooth off. The factory CarPlay settings require USB. | Phone reconnection, playback and CarPlay remain untested. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#long-drive-with-fm) reached 40 checkpoints in order. Android reported Drive, 34 starts and stops, night and day, then Park. GPS and motion share the VM timer. | Simulated inputs only. No measurements from this car. |
 | **Android stability** | Restarts occurred with stock and edited cards. A [traced stock run](docs/head-unit-vm.md#traced-stock-failure) caught a Dalvik crash with `setLastGpsData` outstanding. The replacement server later stopped updating Home. | No endurance test on E483. |
 | **Map geometry** | The desktop reader decodes level-7 roads, first display names and background polygons. The preview applies the E543 road class mapping. G45 visibility, scale, text placement and draw order are unconfirmed. | No rendering or performance measurement on this unit. |
 
 The factory card image preserves the original navigation data. It cannot restore head-unit firmware. The full download also contains update software and a newer navigation package. We work on the download offline and keep the original card out of the updater.
 
-## The plan
+## Scope and limits
 
-Keep the factory unit, radio, climate display, navigation and rear camera. Focus on the controls used every day, a design that fits the cabin and the transition into CarPlay. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. [Four VM boots](docs/birch-home.md#first-birch-build) showed shorter warm waits for the factory grid with the first Birch build. Cabin puts frequent actions in its own Menu. Opening the full factory grid is a separate task. The owner reports 15–30 seconds to warm up. Individual startup stages in the car are unmeasured.
+Factory Home completed a [56 km simulated drive with FM](docs/head-unit-vm.md#long-drive-with-fm). Birch completed [short drives](docs/birch-home.md#keys-and-motion) on stock and edited maps. An [intermittent Android crash](docs/head-unit-vm.md#traced-stock-failure) remains unexplained. The workbench simulates GPS, vehicle signals and tuner responses. Real lighting inputs, speaker output, HVAC data, rear camera operation and route guidance remain unverified.
 
-The PC workbench covers a [56 km drive with FM](docs/head-unit-vm.md#long-drive-with-fm) on factory Home and short drives with Birch. The [intermittent Android crash](docs/head-unit-vm.md#traced-stock-failure) remains unexplained. Real lighting inputs, audio, HVAC signals, rear camera behaviour, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
+The owner has ruled out teardown and bench purchases. Installing anything on the car requires a separate decision. We have no verified path back to E483.
 
 ## How we got here
 
@@ -153,14 +174,15 @@ timeline
                : Cabin restored driver choices after cold boots and added Bluetooth-first Media, Climate and new menus
     2027-01-02 : Birch kept the selected source through simulated interruptions and timed 60 taps on each build
                : The opening page became selectable before Android Home with simulated wheel and knob controls
-               : Birch reduced the Forest artwork by 18% and started the Bluetooth manager earlier on the virtual board
+               : Birch reduced Forest artwork by 18 percent and passed 60 tap and 30 button checks per boot
+               : Parallel startup brought Home focus forward by 2.66 seconds in a paired E543 VM test
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
 
 ## Reading this repo
 
-Start with [docs/the-unit.md](docs/the-unit.md). The full reading order is in **[docs/README.md](docs/README.md)**.
+The [documentation index](docs/README.md) covers the workbench, map tools, hardware evidence and project history. See [the unit](docs/the-unit.md) for findings about this car.
 
 Every claim carries a grade. A finding is only as strong as its source:
 
@@ -184,7 +206,7 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 | [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
 | [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
 | [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
-| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel), [Birch Home](docs/birch-home.md) or the full map. Use `--measure-home` for timing, `--drive` for a short trip, or `--tour 4 --unattended --trace-binder` for a [long drive with FM](docs/head-unit-vm.md#long-drive-with-fm) on factory Home and a private replay. |
+| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel), [Birch Home](docs/birch-home.md) or the full map. Use `--measure-controls` for [Birch startup and input timing](docs/birch-home.md#repeat-the-comparison), `--measure-home` for the menu round trip, `--drive` for a short trip, or `--tour 4 --unattended --trace-binder` for a [long drive with FM](docs/head-unit-vm.md#long-drive-with-fm) on factory Home and a private replay. |
 | [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare private VM captures against a studio recipe with an offline slider. Use `--home` for the launcher preview or `--drive` for [eight stages of a drive](docs/head-unit-vm.md#repeat-and-inspect-a-drive). |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
 | [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |

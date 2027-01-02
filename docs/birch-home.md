@@ -83,6 +83,8 @@ Each private session has `display.tsv` for first visible pixels, `interaction.js
 
 ## First touch
 
+See the [paired cold starts](#cold-start) for the latest timings. The following tests established how page selection and the notice behave.
+
 Choose a dock tile during startup with a tap, a turn of the knob or a steering wheel track button. A gold line marks the choice. Change it freely until Android takes the panel. The last selection opens for **this boot only**. Without a choice Birch opens Home. The unattended map test still opens Map.
 
 The guest's [front panel](../scripts/gen4lab/vm/touch.c) draws the saved finish and the local time on the blank virtual framebuffer before Android Home is available. The [clock](../scripts/gen4lab/vm/arrival.h) reads local time on this board and updates on a minute change. It sends no commands to the physical clock. An early choice is one column number. A touch held across the display handoff cannot press a button in the next window.
@@ -127,6 +129,8 @@ In a stock-map drive with a separate Emerald, digital clock and CarPlay profile,
 
 ### Touch and key results
 
+The table below covers the first control tests at `be23222`. The [latest results](#cold-start) use the same test with a smaller artwork package and two startup schedules.
+
 The expanded `--measure-controls` test uses temporary defaults. It first recognizes the prepared Forest dock, turns the knob from Home to Menu, checks the gold marker and later compares that opening page with a settled touchscreen Menu. It then runs the original 60 taps and five rounds of Map, Radio, Back to Map, Menu, Media and Home using the physical shortcuts. Each key must reach its touchscreen reference. Key latency starts at the button request. Touch latency starts at release and excludes the 70 ms hold. Both stop at matching pixels. [V]
 
 | Median | First pass | With clipped redrawing and an opaque RGB565 scene |
@@ -154,6 +158,8 @@ Start with `--birch --birch-demo`. The **Audio preview** controls feed the same 
 **One tap.** Opening Media preserves the active source. Its input buttons send a background request to the original receiver. In a normal E543 boot the AUX service confirmed the switch without leaving Birch, even after a USB request. **Factory AUX** is still available. With no music drive the USB request timed out and the previous source was retained. A pending dial uses the last reported station for that band if available, marked **Tuning** until the tuner responds. Only confirmed stations can be saved. [V]
 
 ## Response on 2027-01-02
+
+This earlier comparison covers `9b1176e` and `aeb545f`, before the opening choice and physical shortcuts joined the test.
 
 We compared two parked, stock-card sessions on the same PC with the desktop viewer open. Each used the default Forest layout, a separate test profile, a settled reference pass and five rounds of twelve 70 ms taps. The table shows the time **after release** through the first matching panel pixels. [V]
 
