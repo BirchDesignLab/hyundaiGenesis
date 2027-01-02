@@ -14,14 +14,30 @@ import time
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen4lab import compatibility, resources
+from gen4lab import compatibility, resources, roads
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel
+from gen4lab.vm import binder, board, drive, host, live, media, panel, stability, tour, vehicle
 
 
-def observations(raw):
+def home_bound(log):
+    if "Launcher finishBindingItems" in log:
+        return True
+    # Another thread can log between the tag and message on the UART.
+    # Recover only with an earlier Launcher start and a nearby Launcher tag.
+    start = log.find("Launcher startBinding")
+    if start < 0:
+        return False
+    start += len("Launcher startBinding")
+    return any("Launcher " in log[max(start, m.start()-128):m.start()]
+               for m in re.compile(r"\bfinishBindingItems\b").finditer(log, start))
+
+
+def observations(raw, trip=None):
     """Record positive observations only. Serial logging can interleave or drop messages."""
-    log = re.sub(rb"[^ -~\n]", b" ", raw).decode("ascii")
+    log = stability.serial_text(raw)
+    history = stability.summarize(log)
+    if trip:
+        history["drive"] = trip.report(log)
     probe = re.search(r"LAB_MEDIA_READ(.*?)LAB_MEDIA_END", log, re.DOTALL)
     volumes = ("Telephony", "TTS", "Navi", "Ring")
     failures = list(re.finditer(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay(\w+)Volume\(", log))
@@ -32,8 +48,22 @@ def observations(raw):
         "touchReady": "LAB_TOUCH_READY" in log,
         "touchRecognized": "name=sec_touchscreen, sources=00001002" in log,
         "panelReply": "LAB_PANEL_REPLY" in log,
+        "radio": {
+            "frontReady": "LAB_FRONT_READY" in log,
+            "buttonPresses": log.count("LAB_FRONT_PRESS"),
+            "statusRequests": log.count("REQ_RADIOSTATUS(0x49)"),
+            "fmReplies": log.count("LAB_RADIO_FM"),
+            "amReplies": log.count("LAB_RADIO_AM"),
+            "auxReplies": log.count("LAB_AUX_STATUS"),
+            # A controller reply or a cached update while off is insufficient.
+            "widgetUpdatesWhileOn": {
+                mode: log.count(f"{source}.widgetupdate / AV off : false / curMode : {mode}/")
+                for source, mode in (("radio", "FM1"), ("radio", "AM"), ("aux", "AUX"))
+            },
+        },
         "nightRequested": "changeDayNight(bNight:1" in log,
-        "systemServerCrash": ">>> system_server <<<" in log,
+        "stability": history,
+        "systemServerCrash": bool(history["serverCrashes"]),
         "softwareGL": "Android PixelFlinger" in log,
         "mesaLoaded": "LabEGL offscreen driver ready" in log,
         "mesaContext": "LabEGL Mesa context ready" in log,
@@ -86,7 +116,7 @@ def observations(raw):
         "alarmOpened": "LAB_ALARM_OPEN" in log,
         "alarmSet": "LAB_ALARM_SET" in log,
         "alarmFired": "LAB_ALARM_FIRED" in log,
-        "minuteTicks": log.count("PowerOffService BroadcastReceiver action: android.intent.action.TIME_TICK"),
+        "minuteTicks": history["minutes"],
         "navigationZoneCodes": [int(code) for code in
                                 re.findall(r"Send to System : TimeZoneCode \[ (\d{1,3}) \]", log)],
         "micomInitialized": "Micom initialized" in log,
@@ -97,13 +127,13 @@ def observations(raw):
         "displayModeException": "ModeManagerState.convertToMicomAVMode(" in log,
         "canClientException": "CanSocketClient.sendCommand(" in log,
         "packageManager": "Service package: found" in log,
-        "navigationProcess": "Start proc com.mnsoft.navi " in log,
+        "navigationProcess": bool(history["navigationStarts"]),
         "cardMount": bool(re.search(r"/dev/block/vold/\d+:\d+ /mnt/extsd vfat ro,", log)),
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
         "stayHome": "LAB_STAY_HOME" in log,
-        "homeBound": "Launcher finishBindingItems" in log,
-        "homePreview": "send completed navi widget image to Launcher" in log,
+        "homeBound": home_bound(log),
+        "homePreview": bool(history["previews"]),
         "launcherRequested": "LAB_LAUNCH" in log,
         "launcherRetried": "LAB_REOPEN" in log,
         "activityCreated": "NaviApp onCreate entered." in log,
@@ -217,8 +247,20 @@ def main():
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
     parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--drive", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--tour", type=int, choices=range(1, 5), help=argparse.SUPPRESS)
+    parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
+    parser.add_argument("--trace-binder", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
+    args.drive = args.drive or bool(args.tour)
+    if args.trace_binder and not args.live:
+        parser.error("Binder tracing requires a live session")
+    if args.dalvik != "factory" and (args.build_card or args.verify_card):
+        parser.error("--dalvik requires a VM boot")
+    if (args.unattended or args.drive) and (not args.live or args.start != "home"):
+        parser.error("the drive and unattended tests require a live Home session")
     if not args.live and args.start == "home":
         parser.error("--start home requires a live viewer")
     if args.desktop_readback and not args.live:
@@ -252,6 +294,7 @@ def main():
         with_card = bool(args.stock or args.recipe)
         clock_offset = None
         spans = {}
+        trip = None
         if with_card:
             start = time.monotonic()
             if args.live:
@@ -270,6 +313,10 @@ def main():
             if not args.desktop_readback:
                 verify_seconds = time.monotonic() - start
             spans = media.ranges(pack, args.recipe)
+            if args.drive:
+                sample = roads.sample(pack.files, drive.EXAMPLE)
+                route = tour.Tour(sample, args.tour) if args.tour else drive.example(sample)
+                trip = vehicle.Vehicle(route, args.unattended, clock_offset)
         import resource
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         runs.mkdir(exist_ok=True)
@@ -284,14 +331,31 @@ def main():
             print(f"Private serial log: {log}", flush=True)
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
-                                clock_offset=clock_offset)
+                                clock_offset=clock_offset, drive=trip, dalvik=args.dalvik,
+                                trace_binder=args.trace_binder)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
+        if trip:
+            trip.save_images()
+        raw = log.read_bytes()
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
-                  "observed": observations(log.read_bytes())}
+                  "dalvikRequested": args.dalvik,
+                  "budgetSeconds": args.seconds,
+                  "observed": observations(raw, trip)}
         observed = result["observed"]
+        history = observed["stability"]
+        if args.trace_binder:
+            trace = binder.read(log.with_suffix(".binder.gz"), raw, history)
+            history["binder"] = trace
+            result["binderWarnings"] = binder.warnings(trace, history)
         if args.live:
             result["session"] = args.live
             result["start"] = args.start
+            result["inputBytes"] = (folder / "touch").stat().st_size
+            if args.unattended:
+                result["homeWarnings"] = stability.home_warnings(
+                    history, args.seconds, expired, result["inputBytes"])
+                if trip:
+                    result["homeWarnings"].extend(vehicle.warnings(history["drive"]))
             result["readbackHost"] = "windows" if args.desktop_readback else "linux"
             if clock_offset is not None:
                 result["rtcOffsetSeconds"] = round(clock_offset, 2)
@@ -305,7 +369,9 @@ def main():
                 or observed["navigationCrash"] or observed["canClientException"]
                 or observed["eglConfigCrash"]):
             result["status"] = "crash observed"
-        elif observed["navigationExited"]:
+        elif history["serverRestarted"] or history["serverExits"]:
+            result["status"] = "system server interrupted"
+        elif history["navigationStarts"] > 1 or observed["navigationExited"]:
             result["status"] = "navigation process exited"
         elif observed["nativeInitFailure"] or observed["graphicsTransportError"]:
             result["status"] = "initialization failed"
@@ -321,6 +387,16 @@ def main():
             result["status"] = "startup observed with a separate audio exception"
         elif observed["phoneStateException"] or observed["alarmDriverFallback"]:
             result["status"] = "startup observed with a phone or alarm warning"
+        elif history["javaFailures"] or observed["appNotResponding"]:
+            result["status"] = "Android application failure observed"
+        elif history["hscanExceptions"]:
+            result["status"] = "telematics Binder exception observed"
+        elif not stability.runtime_observed(history, args.dalvik):
+            result["status"] = "Dalvik diagnostic setting unconfirmed"
+        elif result.get("binderWarnings"):
+            result["status"] = "incomplete Binder diagnostics"
+        elif result.get("homeWarnings"):
+            result["status"] = "incomplete unattended Home test"
         else:
             result["status"] = "startup observed"
         with log.with_suffix(".json").open("x", encoding="utf-8") as out:

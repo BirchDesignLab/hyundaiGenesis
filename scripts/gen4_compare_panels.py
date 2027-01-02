@@ -11,12 +11,14 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import skins
-from gen4lab.vm import host, panel
+from gen4lab.vm import host, panel, vehicle
 
 
 LABELS = {"SIMPLEWHITE": "Milk", "SIMPLEBROWN": "Caffé Latte",
           "SMARTBROWN": "Mocha", "SIMPLENIGHT": "Night"}
 HOME_BOX = (4, 78, 399, 410)  # Preview above the street banner, excluding the clock.
+DRIVE_LABELS = {"start": "Start", "east": "East", "stop": "Stop", "turn": "Turn",
+                "south": "South", "finish": "Park", "lamps": "Night", "day": "Day"}
 
 
 def word(rgb):
@@ -65,12 +67,16 @@ def compare(stock, edited, edits, box):
             "matched": sum(m["count"] for m in matches), "transitions": matches}
 
 
-def plate(stock, edited, result, theme):
+def plate(stock, edited, result, theme, stage=None):
     """Keep capture paths, recipe strings and guest logs out of the HTML."""
     if theme not in LABELS:
         raise ValueError("unknown theme")
     row = {"theme": theme, "label": LABELS[theme], "box": ", ".join(str(int(i)) for i in result["box"])}
     row["home"] = tuple(result["box"]) == HOME_BOX
+    if stage is not None:
+        if stage not in DRIVE_LABELS or not row["home"]:
+            raise ValueError("expected a Home drive capture")
+        row.update(drive=True, label=DRIVE_LABELS[stage])
     for key, data in (("stock", stock), ("edited", edited)):
         row[key] = "data:image/png;base64," + base64.b64encode(panel.png(data)).decode("ascii")
     for key in ("pixels", "changed", "matched"):
@@ -108,8 +114,11 @@ def main():
     parser.add_argument("--theme", choices=skins.THEMES, default="SIMPLEWHITE")
     parser.add_argument("--viewer", action="store_true", help="save a local comparison slider in the private lab")
     parser.add_argument("--check-themes", action="store_true", help="score all four palettes on these same pixels")
-    parser.add_argument("--gallery", action="store_true",
-                        help="read THEME.rgb565 from each input directory and save a four-theme viewer")
+    gallery_mode = parser.add_mutually_exclusive_group()
+    gallery_mode.add_argument("--gallery", action="store_true",
+                              help="read THEME.rgb565 from each input directory and save a four-theme viewer")
+    gallery_mode.add_argument("--drive", action="store_true",
+                              help="compare the eight Home captures from two unattended drive directories")
     parser.add_argument("--frames", type=int, nargs=2, metavar=("STOCK", "EDITED"),
                         help="frame indices, 1 for Home captures or 3 for full map probes by default")
     area = parser.add_mutually_exclusive_group()
@@ -118,24 +127,33 @@ def main():
                       metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
                       help="right and bottom are exclusive, defaults exclude the clock and menu bars")
     args = parser.parse_args()
-    box = HOME_BOX if args.home else args.box
-    indices = (1, 1) if args.gallery else args.frames or ((1, 1) if args.home else (3, 3))
+    box = HOME_BOX if args.home or args.drive else args.box
+    if args.drive:
+        pairs = [("SIMPLENIGHT" if s == "lamps" else "SIMPLEWHITE", s, f"drive-{s}.rgb565")
+                 for _, s in vehicle.CAPTURES]
+    elif args.gallery:
+        pairs = [(theme, None, f"{theme}.rgb565") for theme in LABELS]
+    else:
+        pairs = [(args.theme, None, None)]
+    indices = (1, 1) if args.gallery or args.drive else args.frames or ((1, 1) if args.home else (3, 3))
     try:
         recipe = skins.read_recipe(args.recipe)
         skins.require_fields(recipe, "format themes")
         rows = []
-        for theme in LABELS if args.gallery else [args.theme]:
+        for theme, stage, filename in pairs:
             groups = [g for g in recipe["themes"] if g["theme"] == theme]
             if recipe["format"] != skins.FORMAT or len(groups) != 1:
                 raise ValueError("expected one matching theme in a studio recipe")
-            stock = frame(args.stock / f"{theme}.rgb565" if args.gallery else args.stock, indices[0])
-            edited = frame(args.edited / f"{theme}.rgb565" if args.gallery else args.edited, indices[1])
+            stock = frame(args.stock / filename if filename else args.stock, indices[0])
+            edited = frame(args.edited / filename if filename else args.edited, indices[1])
             result = compare(stock, edited, groups[0]["edits"], box)
-            if args.check_themes or args.gallery:
+            if stage:
+                result["stage"] = stage
+            if args.check_themes or filename:
                 result["matchesByTheme"] = check_themes(stock, edited, recipe, box)
             print(json.dumps({"theme": theme, "frames": indices, **result}, indent=2))
-            if args.viewer or args.gallery:
-                rows.append(plate(stock, edited, result, theme))
+            if args.viewer or filename:
+                rows.append(plate(stock, edited, result, theme, stage))
         print("Check that both frames show the same map, scale and camera. Colors alone cannot identify a road.")
         if rows:
             runs = host.LAB / "runs"

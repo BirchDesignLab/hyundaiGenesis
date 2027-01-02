@@ -1,5 +1,6 @@
 """Local panel tests without a display, private assets or guest tools."""
 from pathlib import Path, PureWindowsPath
+import json
 import os
 from types import SimpleNamespace
 import struct
@@ -11,10 +12,64 @@ from unittest.mock import Mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_live
 import gen4_vm
-from gen4lab.vm import board, live, panel
+from gen4lab.vm import board, live, panel, replay
 
 
 class PanelTests(unittest.TestCase):
+    def test_tour_budget_and_diagnostics_keep_factory_dalvik(self):
+        base = [".", "--stock", "--unattended"]
+        default = gen4_live.parse_args(base)
+        self.assertEqual((default.seconds, default.drive, default.trace_binder), (3600, False, False))
+        for laps, budget in enumerate((1650, 2700, 4000, 5000), 1):
+            args = gen4_live.parse_args(base + ["--tour", str(laps), "--trace-binder"])
+            cmd = gen4_live.command(args, "a"*16)
+            self.assertEqual(args.dalvik, "factory")
+            self.assertNotIn("--dalvik", cmd)
+            self.assertIn("--trace-binder", cmd)
+            self.assertIn("--drive", cmd)
+            self.assertEqual(cmd[cmd.index("--seconds")+1], str(budget))
+            self.assertEqual(cmd[cmd.index("--tour")+1], str(laps))
+        override = gen4_live.parse_args(base + ["--tour", "4", "--seconds", "7200"])
+        self.assertEqual(override.seconds, 7200)
+
+    def test_trace_events_and_port_are_opt_in(self):
+        so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
+        exe = so[:16] + b"\x02\0\x28\0"
+        args = so, exe, exe, exe, exe
+        with self.assertRaises(ValueError):
+            board.additions(*args, trace_binder=True)
+        default = board.additions(*args, touch=exe)
+        traced = board.additions(*args, touch=exe, trace_binder=True)
+        for word in (b"/labdebug", b"binder_transaction_received", b"signal_generate", b"/dev/vport0p6"):
+            self.assertNotIn(word, default)
+            self.assertIn(word, traced)
+        self.assertNotIn(b"setprop dalvik.", traced)
+
+    def test_tour_replay_keeps_failures_and_uses_only_local_capture_labels(self):
+        drive = dict(tourLaps=1, checkpointsInOrder=2, checkpointsExpected=14, fmBeforeDrive=True,
+                     radioTileChecks=1, radioTileChanges=1)
+        history = dict(drive=drive, previews=7, serverEntries=2, serverCrashes=[{}], hscanExceptions=[])
+        report = dict(input="stock", dalvikRequested="factory", status="crash observed",
+                      observed=dict(stability=history), homeWarnings=["system server interrupted"])
+        row = dict(captures=["start"], simSecond=60, elapsed=-3, utc="2027-01-01T00:01:00+00:00",
+                   latitude=1, longitude=2, lights=False, gear="P", mph=0, course=90, phase="</script>")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "report.json").write_text(json.dumps(report))
+            (folder / "drive-start.png").touch()
+            log = folder / "telemetry.jsonl"
+            log.write_text(json.dumps(row)+"\n"+json.dumps(dict(row, captures=[])))
+            self.assertEqual(replay.data(folder, report)["clocks"], 1)
+            page = replay.write(folder).read_text(encoding="utf-8")
+            self.assertNotIn("{{tour}}", page)
+            self.assertEqual(page.count("</script>"), 1)
+            self.assertIn("system server interrupted", page)
+            with self.assertRaises(FileExistsError):
+                replay.write(folder)
+            log.write_text(json.dumps(dict(row, captures=["../x"])))
+            with self.assertRaises(ValueError):
+                replay.data(folder, report)
+
     def test_g45_selects_the_zone_for_the_preview(self):
         state = gen4_vm.observations(b"TimeZone=America/New_York\nSend to System : TimeZoneCode [ 103 ]")
         self.assertEqual(state["navigationZoneCodes"], [103])
@@ -57,22 +112,37 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(result["touchRecognized"])
         self.assertTrue(result["systemServerCrash"])
 
+    def test_tuner_responses_are_distinct_from_powered_widget_updates(self):
+        raw = (b"LAB_FRONT_READY\nREQ_RADIOSTATUS(0x49)\nLAB_RADIO_FM\nLAB_RADIO_AM\nLAB_AUX_STATUS\n"
+               b"radio.widgetupdate / AV off : true / curMode : FM1/getCurrentModeManager()\n")
+        status = gen4_vm.observations(raw)["radio"]
+        self.assertTrue(status["frontReady"])
+        self.assertEqual([status[k] for k in ("statusRequests", "fmReplies", "amReplies", "auxReplies")],
+                         [1, 1, 1, 1])
+        self.assertEqual(status["widgetUpdatesWhileOn"], {"FM1": 0, "AM": 0, "AUX": 0})
+        raw += (b"LAB_FRONT_PRESS\nradio.widgetupdate / AV off : false / curMode : FM1/getCurrentModeManager()\n"
+                b"radio.widgetupdate / AV off : false / curMode : AM/getCurrentModeManager()\n"
+                b"aux.widgetupdate / AV off : false / curMode : AUX/getCurrentModeManager()\n")
+        powered = gen4_vm.observations(raw)["radio"]
+        self.assertEqual(powered["buttonPresses"], 1)
+        self.assertEqual(powered["widgetUpdatesWhileOn"], {"FM1": 1, "AM": 1, "AUX": 1})
+
     def test_virtual_touchscreen_is_opt_in(self):
         so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         exe = so[:16] + b"\x02\0\x28\0"
-        self.assertNotIn(b"labtouch", board.additions(so, exe, exe, exe))
-        archive = board.additions(so, exe, exe, exe, gpu=so, touch=exe)
+        self.assertNotIn(b"labtouch", board.additions(so, exe, exe, exe, exe))
+        archive = board.additions(so, exe, exe, exe, exe, gpu=so, touch=exe)
         self.assertIn(b"/labcheck.sh live", archive)
         self.assertIn(b"/labcheck.sh live map\n", archive)
         self.assertNotIn(b"setprop persist.sys.timezone", archive)
         self.assertIn(b"/labcheck.sh live home\n",
-                      board.additions(so, exe, exe, exe, gpu=so, touch=exe, start="home"))
+                      board.additions(so, exe, exe, exe, exe, gpu=so, touch=exe, start="home"))
         with self.assertRaises(ValueError):
-            board.additions(so, exe, exe, exe, gpu=so, touch=exe, start="custom")
+            board.additions(so, exe, exe, exe, exe, gpu=so, touch=exe, start="custom")
         self.assertIn(b"/dev/vport0p3", archive)
         self.assertIn(b"service labtouch /system/bin/sh /labbuttons.sh\n    user shell", archive)
         with self.assertRaises(ValueError):
-            board.additions(so, exe, exe, exe, touch=so)
+            board.additions(so, exe, exe, exe, exe, touch=so)
 
     def test_tk_colors_match_rgb565_for_every_word(self):
         row = struct.pack("<65536H", *range(65536))
@@ -125,7 +195,7 @@ class PanelTests(unittest.TestCase):
                 self.assertNotIn("$", line)
 
     def test_bounds_and_short_frames(self):
-        for op in live.BUTTONS:
+        for op in (*live.BUTTONS, *live.FRONT):
             self.assertEqual(live.PACKET.unpack(live.button(op)), (op, 0, 0))
         with self.assertRaises(ValueError):
             live.button(9)
@@ -146,24 +216,24 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(fd)
 
-    def test_live_screen_publishes_stable_frame_and_forwards_only_touch(self):
+    def test_live_screen_publishes_stable_frame_and_forwards_touch_and_buttons(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             down = live.touch(live.DOWN, 799, 479)
             up = live.touch(live.UP, 799, 479)
-            (folder / "touch").write_bytes(down + up)
+            packets = [down, up, *(live.button(op) for op in live.FRONT)]
+            (folder / "touch").write_bytes(b"".join(packets))
             port, guest = Mock(), Mock()
-            guest.poll.side_effect = [None, None, 0]
-            port.recv.side_effect = [b"\0", b"\0", b"\0"]
+            guest.poll.side_effect = [None] * len(packets) + [0]
+            port.recv.side_effect = [b"\0"] * (1 + len(packets))
             live.serve(folder, port, guest, b"r" + bytes(panel.SIZE - 1))
             self.assertEqual((folder / "screen.rgb565").read_bytes(), b"r" + bytes(panel.SIZE - 1))
-            self.assertEqual([c.args[0] for c in port.sendall.call_args_list],
-                             [down, up])
+            self.assertEqual([c.args[0] for c in port.sendall.call_args_list], packets)
 
     def test_drop_out_of_order_and_unknown_commands_before_guest(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            for op in (live.UP, live.MOVE, live.POLL, *live.BUTTONS, 99):
+            for op in (live.UP, live.MOVE, live.POLL, *live.BUTTONS, *live.FRONT, 99):
                 (folder / "touch").write_bytes(live.PACKET.pack(op, 12, 34))
                 port, guest = Mock(), Mock()
                 guest.poll.return_value = None
@@ -171,3 +241,28 @@ class PanelTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     live.serve(folder, port, guest, bytes(panel.SIZE))
                 port.sendall.assert_not_called()
+
+    def test_radio_start_is_one_fixed_gesture_outside_the_external_touch_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "touch").touch()
+            port, guest, drive = Mock(), Mock(), Mock()
+            guest.poll.side_effect = [None, None, 0]
+            port.recv.side_effect = [b"\0"] * 3
+            drive.tick.side_effect = [True, False]
+            live.serve(folder, port, guest, bytes(panel.SIZE), drive)
+            self.assertEqual((folder / "touch").stat().st_size, 0)
+            self.assertEqual([c.args[0] for c in port.sendall.call_args_list],
+                             [live.touch(op, 620, 210) for op in (live.DOWN, live.UP)])
+
+    def test_front_keys_cannot_interrupt_a_touch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            down = live.touch(live.DOWN, 400, 240)
+            (folder / "touch").write_bytes(down + live.button(live.MEDIA))
+            port, guest = Mock(), Mock()
+            guest.poll.side_effect = [None, None, 0]
+            port.recv.return_value = b"\0"
+            with self.assertRaisesRegex(ValueError, "invalid button press"):
+                live.serve(folder, port, guest, bytes(panel.SIZE))
+            port.sendall.assert_called_once_with(down)

@@ -1,5 +1,5 @@
 """One private session, a read-only scanout and a fixed touch protocol."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import mmap
 import os
 from pathlib import Path
@@ -15,6 +15,9 @@ from . import panel
 
 POLL, DOWN, MOVE, UP, HOME, MAP, MENUS, SETUP = range(8)
 BUTTONS = {HOME: "Home", MAP: "Map", MENUS: "All Menus", SETUP: "Setup"}
+AV, RADIO, MEDIA, SEEK_DOWN, SEEK_UP, TUNE_DOWN, TUNE_ENTER, TUNE_UP = range(16, 24)
+FRONT = {AV: "AV", RADIO: "Radio", MEDIA: "Media", SEEK_DOWN: "Seek −", SEEK_UP: "Seek +",
+         TUNE_DOWN: "Tune −", TUNE_ENTER: "Enter", TUNE_UP: "Tune +"}
 PACKET = struct.Struct("<HHH")
 
 
@@ -34,7 +37,7 @@ def touch(op, x, y):
 
 
 def button(op):
-    if op not in BUTTONS:
+    if op not in BUTTONS and op not in FRONT:
         raise ValueError("unknown panel button")
     return PACKET.pack(op, 0, 0)
 
@@ -73,7 +76,7 @@ def scanout():
         os.close(fd)
 
 
-def serve(folder, port, guest, screen):
+def serve(folder, port, guest, screen, drive=None):
     stop = folder / "stop"
 
     def acknowledge():
@@ -96,13 +99,23 @@ def serve(folder, port, guest, screen):
     shown = bytes(panel.SIZE)
     with (folder / "touch").open("rb", buffering=0) as source:
         while guest.poll() is None and not stop.exists():
+            if drive and drive.tick(time.monotonic(), shown):
+                # Only the automatic circuit requests one fixed Home tile tap.
+                # Keep the external touch stream independent for input checks.
+                if pressed:
+                    raise ValueError("panel already pressed during automatic tour")
+                port.sendall(touch(DOWN, 620, 210))
+                acknowledge()
+                time.sleep(0.08)
+                port.sendall(touch(UP, 620, 210))
+                acknowledge()
             packet = source.read(PACKET.size)
             if packet and len(packet) < PACKET.size:
                 source.seek(-len(packet), 1)
                 packet = b""
             if packet:
                 op, x, y = PACKET.unpack(packet)
-                if op in BUTTONS:
+                if op in BUTTONS or op in FRONT:
                     if pressed or x or y:
                         raise ValueError("invalid button press")
                     port.sendall(button(op))
@@ -133,23 +146,33 @@ def serve(folder, port, guest, screen):
                 refresh = now + (0.012 if now - last < 2 else 0.08)
 
 
-def run(folder, args, **options):
+def run(folder, args, drive=None, **options):
     folder.mkdir(mode=0o700, exist_ok=True)
     if (folder / "stop").exists():
         raise RuntimeError("live session cancelled")
     (folder / "touch").touch(exist_ok=False)
     vm, port = socket.socketpair()
-    with vm, port, scanout() as (ram, screen):
+    with vm, port, scanout() as (ram, screen), ExitStack() as stack:
         fd = vm.fileno()
         args = [*args, "-object", f"memory-backend-file,id=labram,size=1024M,share=on,mem-path=/proc/self/fd/{ram}",
                 "-machine", "memory-backend=labram,dump-guest-core=off",
                 "-chardev", f"socket,id=live,fd={fd}", "-device",
                 "virtserialport,bus=boardserial.0,nr=3,chardev=live,name=live"]
         options["pass_fds"] = (*options["pass_fds"], fd, ram)
+        if drive:
+            gps, state = drive.connect(stack, folder)
+            args += ["-chardev", f"socket,id=gps,fd={gps.fileno()}", "-device",
+                     "virtconsole,bus=boardserial.0,nr=4,chardev=gps",
+                     "-chardev", f"socket,id=vehicle,fd={state.fileno()}", "-device",
+                     "virtserialport,bus=boardserial.0,nr=5,chardev=vehicle,name=vehicle"]
+            options["pass_fds"] += (gps.fileno(), state.fileno())
         with subprocess.Popen(args, **options) as guest:
             vm.close()
+            if drive:
+                gps.close()
+                state.close()
             try:
-                serve(folder, port, guest, screen)
+                serve(folder, port, guest, screen, drive)
             except (EOFError, ConnectionError):
                 if not (folder / "stop").exists() and guest.poll() is None:
                     guest.wait(timeout=5)

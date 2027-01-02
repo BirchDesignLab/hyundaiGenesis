@@ -62,7 +62,7 @@ class BoardTests(unittest.TestCase):
         driver = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         for config in (None, "dev_mount extsd /mnt/extsd auto /test"):
             sink = driver[:16] + b"\x02\0\x28\0"
-            raw = board.additions(driver, sink, sink, sink, config)
+            raw = board.additions(driver, sink, sink, sink, sink, config)
             files = {}
             cursor = 0
             while cursor < len(raw):
@@ -80,6 +80,10 @@ class BoardTests(unittest.TestCase):
             self.assertFalse(any(n.startswith(("system/", "init.rc", "/")) for n in files))
             self.assertEqual(files["labhw/gralloc.virt.so"], driver)
             self.assertEqual(files["labcan"], sink)
+            self.assertEqual(files["labspi"], sink)
+            for service in (b"service submicomd /system/bin/submicomd",
+                            b"service sxm65hd /system/bin/sxm65hd", b"service labspi /labspi"):
+                self.assertIn(service, files["init.virt.rc"])
             self.assertEqual(files["labalarm"], sink)
             self.assertIn(b"service labalarm /labalarm\n    disabled\n    user system", files["init.virt.rc"])
             self.assertIn(b"service micomd /system/bin/micomd /dev/hvc0", files["init.virt.rc"])
@@ -91,7 +95,7 @@ class BoardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 board.stock_ramdisk(data)
         with self.assertRaises(ValueError):
-            board.additions(b"", b"", b"", b"")
+            board.additions(b"", b"", b"", b"", b"")
         for name in ("../init", "/etc/foo", "lab/../init"):
             with self.assertRaises(ValueError):
                 board.entry(name, b"", 1)
@@ -197,6 +201,19 @@ class GraphicsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             panels.viewer(raw, raw, metrics, "<script>")
 
+    def test_drive_viewer_uses_known_stages_and_home_bounds(self):
+        metrics = {"box": panels.HOME_BOX, "matched": 0, "changed": 0, "pixels": 131140}
+        with patch.object(panel, "png", return_value=b"image"):
+            rows = [panels.plate(b"", b"", metrics, "SIMPLENIGHT" if key == "lamps" else "SIMPLEWHITE", key)
+                    for _, key in panels.vehicle.CAPTURES]
+            self.assertEqual([row["label"] for row in rows],
+                             ["Start", "East", "Stop", "Turn", "South", "Park", "Night", "Day"])
+            self.assertEqual(panels.gallery(rows).count("data:image/png;base64,"), 16)
+            with self.assertRaises(ValueError):
+                panels.plate(b"", b"", metrics, "SIMPLEWHITE", "<script>")
+            with self.assertRaises(ValueError):
+                panels.plate(b"", b"", dict(metrics, box=[1, 2, 3, 4]), "SIMPLEWHITE", "east")
+
     def test_texture_sizes_and_transfer_guards(self):
         self.assertEqual(mesa.pixel_size(3, 2, 0x1907, 0x1401, 4), 21)
         self.assertEqual(mesa.pixel_size(7, 3, 0x1907, 0x8363, 1), 42)
@@ -223,16 +240,16 @@ class GraphicsTests(unittest.TestCase):
     def test_opt_in_driver_and_isolated_worker(self):
         so = b"\x7fELF\x01\x01" + bytes(10) + b"\x03\0\x28\0"
         exe = so[:16] + b"\x02\0\x28\0"
-        default = board.additions(so, exe, exe, exe)
+        default = board.additions(so, exe, exe, exe, exe)
         self.assertNotIn(b"/labegl", default)
         self.assertIn(b"setprop debug.egl.hw 0", default)
-        graphics = board.additions(so, exe, exe, exe, gpu=so)
+        graphics = board.additions(so, exe, exe, exe, exe, gpu=so)
         self.assertIn(b"setprop debug.egl.hw 1", graphics)
         self.assertIn(b"labegl/libGLES_lab.so", graphics)
         self.assertIn(b"/stockegl/libGLES_android.so", graphics)
         self.assertIn(b"0 0 android\n0 1 lab\n", graphics)
         with self.assertRaises(ValueError):
-            board.additions(so, exe, exe, exe, gpu=exe)
+            board.additions(so, exe, exe, exe, exe, gpu=exe)
         args = list(map(str, host.command(Path("run"), None, gpu_fd=8)))
         self.assertIn("socket,id=gpu,fd=8", args)
         self.assertFalse(any("listen=" in arg or "host=" in arg for arg in args))

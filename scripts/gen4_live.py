@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Open the E543 guest in a local, single-touch desktop window."""
+"""Open the E543 desktop panel or run the same virtual board unattended."""
 import argparse
+import json
 import os
 from pathlib import Path
 import secrets
@@ -11,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import host, live, media, panel
+from gen4lab.vm import board, host, live, media, panel, replay
 
 
 def mounted(path):
@@ -32,6 +33,16 @@ def command(args, key):
            "--live", key, "--start", args.start, "--mesa", "--seconds", str(args.seconds)]
     if sys.platform == "win32":
         cmd.append("--desktop-readback")
+    if args.unattended:
+        cmd.append("--unattended")
+    if args.drive:
+        cmd.append("--drive")
+    if args.tour:
+        cmd += ["--tour", str(args.tour)]
+    if args.trace_binder:
+        cmd.append("--trace-binder")
+    if args.dalvik != "factory":
+        cmd += ["--dalvik", args.dalvik]
     if args.reference:
         cmd += ["--reference", path(args.reference.resolve())]
     return cmd + (["--recipe", path(args.recipe.resolve())] if args.recipe else ["--stock"])
@@ -61,14 +72,27 @@ def readback_percent(folder):
     return 0
 
 
+def last_fix(folder):
+    """Read the last complete line even during a WSL append."""
+    try:
+        with (folder / "telemetry.jsonl").open("rb") as stream:
+            stream.seek(max(0, stream.seek(0, 2) - 1024))
+            line = stream.read(1024).rpartition(b"\n")[0].rpartition(b"\n")[-1]
+        if line:
+            return json.loads(line)
+    except (FileNotFoundError, PermissionError, ValueError):
+        pass
+
+
 class Window:
-    def __init__(self, tk, root, folder, process, label):
+    def __init__(self, tk, root, folder, process, label, drive=False):
         self.tk, self.root, self.folder, self.process = tk, root, folder, process
         self.start = time.monotonic()
         self.pressed = self.raw = self.modified = None
         self.motion = self.saved = 0
         self.ended = False
-        root.title("Genesis   /   G45 navigation lab")
+        self.drive = drive
+        root.title("Genesis   /   E543 virtual head unit")
         root.resizable(False, False)
         root.configure(bg="#111820")
         root.protocol("WM_DELETE_WINDOW", self.stop)
@@ -101,6 +125,9 @@ class Window:
         self.screen.bind("<B1-Motion>", lambda e: self.pointer(live.MOVE, e))
         self.screen.bind("<ButtonRelease-1>", lambda e: self.pointer(live.UP, e))
         root.bind("<FocusOut>", self.release)
+        self.front_panel()
+        if drive:
+            self.drive_bar()
         bar = tk.Frame(root, bg="#111820", padx=14, pady=12)
         bar.pack(fill="x")
         self.status = tk.Label(bar, text="Starting the local lab…", font=("Segoe UI", 10),
@@ -116,6 +143,64 @@ class Window:
             tk.Button(bar, text="Open folder", command=lambda: os.startfile(self.folder),
                       bg="#233141", fg="white", **options).pack(side="right")
         self.poll()
+
+    def front_panel(self):
+        """Keep the physical shortcuts separate from the factory LCD."""
+        tk = self.tk
+        strip = tk.Frame(self.root, bg="#0a1016", padx=10, pady=8)
+        strip.pack(fill="x")
+        for col, (op, label) in enumerate(live.FRONT.items()):
+            strip.columnconfigure(col, weight=1)
+            button = tk.Button(strip, text=label, state="disabled", cursor="hand2",
+                               bg="#253444", activebackground="#445b72", relief="flat",
+                               fg="#99e6d6" if op == live.AV else "#f6f7fb", activeforeground="white",
+                               font=("Segoe UI", 10, "bold"), padx=8, pady=4,
+                               command=lambda op=op: self.button(op))
+            button.grid(row=0, column=col, sticky="ew",
+                        padx=(12 if op in (live.SEEK_DOWN, live.TUNE_DOWN) else 2, 2))
+            self.buttons.append(button)
+
+    def drive_bar(self):
+        tk = self.tk
+        bar = tk.Frame(self.root, bg="#1a2835", padx=14, pady=9)
+        bar.pack(fill="x")
+        tk.Label(bar, text="SIMULATED", font=("Segoe UI", 9, "bold"),
+                 fg="#90dcd3", bg="#1a2835").pack(side="left")
+        self.instruments = tk.Label(bar, text="Waiting for the Home map", font=("Consolas", 11),
+                                    bg="#1a2835", fg="#f6f7fb", padx=12)
+        self.instruments.pack(side="left")
+        options = dict(relief="flat", padx=14, pady=4, font=("Segoe UI", 10), state="disabled", cursor="hand2")
+        self.go = tk.Button(bar, text="Start drive", command=lambda: self.control(b"D"),
+                            bg="#98e6d8", fg="#101a20", **options)
+        self.go.pack(side="right")
+        self.lamps = tk.Button(bar, text="Lights off", command=lambda: self.control(b"0" if self.lit else b"1"),
+                               bg="#334352", fg="white", **options)
+        self.lamps.pack(side="right", padx=10)
+        self.lit = self.driving = False
+        self.next_sample = 0
+
+    def control(self, value):
+        if self.ended or value not in (b"D", b"0", b"1") or (value == b"D" and self.driving):
+            return
+        with (self.folder / "controls").open("ab", buffering=0) as stream:
+            stream.write(value)
+        if value == b"D":
+            self.driving = True
+            self.go.configure(state="disabled")
+        else:
+            self.lit = value == b"1"
+            self.lamps.configure(text="Lights on" if self.lit else "Lights off")
+
+    def instruments_update(self):
+        self.next_sample = time.monotonic() + 0.25
+        fix = last_fix(self.folder)
+        if not fix or not fix["ready"]:
+            return
+        if not self.driving:
+            self.go.configure(state="normal")
+        self.lamps.configure(state="normal")
+        self.instruments.configure(text=f'{fix["gear"]}   {fix["mph"]:4.1f} mph   '
+                                        f'{fix["course"]:03.0f}°   {fix["phase"]}')
 
     def pointer(self, op, event):
         if self.ended or self.raw is None or (op == live.DOWN) != (self.pressed is None):
@@ -168,8 +253,13 @@ class Window:
             self.end.configure(text="Close")
             for b in self.buttons:
                 b.configure(state="disabled")
+            if self.drive:
+                self.go.configure(state="disabled")
+                self.lamps.configure(state="disabled")
             self.screen.configure(cursor="arrow")
             return
+        if self.drive and time.monotonic() >= self.next_sample:
+            self.instruments_update()
         frame = self.folder / "screen.rgb565"
         try:
             stamp = frame.stat().st_mtime_ns
@@ -198,11 +288,11 @@ class Window:
             self.screen.coords(self.progress, 220, 242, 220 + 3.6 * percent, 248)
             self.status.configure(text=info)
         elif time.monotonic() - self.saved > 5:
-            self.status.configure(text="Click to tap. Drag to swipe. Use Home or Map to switch views.")
+            self.status.configure(text="Click to tap. Drag to swipe. Radio and AUX are simulated and silent.")
         self.root.after(12 if self.raw is not None else 100, self.poll)
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("update", type=Path, help="stock E543 download directory")
     parser.add_argument("--reference", type=Path, help="independent copy of the release .ver")
@@ -211,18 +301,38 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")
-    parser.add_argument("--seconds", type=int, default=3600, help="90–7200, excluding verification")
-    args = parser.parse_args()
+    parser.add_argument("--seconds", type=int, help="90–7200 excluding verification, default 3600 or tour budget")
+    parser.add_argument("--unattended", action="store_true",
+                        help="skip Tk, run the selected scenario and wait for its report and exit code")
+    parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
+    parser.add_argument("--trace-binder", action="store_true",
+                        help="record guest Binder dispatch metadata in the private session logs")
+    parser.add_argument("--drive", action="store_true",
+                        help="add simulated GPS, gear and lights. With --unattended run the drive automatically")
+    parser.add_argument("--tour", type=int, choices=range(1, 5), metavar="LAPS",
+                        help="drive 1–4 long circuits. With --unattended turn on FM from Home before departure")
+    args = parser.parse_args(argv)
+    if args.seconds is None:
+        args.seconds = (3600, 1650, 2700, 4000, 5000)[args.tour or 0]
+    args.drive = args.drive or bool(args.tour)
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
-    import tkinter as tk
+    if (args.drive or args.unattended) and args.start != "home":
+        parser.error("--drive and --unattended start on factory Home")
+    return args
+
+
+def main():
+    args = parse_args()
     runs = host.LAB / "runs"
     key = secrets.token_hex(8)
     folder = live.directory(runs, key)
     if not runs.is_dir():
         parser.error("set up the lab and build the virtual card first")
     cmd = command(args, key)
-    root = tk.Tk()
+    if not args.unattended:
+        import tkinter as tk
+        root = tk.Tk()
     folder.mkdir(mode=0o700)
     print(f"Private session: {folder}", flush=True)
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -236,7 +346,25 @@ def main():
     try:
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
-        Window(tk, root, folder, process, "Edited roads" if args.recipe else "Stock card")
+        if args.unattended:
+            result = process.wait()
+            report = folder / "report.json"
+            if report.is_file():
+                print(report.read_text(encoding="utf-8"))
+                if args.tour:
+                    try:
+                        print("Private drive review:", replay.write(folder))
+                    except (OSError, ValueError, KeyError) as exc:
+                        print(f"Drive review unavailable: {exc}", file=sys.stderr)
+                        return result or 3
+            else:
+                print("Missing report. Check the private build and read-back logs.", file=sys.stderr)
+                return result or 3
+            return result
+        label = "Edited roads" if args.recipe else "Stock card"
+        if args.dalvik != "factory":
+            label += " / " + args.dalvik
+        Window(tk, root, folder, process, label, args.drive)
         root.mainloop()
     finally:
         if process.poll() is None:
@@ -244,4 +372,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
