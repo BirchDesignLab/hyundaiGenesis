@@ -56,3 +56,27 @@ mindmap
 ## Owner update (2026-12-29)
 
 The owner downloaded the U.S. update again and has a 32 GB microSD with an SD adapter for testing. They want to work with the factory system and rule out a teardown or buying a spare bench unit. The priority is getting it working. A Birch Design Lab write-up can wait until there is a result.
+
+## Owner update (2027-01-01)
+
+> faster, more personal, and more enjoyable is the minimum viable solution/product here.
+
+> the brown and green fit the leather, wood, stone, glass, nature, quiet luxury thing i'm into. i do like the ability to switch themes on a tap.
+
+> then i want that level of polish applied everywhere. let's tackle the rest of the menus, media, climate, and carplay. if carplay requires usb, let's make bluetooth audio the default and let me swap the carplay button for media. i want it to remember that along with my theme, clock and favorites between starts.
+
+## Owner update (2027-01-02)
+
+> i want every interaction to feel instant and seamless from the moment i start the car, whether i'm using the touchscreen or the physical controls.
+
+> i will say there's already some delays on the version i have now. the warning splash screen that i'd either like gone or completely customized, the manual clock spinning around to catch up to the current time, my phone to connect to bluetooth. there's realistically a 15-30 second warmup of the head unit on every single startup today
+
+> i want my phone connected by the time i put it in drive.
+
+> as long as the startup sequence, use of the screen, and any new features we build in are at least equivalent in time this is a massive win. trimming any time at all is great to me.
+
+> ultralean, ultralightweight, ultrastylized, and as fast as we can get it
+
+### Success criteria
+
+> ultralean, ultralightweight, ultrastylized, and as fast as we can get it are my bar for success. anything short of that is a failure

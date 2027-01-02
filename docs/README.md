@@ -1,39 +1,24 @@
-# Docs
+# Genesis documentation
 
-Reading order. Newer wins where two files disagree; dated files are kept as written.
-
-```mermaid
-flowchart TD
-    REPO["front page<br/>../README.md"] --> UNIT["the-unit.md<br/>living page"]
-    UNIT --> TEAR["update-teardown"]
-    UNIT --> LEAN["lean-e543-study"]
-    UNIT --> USB["usb-and-recovery-evidence"]
-    UNIT --- LOG["../LOG.md"]
-    WWK["what-we-know"] --> UNIT
-    RES["research"] -->|"checked by"| FIND["findings"]
-    FIND -->|"superseded by"| UNIT
-    CHECK["first-look-checklist"] -.->|"led to"| UNIT
-    REF["reference/9.2-inch-unit"] -.->|"neighbour, not this car"| UNIT
-    classDef cur fill:#2e7d32,stroke:#1b5e20,color:#fff
-    classDef old fill:#757575,stroke:#424242,color:#fff
-    class UNIT,LOG,WWK cur
-    class RES,FIND,CHECK old
-```
-
-Green: current. Grey: partly superseded.
+The [project overview](../README.md) covers the 2016 Genesis sedan with the 8-inch Mobis Standard Gen4. **E483** is the software in the car. **E543** is the downloaded release used on the PC. [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) adds Birch Home to the virtual board. The factory launcher remains the default.
 
 ## Start here
 
-| File | What it is | State |
-|---|---|---|
-| [studio.md](studio.md) | Build the offline map editor, inspect software and media, and verify experimental skins. | **Current** |
-| [compatibility.md](compatibility.md) | Assess the E483 to E543 update on a replacement card and distinguish G45 startup from rendering edited skins. | **Current** |
-| [renderer-emulation.md](renderer-emulation.md) | Run the E543 system skin reader on the PC and inspect the actual road colours returned from memory. | **Current** |
-| [head-unit-vm.md](head-unit-vm.md) | Open the interactive E543 panel, navigate the factory menus and compare four G45 palettes. | **Current** |
-| [map-features.md](map-features.md) | Decode roads, street names and areas, trace feature lookups and measure road contrast. | **Current** |
-| [the-unit.md](the-unit.md) | Living page on the car's head unit: identity, every way in, the decision, what is not known. | **Current** |
-| [../LOG.md](../LOG.md) | Every session, newest first: done, learned, next. | **Current** |
-| [what-we-know.md](what-we-know.md) | The owner's facts about the car, in their words. Added to, never rewritten. | **Current** |
+| Question | Where to look |
+|---|---|
+| What does the owner want to preserve or change? | [Owner’s notes](what-we-know.md) · [Project rules](../CLAUDE.md) |
+| What runs in the car? | [Hardware and software](the-unit.md#identity-2026-12-03) · [What remains unknown](the-unit.md#not-known) · [Update compatibility](compatibility.md) |
+| How do I run the system on a PC? | [Set up the E543 board](head-unit-vm.md#repeat-locally) · [Open the live panel](head-unit-vm.md#open-the-live-panel) · [Build Birch Home](birch-home.md#try-it) |
+| What can I do in Birch? | [Choose a page during startup](birch-home.md#first-touch) · [Use the knob and wheel](birch-home.md#keys-and-motion) · [Try a call or source change](birch-home.md#try-an-interruption) |
+| How fast is it? | [Paired boot results](birch-home.md#cold-start) · [Artwork size and pixel checks](birch-home.md#smaller-artwork) · [Repeat the test](birch-home.md#repeat-the-comparison) |
+| How do the map tools fit together? | [Offline studio](studio.md) · [Roads, names and areas](map-features.md) · [ARM renderer](renderer-emulation.md) · [Four palettes in G45](head-unit-vm.md#four-palette-test) |
+| What has been tested over time? | [Factory Home drive](head-unit-vm.md#long-drive-with-fm) · [Android restart and stall](head-unit-vm.md#traced-stock-failure) · [Session log](../LOG.md) |
+
+## Reading the results
+
+The [Birch comparison](birch-home.md#cold-start) times two service schedules on the same PC. The early dock, full Android control and first map preview are separate milestones. An earlier Bluetooth check still found the radio off. The [phone and climate preview](birch-home.md#try-an-interruption) uses simulated data. Physical reconnection, clock movement and vehicle startup remain unmeasured.
+
+The [current findings](the-unit.md#current-work-2027-01-02) and [log](../LOG.md) supersede older conclusions where they differ. The dated studies below preserve the evidence available at the time.
 
 ## Deep dives
 

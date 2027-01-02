@@ -174,14 +174,27 @@ class PanelTests(unittest.TestCase):
         event = SimpleNamespace(x=10, y=20)
         window.pointer(live.DOWN, event)
         window.button(live.HOME)
+        window.button(live.LOUDER)
         window.pointer(live.UP, SimpleNamespace(x=820, y=-1))
         window.pointer(live.DOWN, event)
         window.release()
         window.release()
         window.button(live.SETUP)
         self.assertEqual([live.PACKET.unpack(c.args[0]) for c in window.enqueue.call_args_list],
-                         [(live.DOWN, 10, 20), (live.UP, 799, 0), (live.DOWN, 10, 20),
+                         [(live.DOWN, 10, 20), (live.LOUDER, 0, 0), (live.UP, 799, 0), (live.DOWN, 10, 20),
                           (live.UP, 10, 20), (live.SETUP, 0, 0)])
+
+    def test_keyboard_and_scroll_send_only_bounded_short_presses(self):
+        window = object.__new__(gen4_live.Window)
+        window.button = Mock()
+        for key in ("Left", "Right", "Return", "Escape", "Up", "Down", "m", "F2"):
+            window.key(SimpleNamespace(state=0, keysym=key))
+        window.key(SimpleNamespace(state=4, keysym="m"))
+        for num, delta, state in ((5, 0, 0), (4, 0, 4), ("??", -120, 4), ("??", 120, 0)):
+            window.knob(SimpleNamespace(num=num, delta=delta, state=state))
+        self.assertEqual([c.args[0] for c in window.button.call_args_list],
+                         [live.TUNE_DOWN, live.TUNE_UP, live.TUNE_ENTER, live.BACK, live.LOUDER,
+                          live.QUIETER, live.MODE, live.TUNE_DOWN, live.LOUDER, live.QUIETER, live.TUNE_UP])
 
     def test_buttons_are_fixed_launcher_requests(self):
         script = (board.HERE / "labbuttons.sh").read_text("ascii")
@@ -195,7 +208,9 @@ class PanelTests(unittest.TestCase):
                 self.assertNotIn("$", line)
 
     def test_bounds_and_short_frames(self):
-        for op in (*live.BUTTONS, *live.FRONT):
+        self.assertEqual(set(live.WHEEL), set(range(32, 38)))
+        self.assertEqual(set(live.FRONT), set(range(16, 28)))
+        for op in (*live.BUTTONS, *live.FRONT, *live.WHEEL):
             self.assertEqual(live.PACKET.unpack(live.button(op)), (op, 0, 0))
         with self.assertRaises(ValueError):
             live.button(9)
@@ -221,7 +236,8 @@ class PanelTests(unittest.TestCase):
             folder = Path(temp)
             down = live.touch(live.DOWN, 799, 479)
             up = live.touch(live.UP, 799, 479)
-            packets = [down, up, *(live.button(op) for op in live.FRONT)]
+            packets = [down, *(live.button(op) for op in live.VOLUME_KEYS), up,
+                       *(live.button(op) for op in (*live.FRONT, *live.WHEEL))]
             (folder / "touch").write_bytes(b"".join(packets))
             port, guest = Mock(), Mock()
             guest.poll.side_effect = [None] * len(packets) + [0]

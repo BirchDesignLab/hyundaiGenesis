@@ -95,7 +95,7 @@ These are isolated data files. The tool leaves the stock update, manifest and ca
 python -I scripts/firmware/verify_update.py "COPY" --reference "ORIGINAL.ver"
 ```
 
-A match establishes file consistency. It cannot establish hardware compatibility, update eligibility or firmware recovery. See [media evidence](the-unit.md#current-download-and-media-2026-12-29).
+A match establishes file consistency. It cannot establish hardware compatibility, update eligibility or firmware recovery. See [media evidence](the-unit.md#current-download-and-media-2026-12-30).
 
 ## Regression tests
 

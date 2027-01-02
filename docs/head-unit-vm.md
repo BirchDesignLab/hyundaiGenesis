@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-31 · The desktop viewer starts on factory Home.** The [Radio/Media tile](#radio-and-media-on-home) shows FM, AM or AUX beside the [moving G45 preview](#drive-on-factory-home). The [two-hour stock run](#two-hours-on-the-same-board) recorded an Android crash and recovery. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
+**2027-01-02 · The desktop viewer starts on factory Home.** [Birch Home · Cabin](birch-home.md) adds a live map, saved radio favorites, Media, CarPlay setup, read-only Climate and a customizable dock. The [traced stock crash](#traced-stock-failure) remains unresolved. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -338,6 +338,8 @@ Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields 
 
 ## Open the live panel
 
+The examples below use factory Home. For the optional launcher, [build Birch](birch-home.md#try-it) and add `--birch` to either Home command. The default `driver` profile remembers choices on this PC. Add `--birch-profile NAME` to try a different profile or `--birch-demo` to [simulate audio interruptions](birch-home.md#try-an-interruption) and preview cabin readings. Use `--birch --measure-controls` on a separate parked boot to [check the opening choice, 60 taps and 30 shortcuts](birch-home.md#touch-and-key-results) with a temporary profile. Add `--birch-baseline` on one of two runs to [compare startup schedules](birch-home.md#repeat-the-comparison). Tap **Map** for the preview. Unattended Birch drives start in that view. The [timing test](birch-home.md#measure-a-round-trip) uses separate reference frames for the Birch Menu and the factory grid.
+
 First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python 3.10 or later with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
 
 Start one session at a time from the repository root. Replace the input paths. For an edited run use a verified four-theme studio experiment. An optional `--reference` takes the same independent version file as the headless probe.
@@ -352,7 +354,13 @@ python -I scripts/gen4_live.py "UPDATE" --recipe private/gen4/experiments/EXPERI
 3. **Save frame** writes the displayed pixels as a PNG and a one-frame `.rgb565` file. On Windows, **Open folder** shows this session under `private/gen4/arm-lab/runs/live-…/`. Use `--frames 1 1` with the comparison command below for two manual captures.
 4. **Stop VM** or close the window to finish. The default limit is one hour after verification. Use `--seconds` for 90 to 7,200 seconds. Settings live only in this boot. The temporary data and overlay disappear on exit. Screenshots, touch coordinates, traces and logs stay private.
 
-The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A virtual serial port accepts bounded touch events, four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh) and eight short [front panel presses](../scripts/gen4lab/vm/touch.c). The guest registers `sec_touchscreen` and `FrontPanel` with E543’s InputReader. There is no network listener, remote shell, desktop capture or host input device. [V]
+The viewer and WSL exchange a single current frame and fixed-size events in a new private directory. The guest never mounts that directory. A virtual serial port accepts bounded touch events, four fixed [launcher buttons](../scripts/gen4lab/vm/labbuttons.sh), twelve [panel presses and six wheel presses](../scripts/gen4lab/vm/touch.c). The guest registers `sec_touchscreen`, `FrontPanel` and `SteerButton` with E543’s InputReader. There is no network listener, remote shell, desktop capture or host input device. [V]
+
+[Birch controls](birch-home.md#keys-and-motion) take a shorter route while Home owns focus. A guest-local datagram carries one allowlisted button from a shell-owned socket to the activity's Android Looper. Focus loss closes that endpoint. The other apps still receive their original shortcuts or virtual key events. Factory Home has no Birch endpoint. Power and normal volume commands stay on the native path. Volume buttons can overlap a touchscreen drag. [V]
+
+Each live run writes `display.tsv` in the session directory. Column one is monotonic host seconds since launching QEMU, after verification and build. Column two changes between 1 for visible pixels and 0 for an all-black frame. This measures publication of sampled frames. Very short gaps can go unseen. The [early clock and opening selection](birch-home.md#first-touch) run in the guest. The desktop viewer shows the board's scanout throughout. [V]
+
+Birch also records [cold start milestones](birch-home.md#cold-start) in `report.json` under `observed.birchStartup`. Compare `hostMs` with `display.tsv` after converting milliseconds to seconds. These timestamps come from serial output arriving at the host. The separate `guestMs` field uses Android uptime. Add `--birch-baseline` to a Birch session to run the same APK and artwork with the previous service schedule. Factory Home has neither of the extra startup tasks.
 
 In a stock run the native navigation touch handler received both the press and the release from the desktop viewer. Tapping **Menu → Map Display** exposed Heading Up, North Up, 3D Map and 3D Buildings. The magnifying glass opened the factory keyboard. On Home, **All Menus** opens the scrollable factory grid, **Places** opens search, and **My Menu** opens the shortcuts. Tap the preview to return to the full map. The separate toolbar buttons still work. [V]
 
@@ -471,10 +479,10 @@ For the graphics experiment, run one VM at a time and allow a longer time budget
 
 Run the standalone software renderer test with `python3 -I tests/mesa_smoke.py`. It draws a green indexed triangle, reads the entire image back and checks the coverage and GL error state. It requires the Ubuntu lab but no firmware.
 
-The [controller](../tests/controller_smoke.c), [radio](../tests/radio_smoke.c) and [alarm](../tests/alarm_smoke.c) smoke tests use in-memory inputs without guest firmware or hardware. Run them on Linux.
+The [Home controls](../tests/home_smoke.c), [controller](../tests/controller_smoke.c), [radio](../tests/radio_smoke.c) and [alarm](../tests/alarm_smoke.c) smoke tests use in-memory inputs without guest firmware or hardware. Run them on Linux.
 
 ```bash
-for name in controller radio alarm
+for name in home controller radio alarm
 do
     cc -std=c11 -ffreestanding -Wall -Wextra -Werror -O2 "tests/${name}_smoke.c" -o "/tmp/gen4-$name-smoke" || exit 1
     "/tmp/gen4-$name-smoke" || exit 1

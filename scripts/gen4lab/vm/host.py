@@ -35,11 +35,13 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def peripherals(run, mesa, interactive=False, drive=False):
+def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=False, demo=False):
     # Only ABI dependencies from this exact system.img are used for linking.
     libraries = ["libdl.so", "libc.so", "liblog.so"]
     if mesa:
         libraries.append("libandroid.so")
+    if profile:
+        libraries.append("libjnigraphics.so")
     for name in libraries:
         subprocess.run(["debugfs", "-R", f"dump /lib/{name} {name}", "system.img"],
                        cwd=run, check=True)
@@ -75,9 +77,27 @@ def peripherals(run, mesa, interactive=False, drive=False):
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-Wl,-soname,libGLES_lab.so", "-o", "libGLES_lab.so",
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
         gpu = (run / "libGLES_lab.so").read_bytes()
+    personal = None
+    if profile:
+        home = LAB / "home"
+        listing = subprocess.check_output(["debugfs", "-R", "ls -p /app", "system.img"], cwd=run, text=True)
+        # Only the portable JNI declarations are needed from the host JDK.
+        # The target uses ARM32 Bionic, not Windows' jni_md.h or host libc.
+        (run / "jni_md.h").write_text(
+            "#define JNIEXPORT\n#define JNIIMPORT\n#define JNICALL\n"
+            "typedef int jint; typedef long long jlong; typedef signed char jbyte;\n", encoding="ascii")
+        (run / "stdio.h").touch()
+        (run / "stdarg.h").write_text("typedef __builtin_va_list va_list;\n", encoding="ascii")
+        subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-I", home, "-Wl,-soname,birch.so",
+                        "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog", "-landroid",
+                        "-ljnigraphics"],
+                       env=env, cwd=run, check=True)
+        artwork = {name: (home / (name+".png")).read_bytes() for name in board.ART}
+        personal = (listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes(),
+                    artwork, split, profile.current, demo, home)
     return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
                 coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
-                spi=(run / "labspi").read_bytes(), gpu=gpu,
+                spi=(run / "labspi").read_bytes(), gpu=gpu, personal=personal,
                 touch=(run / "labtouch").read_bytes() if interactive else None)
 
 
@@ -194,19 +214,27 @@ def log_pipe(path, observe=None):
 
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
-         start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False):
+         start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False,
+         profile=None, split=False, demo=False, timeline=None, baseline=False):
     device_tree(run)
-    devices = peripherals(run, mesa, session is not None, drive is not None)
+    devices = peripherals(run, mesa, session is not None, drive is not None, profile, split, demo)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
     extra = board.additions(**devices, fstab=fstab, home=home, start=start, drive=drive is not None,
-                            dalvik=dalvik, trace_binder=trace_binder)
+                            dalvik=dalvik, trace_binder=trace_binder, baseline=baseline)
     (run / "boot.cpio").write_bytes(ramdisk + extra)
     trace = log_pipe(log.with_suffix(".binder.gz")) if trace_binder else nullcontext()
-    with (log_pipe(log, drive.observe if drive else None) as output, log_pipe(log.with_suffix(".reads")) as reads,
-          trace as binder,
+
+    def observe(chunk):
+        if timeline is not None:
+            timeline.observe(chunk, time.monotonic())
+        if drive:
+            drive.observe(chunk)
+
+    with (log_pipe(log, observe) as output, log_pipe(log.with_suffix(".reads")) as reads,
+          trace as binder, (profile.output() if profile else nullcontext()) as settings,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)
@@ -217,6 +245,10 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
             fds.append(binder.fileno())
             args += ["-chardev", f"file,id=trace,path=/proc/self/fd/{binder.fileno()}",
                      "-device", "virtserialport,bus=boardserial.0,nr=6,chardev=trace,name=trace"]
+        if settings is not None:
+            fds.append(settings)
+            args += ["-chardev", f"file,id=profile,path=/proc/self/fd/{settings}",
+                     "-device", "virtserialport,bus=boardserial.0,nr=7,chardev=profile,name=profile"]
         if clock_offset is not None or drive is not None:
             # WSL's wall clock can lag the desktop. Seed only QEMU's virtual RTC.
             epoch = int(time.time() + (clock_offset or 0))
@@ -230,7 +262,7 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
             outcome = subprocess.run(timed, **options)
         else:
             folder = live.directory(LAB / "runs", session)
-            outcome = live.run(folder, timed, drive=drive, **options)
+            outcome = live.run(folder, timed, drive=drive, timeline=timeline, **options)
             if (folder / "stop").exists() and outcome.returncode in (-15, 143):
                 return False
     if outcome.returncode not in (0, 124):

@@ -183,13 +183,14 @@ Road 3, replacing the brain, is out: too involved. The goal is the factory softw
 
 What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: doable on a bench unit from a root shell; nothing enforces the app set; the unit re-makes its own boot snapshot after a cold boot; the app-signing certificates are the chip vendor's published development ones, so our own apps can be system apps; the heavy apps (voice, telematics) are wired in and need trying one by one. Not applicable to the car as it stands. [T][M]
 
-## Current work (2026-12-31)
+## Current work (2027-01-02)
 
-- Confirm the direct stock upgrade path with Hyundai or a matching documented installation. Keep firmware, navigation package and map versions separate in every result.
-- The [four palettes](head-unit-vm.md#four-palette-test) passed the stationary full-map G45 test. The [Home preview](head-unit-vm.md#home-screen-comparison) showed 3,970 exact Milk road color changes. The desktop viewer starts there by default and the factory clock advances. [V]
-- Android scheduled minute ticks through the virtual alarm device and both phone-state checks returned idle. One edited boot logged a separate CarPlay speech-volume exception before recovering all four levels. Sustained guidance and real phone audio remain untested. [V]
-- Use the factory image to test the readers across versions. The original card is outside the experiment.
-- Treat performance improvements as unmeasured until there is a repeatable baseline. Radio, climate display, navigation and the rear camera all need to keep working.
+- **Car.** The owner reports a 15–30 second warmup on E483. The original map card is preserved. The [stock upgrade](compatibility.md) and rollback remain unverified on this unit. The PC work uses the downloaded E543 release.
+- **Navigation.** Factory Home is the default in the viewer. Its [preview](head-unit-vm.md#home-screen-comparison) showed 3,970 exact Milk road color changes. G45 rendered [all four edited palettes](head-unit-vm.md#four-palette-test) in the stationary full-map test. [V]
+- **Birch Home.** The optional [launcher](birch-home.md#try-it) remembers the finish, clock face, Media or CarPlay shortcut and six radio favorites on this PC. The [early dock](birch-home.md#first-touch) accepts a destination before Home takes focus. The factory notice controls confirmation and timeout. [V]
+- **Startup and controls.** In the [paired VM runs](birch-home.md#cold-start), the first valid clock packet moved from 29.33 to 25.71 s and Home focus from 41.77 to 39.11 s. Both runs reached all 60 tap and 30 key targets. The car may already retain the satellite radio files prepared during VM startup. The clock motor and E483 timings remain unmeasured. [V]
+- **Phone and cabin.** The [Bluetooth check](birch-home.md#a-phone-that-connects-before-home) moved from 42.04 to 32.86 s. It found the radio off both times. Birch handled simulated stereo loss, calls and projection. The original AUX service switched sources in the background. The CarPlay settings specify USB. Climate supplied no live readings. Phone audio, an active CarPlay session, HVAC, camera and sustained guidance remain untested. [V]
+- **Stability.** A [traced stock run](head-unit-vm.md#traced-stock-failure) recorded a Dalvik crash during a telematics GPS call and a later stall. Separate stock and edited boots recorded CarPlay volume exceptions. Birch has completed short drives. Long-term stability remains open. [V]
 
 ## Not known
 

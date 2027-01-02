@@ -1,0 +1,17 @@
+# Only in a disposable Birch guest. Neither task blocks Android init.
+service labcache /system/bin/sh /labcache.sh
+    user system
+    oneshot
+    console
+
+# The E543 Settings service belongs to the system UID. Ask Android to
+# start it alongside the normal boot receivers, after the framework is up.
+# Leave Settings' normal startup, power policy and pairing state alone.
+on property:sys.boot_completed=1
+    start labbt
+
+service labbt /system/bin/sh /system/bin/am startservice -n com.android.settings/.bluetooth.BluetoothManager
+    disabled
+    user system
+    oneshot
+    console

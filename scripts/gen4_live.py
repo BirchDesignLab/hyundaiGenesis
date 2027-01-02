@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel, replay
+from gen4lab.vm import board, host, interaction, live, media, panel, preferences, replay, response
 
 
 def mounted(path):
@@ -35,6 +35,16 @@ def command(args, key):
         cmd.append("--desktop-readback")
     if args.unattended:
         cmd.append("--unattended")
+    if args.birch:
+        cmd.append("--birch")
+        if args.birch_baseline:
+            cmd.append("--birch-baseline")
+        if args.measure_home or args.measure_controls:
+            cmd.append("--birch-reference")
+        if args.birch_profile:
+            cmd += ["--birch-profile", args.birch_profile]
+        if args.birch_demo:
+            cmd.append("--birch-demo")
     if args.drive:
         cmd.append("--drive")
     if args.tour:
@@ -84,29 +94,40 @@ def last_fix(folder):
         pass
 
 
+KEYS = {"Left": live.TUNE_DOWN, "Right": live.TUNE_UP, "Return": live.TUNE_ENTER,
+        "Escape": live.BACK, "BackSpace": live.BACK, "Home": live.HOME, "Up": live.LOUDER,
+        "Down": live.QUIETER, "bracketleft": live.PREV, "bracketright": live.NEXT,
+        "m": live.MODE, "r": live.RADIO, "a": live.MEDIA, "s": live.SILENCE}
+
+
 class Window:
     def __init__(self, tk, root, folder, process, label, drive=False):
         self.tk, self.root, self.folder, self.process = tk, root, folder, process
         self.start = time.monotonic()
         self.pressed = self.raw = self.modified = None
-        self.motion = self.saved = 0
+        self.motion = self.saved = self.last_touch = 0
         self.ended = False
         self.drive = drive
-        root.title("Genesis   /   E543 virtual head unit")
+        birch = label.startswith("Birch Home / ")
+        root.title("Genesis   /   E543   /   " + label)
         root.resizable(False, False)
         root.configure(bg="#111820")
         root.protocol("WM_DELETE_WINDOW", self.stop)
         bar = tk.Frame(root, bg="#111820", padx=16, pady=11)
         bar.pack(fill="x")
-        tk.Label(bar, text="GENESIS   /   G45", font=("Segoe UI", 12, "bold"),
+        brand = "GENESIS   /   BIRCH" if birch else "GENESIS   /   G45"
+        tk.Label(bar, text=brand, font=("Segoe UI", 12, "bold"),
                  fg="#f6f7fb", bg="#111820").pack(side="left")
-        tk.Label(bar, text=label, font=("Segoe UI", 10),
-                 fg="#90dcd3", bg="#111820", padx=16).pack(side="left")
+        if birch and "Simulated phone" in label:
+            tk.Label(bar, text="Preview", font=("Segoe UI", 10), fg="#efcf98",
+                     bg="#111820", padx=10).pack(side="left")
         self.clock = tk.Label(bar, font=("Consolas", 10), fg="#c0cbd7", bg="#111820")
         self.clock.pack(side="right")
         self.buttons = []
         for op, text in live.BUTTONS.items():
-            b = tk.Button(bar, text=text, state="disabled", padx=12, relief="flat", cursor="hand2",
+            if birch and op == live.MENUS:
+                text = "Menu"
+            b = tk.Button(bar, text=text, state="disabled", padx=10, relief="flat", cursor="hand2",
                           font=("Segoe UI", 10), fg="white", bg="#334352",
                           command=lambda op=op: self.button(op))
             b.pack(side="left", padx=4)
@@ -118,7 +139,7 @@ class Window:
                                              font=("Segoe UI", 17))
         self.screen.create_rectangle(220, 242, 580, 248, fill="#263b49", outline="")
         self.progress = self.screen.create_rectangle(220, 242, 220, 248, fill="#90dcd3", outline="")
-        self.screen.create_text(400, 279, text="The factory display will appear as Android starts.",
+        self.screen.create_text(400, 279, text="The display will appear as Android starts.",
                                 fill="#b5c7d3", font=("Segoe UI", 10))
         self.display = self.screen.create_image(0, 0, anchor="nw")
         self.screen.bind("<ButtonPress-1>", lambda e: self.pointer(live.DOWN, e))
@@ -126,6 +147,10 @@ class Window:
         self.screen.bind("<ButtonRelease-1>", lambda e: self.pointer(live.UP, e))
         root.bind("<FocusOut>", self.release)
         self.front_panel()
+        root.bind("<KeyPress>", self.key)
+        self.screen.bind("<MouseWheel>", self.knob)
+        self.screen.bind("<Button-4>", self.knob)
+        self.screen.bind("<Button-5>", self.knob)
         if drive:
             self.drive_bar()
         bar = tk.Frame(root, bg="#111820", padx=14, pady=12)
@@ -147,18 +172,34 @@ class Window:
     def front_panel(self):
         """Keep the physical shortcuts separate from the factory LCD."""
         tk = self.tk
-        strip = tk.Frame(self.root, bg="#0a1016", padx=10, pady=8)
-        strip.pack(fill="x")
-        for col, (op, label) in enumerate(live.FRONT.items()):
-            strip.columnconfigure(col, weight=1)
-            button = tk.Button(strip, text=label, state="disabled", cursor="hand2",
-                               bg="#253444", activebackground="#445b72", relief="flat",
-                               fg="#99e6d6" if op == live.AV else "#f6f7fb", activeforeground="white",
-                               font=("Segoe UI", 10, "bold"), padx=8, pady=4,
-                               command=lambda op=op: self.button(op))
-            button.grid(row=0, column=col, sticky="ew",
-                        padx=(12 if op in (live.SEEK_DOWN, live.TUNE_DOWN) else 2, 2))
-            self.buttons.append(button)
+        for name, controls, color in (("PANEL", live.FRONT, "#253444"), ("WHEEL", live.WHEEL, "#193633")):
+            strip = tk.Frame(self.root, bg="#0a1016", padx=8, pady=3)
+            strip.pack(fill="x")
+            tk.Label(strip, text=name, width=7, bg="#0a1016", fg="#b1c6c0",
+                     font=("Segoe UI", 9, "bold")).grid(row=0, column=0)
+            for col, (op, label) in enumerate(controls.items(), 1):
+                strip.columnconfigure(col, weight=1)
+                button = tk.Button(strip, text=label, state="disabled", cursor="hand2",
+                                   bg=color, activebackground="#445b72", relief="flat",
+                                   fg="#99e6d6" if op == live.AV else "#f6f7fb", activeforeground="white",
+                                   font=("Segoe UI", 10, "bold"), padx=4, pady=4,
+                                   command=lambda op=op: self.button(op))
+                button.grid(row=0, column=col, sticky="ew", padx=2)
+                self.buttons.append(button)
+
+    def key(self, event):
+        if not event.state & 0x0c and event.keysym in KEYS:
+            self.button(KEYS[event.keysym])
+            return "break"
+
+    def knob(self, event):
+        delta = getattr(event, "delta", 0)
+        up = event.num == 4 or (event.num != 5 and delta > 0)
+        if event.state & 4:
+            self.button(live.LOUDER if up else live.QUIETER)
+        else:
+            self.button(live.TUNE_UP if up else live.TUNE_DOWN)
+        return "break"
 
     def drive_bar(self):
         tk = self.tk
@@ -206,7 +247,7 @@ class Window:
         if self.ended or self.raw is None or (op == live.DOWN) != (self.pressed is None):
             return
         now = time.monotonic()
-        if op == live.MOVE and now - self.motion < 0.04:
+        if op == live.MOVE and now - self.motion < 0.018:
             return
         self.motion = now
         self.send(op, max(0, min(panel.WIDTH - 1, event.x)), max(0, min(panel.HEIGHT - 1, event.y)))
@@ -216,10 +257,11 @@ class Window:
         self.pressed = None if op == live.UP else (x, y)
 
     def button(self, op):
-        if self.pressed is None and self.raw is not None and not self.ended:
+        if (self.pressed is None or op in live.VOLUME_KEYS) and self.raw is not None and not self.ended:
             self.enqueue(live.button(op))
 
     def enqueue(self, packet):
+        self.last_touch = time.monotonic()
         with (self.folder / "touch").open("ab", buffering=0) as stream:
             stream.write(packet)
 
@@ -266,12 +308,16 @@ class Window:
             if stamp != self.modified:
                 raw = frame.read_bytes()
                 if self.raw is not None or raw != bytes(panel.SIZE):
-                    self.photo = self.tk.PhotoImage(data=panel.ppm(raw), format="PPM")
-                    self.screen.itemconfigure(self.display, image=self.photo)
-                    self.screen.configure(cursor="hand2")
-                    self.save_button.configure(state="normal")
-                    for b in self.buttons:
-                        b.configure(state="normal")
+                    pixels = panel.ppm(raw)
+                    if self.raw is None:
+                        self.photo = self.tk.PhotoImage(data=pixels, format="PPM")
+                        self.screen.itemconfigure(self.display, image=self.photo)
+                        self.screen.configure(cursor="hand2")
+                        self.save_button.configure(state="normal")
+                        for b in self.buttons:
+                            b.configure(state="normal")
+                    else:
+                        self.photo.configure(data=pixels, format="PPM")
                     self.raw = raw
                 self.modified = stamp
         except (FileNotFoundError, PermissionError):
@@ -288,8 +334,9 @@ class Window:
             self.screen.coords(self.progress, 220, 242, 220 + 3.6 * percent, 248)
             self.status.configure(text=info)
         elif time.monotonic() - self.saved > 5:
-            self.status.configure(text="Click to tap. Drag to swipe. Radio and AUX are simulated and silent.")
-        self.root.after(12 if self.raw is not None else 100, self.poll)
+            self.status.configure(text="Scroll to turn the dial. Enter to select. Esc to go back. Audio is silent.")
+        active = time.monotonic() - self.last_touch < .3
+        self.root.after(100 if self.raw is None else 5 if active else 12, self.poll)
 
 
 def parse_args(argv=None):
@@ -297,13 +344,22 @@ def parse_args(argv=None):
     parser.add_argument("update", type=Path, help="stock E543 download directory")
     parser.add_argument("--reference", type=Path, help="independent copy of the release .ver")
     parser.add_argument("--start", choices=("home", "map"), default="home",
-                        help="stay on factory Home (default) or open the full G45 map")
+                        help="stay on Home (default) or open the full G45 map")
+    parser.add_argument("--birch", action="store_true", help="use the optional Birch launcher in this VM boot")
+    parser.add_argument("--birch-baseline", action="store_true",
+                        help="compare the same Birch build with the earlier service schedule")
+    parser.add_argument("--birch-profile", type=preferences.name, help="use a separate local driver profile")
+    parser.add_argument("--birch-demo", action="store_true", help="preview simulated cabin and phone data in Birch")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")
     parser.add_argument("--seconds", type=int, help="90–7200 excluding verification, default 3600 or tour budget")
     parser.add_argument("--unattended", action="store_true",
                         help="skip Tk, run the selected scenario and wait for its report and exit code")
+    parser.add_argument("--measure-home", type=Path, nargs=2, metavar=("HOME", "GRID"),
+                        help="time 11 parked menu round trips with private RGB565 reference frames")
+    parser.add_argument("--measure-controls", action="store_true",
+                        help="check the opening choice, 60 taps and 30 physical shortcuts in Birch")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--trace-binder", action="store_true",
                         help="record guest Binder dispatch metadata in the private session logs")
@@ -314,11 +370,21 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.seconds is None:
         args.seconds = (3600, 1650, 2700, 4000, 5000)[args.tour or 0]
-    args.drive = args.drive or bool(args.tour)
+    if args.measure_home and (args.tour or args.unattended):
+        parser.error("--measure-home runs its own parked test")
+    if args.measure_controls and (not args.birch or args.measure_home or args.unattended):
+        parser.error("--measure-controls needs its own parked --birch session")
+    if args.birch and (args.start != "home" or args.tour):
+        parser.error("--birch starts on Home and supports the short drive only")
+    if args.birch_baseline and not args.birch:
+        parser.error("--birch-baseline requires --birch")
+    if (args.birch_profile or args.birch_demo) and (not args.birch or args.measure_home or args.measure_controls):
+        parser.error("profiles and demo require --birch without timing options")
+    args.drive = args.drive or bool(args.tour or args.measure_home or args.measure_controls)
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
     if (args.drive or args.unattended) and args.start != "home":
-        parser.error("--drive and --unattended start on factory Home")
+        parser.error("--drive and --unattended start on Home")
     return args
 
 
@@ -328,9 +394,18 @@ def main():
     key = secrets.token_hex(8)
     folder = live.directory(runs, key)
     if not runs.is_dir():
-        parser.error("set up the lab and build the virtual card first")
+        sys.exit("set up the lab and build the virtual card first")
+    required = ["Birch.apk", "jni.h", *(name+".png" for name in board.ART)]
+    required.extend(theme+".565" for theme in board.THEMES)
+    if args.birch and not all((host.LAB / "home" / f).is_file() for f in required):
+        sys.exit("build the private app first using scripts/gen4lab/vm/home/build.py")
+    if args.measure_home:
+        try:
+            refs = response.references(args.measure_home, runs, args.birch)
+        except (ValueError, OSError) as exc:
+            sys.exit(str(exc))
     cmd = command(args, key)
-    if not args.unattended:
+    if not (args.unattended or args.measure_home or args.measure_controls):
         import tkinter as tk
         root = tk.Tk()
     folder.mkdir(mode=0o700)
@@ -346,6 +421,12 @@ def main():
     try:
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
+        if args.measure_home or args.measure_controls:
+            timing = (interaction.measure(folder, process, host.LAB / "home/ForestMedia.565") if args.measure_controls else
+                      response.measure(folder, process, refs, args.birch))
+            print(json.dumps(timing, indent=2), flush=True)
+            result = process.wait()
+            return result or (0 if timing["complete"] and (folder / "report.json").is_file() else 3)
         if args.unattended:
             result = process.wait()
             report = folder / "report.json"
@@ -362,6 +443,10 @@ def main():
                 return result or 3
             return result
         label = "Edited roads" if args.recipe else "Stock card"
+        if args.birch:
+            person = args.birch_profile or ("preview" if args.birch_demo else "driver")
+            preview = " / Simulated phone and climate" if args.birch_demo else ""
+            label = f"Birch Home / {person} / {label}{preview}"
         if args.dalvik != "factory":
             label += " / " + args.dalvik
         Window(tk, root, folder, process, label, args.drive)

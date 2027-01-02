@@ -69,9 +69,64 @@ static int ready(void) {
     return pthread_once(&once, initialize) == 0 && generic;
 }
 
+#include "arrival.h"
+extern int access(const char *, int);
+static int (*stock_post)(void *,const void *);
+static Pixel original[PIXELS], background[PIXELS];
+
+/* The software allocator clears simplefb during its first open. Reinstate
+ * the opening tile only on an untouched black panel, before the first UI. */
+static int opening_art(Pixel *target) {
+    if(!artwork("/birch/arrival.565",target)) return 0;
+    struct EarlyClock clock;
+    start_clock(target,&clock);
+    int fd=open("/dev/birch/start",0);
+    if(fd>=0) {
+        unsigned char slot;
+        if(read(fd,&slot,1)==1 && slot<6) mark_slot(target,slot);
+        close(fd);
+    }
+    return 1;
+}
+static int arrival_post(void *screen,const void *handle) {
+    /* The generic HAL posts synchronously into the single scanout. Restore
+     * its source immediately, so a partial redraw still sees stock pixels. */
+    static int calls, loaded, presented;
+    void *pixels=0;
+    if(++calls>96) {
+        ((Screen *)screen)->post=stock_post;
+        return stock_post(screen,handle);
+    }
+    if(generic->lock(generic,handle,0x33,0,0,800,480,&pixels)) return stock_post(screen,handle);
+    int state=pixels ? notice_state(pixels) : 0;
+    if(pixels && !presented && blank(pixels)) {
+        if(opening_art(background)) {
+            memcpy(original,pixels,BYTES);
+            memcpy(pixels,background,BYTES);
+            state=-1;
+        }
+    } else presented=1;
+    if(state>0 && !loaded) loaded=artwork("/birch/notice.565",background);
+    if(state && loaded) {
+        memcpy(original,pixels,BYTES);
+        style_notice(pixels,background);
+        __android_log_print(4,"LabDisplay","Birch notice style %d",state);
+    }
+    generic->unlock(generic,handle);
+    int result=stock_post(screen,handle);
+    if((state<0 || (state && loaded)) && !generic->lock(generic,handle,0x30,0,0,800,480,&pixels)) {
+        memcpy(pixels,original,BYTES);
+        generic->unlock(generic,handle);
+    }
+    return result;
+}
+
 static int open_device(const Module *module, const char *name, Device **out) {
     (void)module;
     if (!ready()) return -19;
+    int themed=!strcmp(name,"fb0") && !stock_post && !access("/birch/notice.565",4);
+    // Do disk reads before the allocator clears the previous display.
+    int arrival=themed && opening_art(background);
     int result = generic->methods->open(generic, name, out);
     if (result != 0 || strcmp(name, "fb0")) return result;
     Screen *screen = (Screen *)*out;
@@ -80,6 +135,15 @@ static int open_device(const Module *module, const char *name, Device **out) {
         screen->device.close(screen);
         *out = 0;
         return -22;
+    }
+    if(themed) {
+        Pixel *frame=scanout();
+        if(frame) {
+            if(arrival && blank(frame)) memcpy(frame,background,BYTES);
+            munmap(frame,BYTES);
+        }
+        stock_post=screen->post;
+        screen->post=arrival_post;
     }
     screen->buffer_count = 2;
     __android_log_print(4, "LabDisplay", "800x480 RGB565, two software buffers");

@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import struct
 
+from . import preferences
+
 
 HERE = Path(__file__).resolve().parent
 DALVIK = {"factory": "", "interpreter": "dalvik.vm.execution-mode int:fast",
@@ -72,8 +74,81 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
+THEMES = ("Forest", "Walnut", "Emerald")
+ART = tuple(theme + suffix for theme in THEMES
+            for suffix in ("Trim", "Cabin")) + ("Gallery",)
+
+
+def art_size(name):
+    if name == "Gallery":
+        return 720, 132
+    return (700, 400) if name.endswith("Trim") else (800, 480)
+
+
+def startup_art(folder, profile):
+    """Panel-ready landscapes, early screens and the selected instrument sheets."""
+    theme = THEMES[preferences.checked(profile)[3]]
+    names = {"arrival.565": theme + ("CarPlay.565" if profile[5] else "Media.565"),
+             "notice.565": theme + "Notice.565"}
+    for name in (*THEMES, theme + "Trim", theme + "Cabin"):
+        filename = name + (".565" if name in THEMES else ".rgba")
+        names[filename] = filename
+    result = []
+    for dest, filename in names.items():
+        path = folder / filename
+        w, h = art_size(path.stem)
+        size = w * h * (2 if path.suffix == ".565" else 4)
+        if path.resolve() != path or not path.is_file() or path.stat().st_size != size:
+            raise ValueError("rebuild the Birch startup art")
+        result.append(("birch/" + dest, path.read_bytes(), 0o100444))
+    clock = folder / "Clock.alpha"
+    if clock.resolve() != clock or not clock.is_file() or clock.stat().st_size != 22 * 14 * 36:
+        raise ValueError("rebuild the Birch startup clock")
+    result.append(("birch/clock", clock.read_bytes(), 0o100444))
+    return result
+
+
+def home_files(listing, apk, library, images, split, profile, demo, folder):
+    """A boot-local view of /system/app. All other apps point at the read-only mount."""
+    names = set()
+    for row in listing.splitlines():
+        if not row.strip() or row == "/0/000000/0/0//0/" or re.fullmatch(r"/\d+/040755/0/0/\.{1,2}//", row):
+            continue
+        match = re.fullmatch(r"/\d+/100644/0/0/([A-Za-z0-9_]+\.(?:apk|odex|expkg))/\d+/", row)
+        if not match or match[1] in names:
+            raise ValueError("unexpected E543 app entry")
+        names.add(match[1])
+    stock = {"Launcher2.apk", "Launcher2.odex"}
+    if (not stock <= names or len(names) != 118 or "Birch.apk" in names
+            or not apk.startswith(b"PK\x03\x04") or library[:6] != b"\x7fELF\x01\x01"
+            or library[16:20] != b"\x03\0\x28\0"):
+        raise ValueError("unexpected E543 apps or VM Home build")
+    if set(images) != set(ART):
+        raise ValueError("rebuild the Birch artwork")
+    for name, data in images.items():
+        size = art_size(name)
+        if (not data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", *size))
+                or len(data) > 1600000):
+            raise ValueError(f"invalid Birch artwork for {name}")
+    # The current finish already travels as raw sheets.
+    profile = preferences.checked(profile)
+    active = THEMES[profile[3]]
+    art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART
+           if not name.startswith(active)]
+    art.append(("birch/profile", profile, 0o100444))
+    art.extend(startup_art(folder, profile))
+    if demo:
+        art.append(("birch/demo", b"", 0o100444))
+    if split:
+        art.append(("birch/split", b"", 0o100644))
+    return [("stockapps", b"", 0o40755), ("labapps", b"", 0o40755), ("birch", b"", 0o40755), *art,
+            ("birch.so", library, 0o100755), ("labapps/Birch.apk", apk, 0o100644),
+            *((f"labapps/{name}", f"/stockapps/{name}".encode(), 0o120777)
+              for name in sorted(names - stock))]
+
+
 def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=None, touch=None, start="map",
-              drive=False, dalvik="factory", trace_binder=False):
+              drive=False, dalvik="factory", trace_binder=False, personal=None, baseline=False):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if start not in ("home", "map") or (start == "home" and touch is None):
         raise ValueError("expected a live Home session or the map probe")
@@ -93,6 +168,24 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
     files.append(("labhw/gralloc.virt.so", driver, 0o100755))
     config = (HERE / "init.virt.rc").read_text(encoding="ascii")
+    if personal is not None:
+        if start != "home" or gpu is None or not fstab:
+            raise ValueError("Birch requires the live Home board with Mesa and a card")
+        files.extend(home_files(*personal))
+        if not baseline:
+            # The factory reader expects a big-endian cache revision after
+            # successful extraction of each E543 satellite resource set.
+            files.extend([("labcache.sh", (HERE / "labcache.sh").read_bytes(), 0o100444),
+                          ("sxm.version", struct.pack(">I", 1606), 0o100444)])
+            config += "\n" + (HERE / "birch.rc").read_text(encoding="ascii")
+        # Output-only lab device. The host accepts exactly a fixed set of
+        # finish, clock, dock and station values. No filesystem passthrough.
+        config = config.replace("on boot\n", "on boot\n    mkdir /dev/birch 0755 shell shell\n"
+                                             "    chmod 0222 /dev/vport0p7\n")
+        config = config.replace("    mount none /system/lib/hw",
+                                "    mount none /system/app /stockapps bind\n"
+                                "    mount none /labapps /system/app bind\n"
+                                "    mount none /system/lib/hw")
     if dalvik not in DALVIK:
         raise ValueError("unknown Dalvik configuration")
     if DALVIK[dalvik]:
