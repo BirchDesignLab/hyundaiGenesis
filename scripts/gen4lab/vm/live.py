@@ -162,7 +162,7 @@ def serve(folder, port, guest, screen, drive=None, launched=None):
                 refresh = now + (.004 if now - last < .25 else .012 if now - last < 2 else .08)
 
 
-def run(folder, args, drive=None, **options):
+def run(folder, args, drive=None, timeline=None, **options):
     folder.mkdir(mode=0o700, exist_ok=True)
     if (folder / "stop").exists():
         raise RuntimeError("live session cancelled")
@@ -183,6 +183,8 @@ def run(folder, args, drive=None, **options):
                      "virtserialport,bus=boardserial.0,nr=5,chardev=vehicle,name=vehicle"]
             options["pass_fds"] += (gps.fileno(), state.fileno())
         launched = time.monotonic()
+        if timeline is not None:
+            timeline.launch = launched
         with subprocess.Popen(args, **options) as guest:
             vm.close()
             if drive:

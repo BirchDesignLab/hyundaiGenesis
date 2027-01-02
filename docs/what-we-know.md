@@ -70,3 +70,9 @@ The owner downloaded the U.S. update again and has a 32 GB microSD with an SD ad
 > i want every interaction to feel instant and seamless from the moment i start the car, whether i'm using the touchscreen or the physical controls.
 
 > i will say there's already some delays on the version i have now. the warning splash screen that i'd either like gone or completely customized, the manual clock spinning around to catch up to the current time, my phone to connect to bluetooth. there's realistically a 15-30 second warmup of the head unit on every single startup today
+
+> i want my phone connected by the time i put it in drive.
+
+> as long as the startup sequence, use of the screen, and any new features we build in are at least equivalent in time this is a massive win. trimming any time at all is great to me.
+
+> ultralean, ultralightweight, ultrastylized, and as fast as we can get it

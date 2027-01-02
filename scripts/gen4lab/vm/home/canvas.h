@@ -74,32 +74,42 @@ static jobject resource(JNIEnv *e, const char *type, const char *fn, const char 
     return value ? J(NewGlobalRef, value) : 0;
 }
 
+/* Android NDK bitmap interface. Check the actual row stride and format
+ * before loading a build-time sheet directly into its final storage. */
+struct BitmapInfo { unsigned width,height,stride; int format; unsigned flags; };
+extern int AndroidBitmap_getInfo(JNIEnv *,jobject,struct BitmapInfo *);
+extern int AndroidBitmap_lockPixels(JNIEnv *,jobject,void **);
+extern int AndroidBitmap_unlockPixels(JNIEnv *,jobject);
+
+static jobject sheet(JNIEnv *e, int fd, int w, int h, int opaque) {
+    const char *config="Landroid/graphics/Bitmap$Config;";
+    jclass cf=CLASS("android/graphics/Bitmap$Config");
+    jobject format=J(GetStaticObjectField,cf,J(GetStaticFieldID,cf,opaque ? "RGB_565" : "ARGB_8888",config));
+    jclass type=CLASS("android/graphics/Bitmap");
+    jobject bmp=J(CallStaticObjectMethod,type,J(GetStaticMethodID,type,"createBitmap",
+        "(IILandroid/graphics/Bitmap$Config;)" BITMAP),w,h,format);
+    struct BitmapInfo info;
+    void *pixels=0;
+    unsigned row=w*(opaque ? 2 : 4);
+    if(!bmp || AndroidBitmap_getInfo(e,bmp,&info) ||
+       info.width!=(unsigned)w || info.height!=(unsigned)h || info.stride!=row ||
+       info.format!=(opaque ? 4 : 1) || AndroidBitmap_lockPixels(e,bmp,&pixels)) return 0;
+    int length=row*h;
+    int loaded=pixels && read(fd,pixels,length)==length;
+    if(AndroidBitmap_unlockPixels(e,bmp) || !loaded) return 0;
+    return J(NewGlobalRef,bmp);
+}
+
 static jobject image(JNIEnv *e, const char *name, const char *suffix) {
     char path[64];
-    /* A single, pre-expanded finish in the disposable boot archive avoids
-     * decoding three large PNGs on the cold UI thread. No saved frame. */
-    snprintf(path,sizeof(path),"/birch/%s%s.argb",name,suffix);
+    int small=!strcmp(suffix,"Trim");
+    snprintf(path,sizeof(path),"/birch/%s%s.%s",name,suffix,*suffix ? "rgba" : "565");
     int fd=open(path,0);
     if(fd>=0) {
-        enum { COUNT=800*480 };
-        jintArray data=J(NewIntArray,COUNT);
-        jint *raw=data ? J(GetIntArrayElements,data,0) : 0;
-        int loaded=raw && read(fd,raw,4*COUNT)==4*COUNT;
+        jobject bmp=sheet(e,fd,small ? 700 : 800,small ? 400 : 480,!*suffix);
         close(fd);
-        if(raw) J(ReleaseIntArrayElements,data,raw,0);
-        if(loaded) {
-            jclass type=CLASS("android/graphics/Bitmap");
-            const char *config="Landroid/graphics/Bitmap$Config;";
-            jclass cf=CLASS("android/graphics/Bitmap$Config");
-            // The opaque scene goes straight to the panel format. Preserve
-            // full alpha for the two transparent instrument sheets.
-            jobject argb=J(GetStaticObjectField,cf,J(GetStaticFieldID,cf,*suffix ? "ARGB_8888" : "RGB_565",config));
-            jobject bmp=J(CallStaticObjectMethod,type,J(GetStaticMethodID,type,"createBitmap",
-                "([IIILandroid/graphics/Bitmap$Config;)" BITMAP),data,800,480,argb);
-            J(DeleteLocalRef,data);
-            if(bmp) return J(NewGlobalRef,bmp);
-        }
         if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+        return bmp;
     }
     snprintf(path,sizeof(path),"/birch/%s%s.png",name,suffix);
     return resource(e,"android/graphics/BitmapFactory","decodeFile","(" STRING ")" BITMAP,path);
@@ -126,6 +136,8 @@ static void release_panel(JNIEnv *e) {
     pthread_mutex_lock(&mutex);
     if(warmer) J(DeleteGlobalRef,warmer);
     warmer=0;
+    if(connected) J(DeleteGlobalRef,connected);
+    connected=0;
     struct Material old[3];
     for(int i=0;i<3;i++) { old[i]=cache[i]; cache[i]=(struct Material){0}; }
     pthread_mutex_unlock(&mutex);
@@ -138,8 +150,8 @@ static void release_panel(JNIEnv *e) {
     J(DeleteGlobalRef,serif);
 }
 
-/* Only the first finish is decoded on the startup path. The other six
- * bitmaps cost at most 8.8 MiB at ARGB_8888. A racing tap may complete
+/* Only the first finish is loaded on the startup path. The other six
+ * bitmaps cost at most 6.6 MiB. A racing tap may complete
  * its own decode. Never publish twice or after the activity is gone. */
 static struct Material material(JNIEnv *e, int i, jobject worker) {
     pthread_mutex_lock(&mutex);
@@ -162,13 +174,24 @@ static struct Material material(JNIEnv *e, int i, jobject worker) {
     return item;
 }
 void Java_lab_Warm_run(JNIEnv *e, jobject worker) {
+    pthread_mutex_lock(&mutex);
+    int current=connected && panel && J(IsSameObject,worker,warmer);
+    jobject view=current ? J(NewLocalRef,panel) : 0;
+    jobject callback=current ? J(NewLocalRef,connected) : 0;
+    pthread_mutex_unlock(&mutex);
+    if(view && callback && already_connected(e)) {
+        jobject ctx=CALL(view,"getContext","()Landroid/content/Context;");
+        VOID(ctx,"runOnUiThread","(" RUNNABLE ")V",callback);
+    }
     for(int i=0;i<3;i++) material(e,i,worker);
     LOG("Finishes warmed");
 }
 static void warm_materials(JNIEnv *e) {
     jobject worker=create(e,"lab/Warm");
     VOID(worker,"setPriority","(I)V",3);
+    jobject callback=demo ? 0 : create(e,"lab/Connected");
     pthread_mutex_lock(&mutex);
+    if(callback) connected=J(NewGlobalRef,callback);
     warmer=J(NewGlobalRef,worker);
     pthread_mutex_unlock(&mutex);
     VOID(worker,"start","()V");

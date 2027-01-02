@@ -40,6 +40,8 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
     libraries = ["libdl.so", "libc.so", "liblog.so"]
     if mesa:
         libraries.append("libandroid.so")
+    if profile:
+        libraries.append("libjnigraphics.so")
     for name in libraries:
         subprocess.run(["debugfs", "-R", f"dump /lib/{name} {name}", "system.img"],
                        cwd=run, check=True)
@@ -87,7 +89,8 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
         (run / "stdio.h").touch()
         (run / "stdarg.h").write_text("typedef __builtin_va_list va_list;\n", encoding="ascii")
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-I", home, "-Wl,-soname,birch.so",
-                        "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog", "-landroid"],
+                        "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog", "-landroid",
+                        "-ljnigraphics"],
                        env=env, cwd=run, check=True)
         artwork = {name: (home / (name+".png")).read_bytes() for name in board.ART}
         personal = (listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes(),
@@ -212,7 +215,7 @@ def log_pipe(path, observe=None):
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
          start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False,
-         profile=None, split=False, demo=False):
+         profile=None, split=False, demo=False, timeline=None, baseline=False):
     device_tree(run)
     devices = peripherals(run, mesa, session is not None, drive is not None, profile, split, demo)
     fstab = None
@@ -220,10 +223,17 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
                                          cwd=run, text=True)
     extra = board.additions(**devices, fstab=fstab, home=home, start=start, drive=drive is not None,
-                            dalvik=dalvik, trace_binder=trace_binder)
+                            dalvik=dalvik, trace_binder=trace_binder, baseline=baseline)
     (run / "boot.cpio").write_bytes(ramdisk + extra)
     trace = log_pipe(log.with_suffix(".binder.gz")) if trace_binder else nullcontext()
-    with (log_pipe(log, drive.observe if drive else None) as output, log_pipe(log.with_suffix(".reads")) as reads,
+
+    def observe(chunk):
+        if timeline is not None:
+            timeline.observe(chunk, time.monotonic())
+        if drive:
+            drive.observe(chunk)
+
+    with (log_pipe(log, observe) as output, log_pipe(log.with_suffix(".reads")) as reads,
           trace as binder, (profile.output() if profile else nullcontext()) as settings,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
@@ -252,7 +262,7 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
             outcome = subprocess.run(timed, **options)
         else:
             folder = live.directory(LAB / "runs", session)
-            outcome = live.run(folder, timed, drive=drive, **options)
+            outcome = live.run(folder, timed, drive=drive, timeline=timeline, **options)
             if (folder / "stop").exists() and outcome.returncode in (-15, 143):
                 return False
     if outcome.returncode not in (0, 124):

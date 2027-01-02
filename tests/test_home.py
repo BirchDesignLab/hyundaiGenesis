@@ -27,7 +27,7 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(manifest[0][2]["package"], "com.android.launcher")
         self.assertNotIn("sharedUserId", manifest[0][2])
         self.assertEqual([a["name"] for _, tag, a in manifest if "permission" in tag],
-                         ["com.hkmc.permission.AUTOMOTIVE_STATE"])
+                         ["android.permission.BLUETOOTH", "com.hkmc.permission.AUTOMOTIVE_STATE"])
         self.assertEqual([a["name"] for _, tag, a in manifest if tag == "uses-library"], ["com.windriver"])
         self.assertEqual([a["name"] for _, tag, a in manifest if tag in {"activity", "service"}],
                          ["com.android.launcher2.Launcher", "com.android.launcher2.service.MyService"])
@@ -38,9 +38,17 @@ class HomeTests(unittest.TestCase):
         listing = "\n".join(f"/{i+12}/100644/0/0/{name}/120/" for i, name in enumerate(names))
         apk = b"PK\x03\x04local"
         png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
-        images = {name: png + struct.pack(">II", 800, 480) for name in board.ART}
-        images["Gallery"] = png + struct.pack(">II", 720, 132)
-        files = board.home_files(listing, apk, SO, images)
+        images = {name: png + struct.pack(">II", *board.art_size(name)) for name in board.ART}
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name).resolve()
+        for name in ("ForestMedia.565", "ForestNotice.565", "Emerald.565", "Forest.565", "Walnut.565"):
+            (folder / name).write_bytes(bytes(panel.SIZE))
+        (folder / "ForestTrim.rgba").write_bytes(bytes(700*400*4))
+        (folder / "ForestCabin.rgba").write_bytes(bytes(800*480*4))
+        (folder / "Clock.alpha").write_bytes(bytes(22*14*36))
+        default = preferences.DEFAULT, False, folder
+        files = board.home_files(listing, apk, SO, images, False, *default)
         self.assertNotIn("birch/split", [f[0] for f in files])
         self.assertNotIn("birch/demo", [f[0] for f in files])
         self.assertIn(("birch/profile", preferences.DEFAULT, 0o100444), files)
@@ -51,9 +59,23 @@ class HomeTests(unittest.TestCase):
         args = SO, EXE, EXE, EXE, EXE
         options = dict(fstab="dev_mount extsd /mnt/extsd auto /old", touch=EXE, gpu=SO, start="home")
         self.assertNotIn(b"/stockapps", board.additions(*args, **options))
-        archive = board.additions(*args, personal=(listing, apk, SO, images, True), **options)
+        personal = listing, apk, SO, images, True, *default
+        archive = board.additions(*args, personal=personal, **options)
+        original = board.additions(*args, personal=personal, baseline=True, **options)
+        for marker in (b"service labcache ", b"start labbt", b".bluetooth.BluetoothManager", b"sxm.version"):
+            self.assertIn(marker, archive)
+            self.assertNotIn(marker, original)
+            self.assertNotIn(marker, board.additions(*args, **options))
+        self.assertIn(b"on property:sys.boot_completed=1\n    start labbt\n", archive)
+        for image in (archive, original):
+            self.assertIn(b"start labphone", image)
+            self.assertNotIn(b"am broadcast -a android.intent.action.BOOT_COMPLETED", image)
+            self.assertNotIn(b"am startservice -n com.mnsoft.navi", image)
         self.assertIn(b"birch/split", archive)
-        self.assertIn(b"birch/ForestTrim.png", archive)
+        self.assertIn(b"birch/ForestTrim.rgba", archive)
+        self.assertNotIn(b"birch/ForestTrim.png", archive)
+        self.assertNotIn(b"birch/ForestCabin.png", archive)
+        self.assertNotIn(b"birch/EmeraldCabin.rgba", archive)
         self.assertIn(b"birch/EmeraldCabin.png", archive)
         self.assertIn(b"/dev/vport0p7", archive)
         self.assertIn(b"labapps/Birch.apk", archive)
@@ -61,10 +83,10 @@ class HomeTests(unittest.TestCase):
         for bad in (listing.replace("T1.", "../T1."), listing.replace("T1.", "T2."),
                     listing.replace("Launcher2.odex", "other.odex"), listing.replace("T1.apk", "T1.sh")):
             with self.assertRaises(ValueError):
-                board.home_files(bad, apk, SO, images)
-        for bad in ({}, dict(images, Gallery=images["Forest"]), dict(images, Forest=b"bad")):
+                board.home_files(bad, apk, SO, images, False, *default)
+        for bad in ({}, dict(images, Gallery=images["ForestCabin"]), dict(images, ForestTrim=b"bad")):
             with self.assertRaises(ValueError):
-                board.home_files(listing, apk, SO, bad)
+                board.home_files(listing, apk, SO, bad, False, *default)
 
     def test_scenic_background_receives_a_map_without_claiming_it_is_visible(self):
         raw = b"Birch Preview received 396x395\nBirch Finish Forest\nBirch Finish Emerald\n"
@@ -119,9 +141,11 @@ class HomeTests(unittest.TestCase):
         self.assertIn("--birch-reference", timed)
         self.assertIn("--drive", timed)
         self.assertIn("--birch-demo", cmd(["--birch", "--birch-demo"]))
+        self.assertIn("--birch-baseline", cmd(["--birch", "--birch-baseline", "--measure-controls"]))
+        self.assertNotIn("--birch-baseline", timed)
         self.assertIn("evening", cmd(["--birch", "--birch-profile", "evening"]))
         for extra in (["--birch", "--tour", "1"], ["--birch", "--start", "map"],
-                      ["--birch-demo"], ["--birch-profile", "driver"], ["--birch", "--birch-profile", "../outside"],
+                      ["--birch-demo"], ["--birch-baseline"], ["--birch-profile", "driver"], ["--birch", "--birch-profile", "../outside"],
                       ["--birch", "--birch-demo", "--measure-home", "home", "grid"],
                       ["--measure-controls"], ["--birch", "--measure-controls", "--birch-profile", "mine"],
                       ["--birch", "--measure-controls", "--birch-demo"],
@@ -131,23 +155,25 @@ class HomeTests(unittest.TestCase):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 cmd(extra)
 
-    def test_boot_pack_restricts_raw_images_to_selected_profile(self):
+    def test_boot_pack_has_three_opaque_scenes_and_one_set_of_raw_instruments(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp).resolve()
-            for name in ("EmeraldCarPlay.565", "EmeraldNotice.565", "Emerald.argb",
-                         "EmeraldTrim.argb", "EmeraldCabin.argb"):
-                (folder / name).write_bytes(bytes(panel.SIZE * (2 if name.endswith(".argb") else 1)))
+            for name in ("EmeraldCarPlay.565", "EmeraldNotice.565", "Emerald.565", "Forest.565", "Walnut.565"):
+                (folder / name).write_bytes(bytes(panel.SIZE))
+            (folder / "EmeraldTrim.rgba").write_bytes(bytes(700*400*4))
+            (folder / "EmeraldCabin.rgba").write_bytes(bytes(800*480*4))
             packet = preferences.DEFAULT[:3] + bytes([2, 1, 1]) + bytes(6)
             with self.assertRaises(ValueError):
                 board.startup_art(folder, packet)
             (folder / "Clock.alpha").write_bytes(bytes(22*14*36))
             files = board.startup_art(folder, packet)
             self.assertEqual([path for path, *_ in files], ["birch/arrival.565", "birch/notice.565",
-                             "birch/Emerald.argb", "birch/EmeraldTrim.argb", "birch/EmeraldCabin.argb",
+                             "birch/Forest.565", "birch/Walnut.565", "birch/Emerald.565",
+                             "birch/EmeraldTrim.rgba", "birch/EmeraldCabin.rgba",
                              "birch/clock"])
             with self.assertRaises(ValueError):
                 board.startup_art(folder, preferences.DEFAULT)
-            (folder / "EmeraldTrim.argb").write_bytes(b"truncated")
+            (folder / "EmeraldTrim.rgba").write_bytes(b"truncated")
             with self.assertRaises(ValueError):
                 board.startup_art(folder, packet)
 

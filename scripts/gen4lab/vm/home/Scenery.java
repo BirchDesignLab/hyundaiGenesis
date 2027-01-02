@@ -773,21 +773,19 @@ class Scenery {
         wing.translate(656,32);
         wings(wing,light.metal);
         wing.dispose();
-        for (int i=0;i<14;i++) {
+        for (int i : new int[]{0,1,2,3,4,5,12}) {
             for(int n=0;n<(i<6 ? 2 : 1);n++) {
                 Graphics2D icon=(Graphics2D)g.create();
                 if(i<6) icon.translate(i*64+32,304+n*64);
-                else if(i<12) {
-                    icon.translate((i-6)*80+40,440);
-                    icon.scale(1.46,1.46);
-                } else icon.translate(512+(i-12)*64,304);
+                else icon.translate(512,304);
                 icon.setColor(new Color(i<6 && n==0 ? 0xeeeae2 : light.metal));
                 symbol(icon,i);
                 icon.dispose();
             }
         }
         g.dispose();
-        return reduce(hi);
+        // The badge ends at x=700 and the last dock row at y=400.
+        return reduce(hi).getSubimage(0,0,700,400);
     }
 
     static void caption(Graphics2D g, String s, int x, int y, int size, int ink, boolean book) {
@@ -865,11 +863,37 @@ class Scenery {
         return frame;
     }
 
-    static void pixels(Path path, BufferedImage img, boolean argb) throws Exception {
-        var data=java.nio.ByteBuffer.allocate(W*H*(argb ? 4 : 2)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        for(int y=0;y<H;y++) for(int x=0;x<W;x++) {
+    // Match the 4x4 ordered dither of the guest's RGB_565 bitmap conversion.
+    // Only the opaque Android landscape gets this treatment. The two Linux
+    // frames keep their original colors and the instruments retain alpha.
+    static final int[] DITHER={0,4,1,5, 6,2,7,3, 1,5,0,4, 7,3,6,2};
+    static short panelColor(int rgb, int x, int y) {
+        int d=DITHER[(y&3)*4+(x&3)];
+        int r=rgb>>16&255, g=rgb>>8&255, b=rgb&255;
+        r=(r+d-(r>>5))>>3;
+        g=(g+(d>>1)-(g>>6))>>2;
+        b=(b+d-(b>>5))>>3;
+        return (short)((r<<11)|(g<<5)|b);
+    }
+
+    // Native Android RGBA_8888 pixels have premultiplied color channels.
+    static int rgba(int p) {
+        int a=p>>>24;
+        int r=((p>>16&255)*a+127)/255;
+        int g=((p>>8&255)*a+127)/255;
+        int b=((p&255)*a+127)/255;
+        return (a<<24)|(b<<16)|(g<<8)|r;
+    }
+
+    enum Format { RGBA, LANDSCAPE, EARLY }
+    static void pixels(Path path, BufferedImage img, Format format) throws Exception {
+        int width=img.getWidth(), height=img.getHeight();
+        var data=java.nio.ByteBuffer.allocate(width*height*(format==Format.RGBA ? 4 : 2))
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++) {
             int p=img.getRGB(x,y);
-            if(argb) data.putInt(p);
+            if(format==Format.RGBA) data.putInt(rgba(p));
+            else if(format==Format.LANDSCAPE) data.putShort(panelColor(p,x,y));
             else data.putShort((short)((p>>8&0xf800)|(p>>5&0x7e0)|(p>>3&31)));
         }
         java.nio.file.Files.write(path,data.array());
@@ -895,18 +919,17 @@ class Scenery {
         for(int index=0;index<LIGHTS.length;index++) {
             var scene=new Scenery(index);
             var image=scene.landscape();
-            ImageIO.write(image,"png",out.resolve(scene.light.name+".png").toFile());
             var trim=scene.instruments(image);
             ImageIO.write(trim,"png",out.resolve(scene.light.name+"Trim.png").toFile());
             var cabin=scene.details(image,trim);
             String name=scene.light.name;
             ImageIO.write(cabin,"png",out.resolve(name+"Cabin.png").toFile());
-            pixels(out.resolve(name+".argb"),image,true);
-            pixels(out.resolve(name+"Trim.argb"),trim,true);
-            pixels(out.resolve(name+"Cabin.argb"),cabin,true);
-            pixels(out.resolve(name+"Media.565"),scene.arrival(image,false),false);
-            pixels(out.resolve(name+"CarPlay.565"),scene.arrival(image,true),false);
-            pixels(out.resolve(name+"Notice.565"),scene.notice(image),false);
+            pixels(out.resolve(name+".565"),image,Format.LANDSCAPE);
+            pixels(out.resolve(name+"Trim.rgba"),trim,Format.RGBA);
+            pixels(out.resolve(name+"Cabin.rgba"),cabin,Format.RGBA);
+            pixels(out.resolve(name+"Media.565"),scene.arrival(image,false),Format.EARLY);
+            pixels(out.resolve(name+"CarPlay.565"),scene.arrival(image,true),Format.EARLY);
+            pixels(out.resolve(name+"Notice.565"),scene.notice(image),Format.EARLY);
             g.drawImage(image,index*240,0,(index+1)*240,132,80,0,W,DOCK,null);
         }
         g.dispose();

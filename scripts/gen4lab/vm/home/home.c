@@ -256,6 +256,10 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
     CALL(activity, "registerReceiver", "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)"
          INTENT, events, filter);
     LOG("Startup listening %u",uptime());
+    // E543 restricts delivery of the sink broadcast to Bluetooth readers.
+    // Successful registration alone does not establish this permission.
+    LOG("Bluetooth permission %d", INT(activity,"checkCallingOrSelfPermission","(" STRING ")I",
+                                      STR("android.permission.BLUETOOTH"))==0);
     init_panel(e);
     VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
     listen_climate(e,activity);

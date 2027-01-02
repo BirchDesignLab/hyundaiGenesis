@@ -2,6 +2,16 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-02 · A lighter Birch cold start
+
+- Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) on the disposable E543 board. The owner wants the styled interface to be at least as responsive as the original, with the phone connected by Drive. The car, phone and card stayed untouched.
+- The [startup comparison](docs/birch-home.md#cold-start) uses the same Forest build, stock map and parked controls. From QEMU launch the dock appeared at 3.11 → 3.18 s, the first valid outgoing time packet at 29.33 → 25.71 s, Home focus at 41.77 → 39.11 s and the first map at 47.08 → 45.00 s. The Bluetooth auto-connect check moved from 42.04 to 32.86 s. Both checks reported the radio off. A second comparison in reverse order on an earlier build also brought Home, the check and the map forward. [V]
+- Found two satellite radio archives unpacked inline on each fresh data partition. Preparing them during Android preload reduced the server readiness step from 5.56 to 0.67 s in this pair. Persistent hardware may already keep those files. Started the factory Bluetooth manager alongside the regular boot receivers. Kept original navigation startup after an earlier forced start delayed the map. The notice and timeout still belong to the framework. [V]
+- Added the Bluetooth permission the E543 stereo broadcast requires. Once listening, Birch checks the current sink in the background to handle a link established before Home. A later disconnect or an explicit source selection wins. No automatic playback or pairing. The clock timer now separates attempted sends from complete packets after two early attempts hit an unconnected socket. [R, V]
+- Forest artwork shrank from 8.93 to 7.29 MiB in the boot archive. All 12 screen checks matched the previous build in their test regions. The final two boots each matched Menu, 60 taps and 30 physical shortcuts. The parallel run saw 59 press highlights. Median page changes were 39 ms and buttons 37 ms. FM/AM confirmation took 211 ms, up from 200 ms. An edited 495 m trip reached all three checkpoints, with 64 GPS fixes in Drive, no misses and no launcher exits. [V]
+- Passed 193 Linux Python tests and 192 Windows tests with one Linux-only skip, 12 Node tests and five smoke tests. Checked 12 local report views at two widths.
+- Next, trace the first full-screen map handoff and check longer sessions. E483 warmup, clock movement and phone connection still need independent measurements. The VM cannot establish a connection deadline.
+
 ## 2027-01-02 · First touch and physical controls
 
 - Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) on the [E543 virtual board](docs/birch-home.md#first-touch). The owner reports a 15–30 second wait on E483. The car, its clock, phone and card were untouched.

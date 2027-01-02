@@ -16,7 +16,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import compatibility, resources, roads
 from gen4lab.snapshot import Download
-from gen4lab.vm import binder, board, drive, host, live, media, panel, preferences, stability, tour, vehicle
+from gen4lab.vm import binder, board, drive, host, live, media, panel, preferences, stability, startup, tour, vehicle
 
 
 def home_bound(log):
@@ -48,13 +48,17 @@ def birch_startup_message(log, message):
     return False
 
 
-def arrival(log):
+def arrival(log, demo=False):
     """Guest monotonic startup stamps. Missing or split evidence remains unknown."""
     points = {}
     for key, ms in re.findall(r"Birch Startup (create|listening|drawn|focused) (\d{1,8})\b", log):
         points.setdefault(key, int(ms))
     stereo = re.search(r"Birch Stereo link 0 recover [01] at (\d{1,8})\b", log)
-    return {"guestMs": points, "firstStereoEventMs": int(stereo[1]) if stereo else None,
+    permission = re.search(r"Birch Bluetooth permission ([01])\b", log)
+    snapshot = re.search(r"Birch Stereo snapshot connected at (\d{1,8})\b", log)
+    return {"guestMs": points, "firstStereoEventMs": int(stereo[1]) if stereo and not demo else None,
+            "stereoSnapshotMs": int(snapshot[1]) if snapshot and not demo else None,
+            "bluetoothPermission": permission[1] == "1" if permission else None,
             "earlyScreen": "LAB_WELCOME" in log, "openingChoices": log.count("LAB_OPENING_PAGE"),
             "earlyClock": "LAB_CLOCK_VISIBLE" in log, "clockTicks": log.count("LAB_CLOCK_TICK"),
             "noticeStyles": sorted(set(re.findall(r"Birch notice style ([12])\b", log))),
@@ -62,7 +66,7 @@ def arrival(log):
             "keyFailure": "Birch Key listener unavailable" in log or "LAB_PANEL_UNAVAILABLE" in log}
 
 
-def observations(raw, trip=None, personal_home=False):
+def observations(raw, trip=None, personal_home=False, demo=False):
     """Record positive observations only. Serial logging can interleave or drop messages."""
     log = stability.serial_text(raw)
     history = stability.summarize(log)
@@ -168,7 +172,7 @@ def observations(raw, trip=None, personal_home=False):
         "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
         "birchMapReceived": "Birch Preview received 396x395" in log,
-        "birchStartup": arrival(log) if personal_home else None,
+        "birchStartup": arrival(log, demo) if personal_home else None,
         "birchUiFailure": "Birch Incomplete artwork" in log or "Birch Unavailable app " in log,
         "birchProfileFailure": bool(re.search(r"Birch Profile (read|write) failed", log)),
         "birchClimateListener": birch_startup_message(log, "Climate listener 1"),
@@ -288,6 +292,7 @@ def main():
     parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
     parser.add_argument("--birch", action="store_true", help="use Birch Home on a disposable live board")
+    parser.add_argument("--birch-baseline", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--birch-profile", type=preferences.name)
     parser.add_argument("--birch-demo", action="store_true")
     parser.add_argument("--birch-reference", action="store_true", help=argparse.SUPPRESS)
@@ -303,7 +308,7 @@ def main():
     args.drive = args.drive or bool(args.tour)
     if args.birch and (not args.live or args.start != "home" or args.tour):
         parser.error("--birch requires a live Home session without --tour")
-    if (args.birch_profile or args.birch_demo or args.birch_reference) and not args.birch:
+    if (args.birch_profile or args.birch_demo or args.birch_reference or args.birch_baseline) and not args.birch:
         parser.error("Birch options require --birch")
     if args.birch_reference and (args.birch_profile or args.birch_demo):
         parser.error("reference runs always use the stock Birch layout")
@@ -383,11 +388,13 @@ def main():
             print(f"Private serial log: {log}", flush=True)
             key = args.birch_profile or ("preview" if args.birch_demo else "driver")
             profile = preferences.Profile(host.LAB, None if args.birch_reference else key) if args.birch else None
+            timeline = startup.Timeline() if args.birch else None
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
                                 clock_offset=clock_offset, drive=trip, dalvik=args.dalvik,
                                 trace_binder=args.trace_binder,
-                                profile=profile, split=args.unattended, demo=args.birch_demo)
+                                profile=profile, split=args.unattended, demo=args.birch_demo, timeline=timeline,
+                                baseline=args.birch_baseline)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         if trip:
             trip.save_images()
@@ -396,10 +403,13 @@ def main():
                   "dalvikRequested": args.dalvik,
                   "budgetSeconds": args.seconds,
                   "launcher": "birch" if args.birch else "factory",
-                  "observed": observations(raw, trip, args.birch)}
+                  "observed": observations(raw, trip, args.birch, args.birch_demo)}
         if profile:
             result.update(birchDemo=args.birch_demo, preferenceChanges=profile.changes)
         observed = result["observed"]
+        if timeline:
+            observed["birchStartup"].update(schedule="baseline" if args.birch_baseline else "parallel",
+                                            hostMs=timeline.report(raw, args.birch_demo))
         history = observed["stability"]
         if args.trace_binder:
             trace = binder.read(log.with_suffix(".binder.gz"), raw, history)
@@ -439,6 +449,8 @@ def main():
             result["status"] = "Birch artwork or app unavailable"
         elif args.birch and observed["birchStartup"]["keyFailure"]:
             result["status"] = "Birch panel input unavailable"
+        elif args.birch and observed["birchStartup"]["bluetoothPermission"] is False:
+            result["status"] = "Birch Bluetooth broadcasts unavailable"
         elif args.birch and observed["birchProfileFailure"]:
             result["status"] = "Birch profile unavailable"
         elif args.birch and not observed["birchMapReceived"]:

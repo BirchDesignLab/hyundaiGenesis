@@ -76,18 +76,28 @@ def entry(name, data, index, mode=0o100644):
 
 THEMES = ("Forest", "Walnut", "Emerald")
 ART = tuple(theme + suffix for theme in THEMES
-            for suffix in ("", "Trim", "Cabin")) + ("Gallery",)
+            for suffix in ("Trim", "Cabin")) + ("Gallery",)
+
+
+def art_size(name):
+    if name == "Gallery":
+        return 720, 132
+    return (700, 400) if name.endswith("Trim") else (800, 480)
 
 
 def startup_art(folder, profile):
-    """Only the selected finish travels uncompressed for the first frame."""
+    """Panel-ready landscapes, early screens and the selected instrument sheets."""
     theme = THEMES[preferences.checked(profile)[3]]
-    names = (("arrival.565", "CarPlay.565" if profile[5] else "Media.565"), ("notice.565", "Notice.565"),
-             *((theme + suffix + ".argb", suffix + ".argb") for suffix in ("", "Trim", "Cabin")))
+    names = {"arrival.565": theme + ("CarPlay.565" if profile[5] else "Media.565"),
+             "notice.565": theme + "Notice.565"}
+    for name in (*THEMES, theme + "Trim", theme + "Cabin"):
+        filename = name + (".565" if name in THEMES else ".rgba")
+        names[filename] = filename
     result = []
-    for dest, suffix in names:
-        path = folder / (theme + suffix)
-        size = 800 * 480 * (2 if suffix.endswith(".565") else 4)
+    for dest, filename in names.items():
+        path = folder / filename
+        w, h = art_size(path.stem)
+        size = w * h * (2 if path.suffix == ".565" else 4)
         if path.resolve() != path or not path.is_file() or path.stat().st_size != size:
             raise ValueError("rebuild the Birch startup art")
         result.append(("birch/" + dest, path.read_bytes(), 0o100444))
@@ -98,7 +108,7 @@ def startup_art(folder, profile):
     return result
 
 
-def home_files(listing, apk, library, images, split=False, profile=preferences.DEFAULT, demo=False, folder=None):
+def home_files(listing, apk, library, images, split, profile, demo, folder):
     """A boot-local view of /system/app. All other apps point at the read-only mount."""
     names = set()
     for row in listing.splitlines():
@@ -116,14 +126,17 @@ def home_files(listing, apk, library, images, split=False, profile=preferences.D
     if set(images) != set(ART):
         raise ValueError("rebuild the Birch artwork")
     for name, data in images.items():
-        size = (720, 132) if name == "Gallery" else (800, 480)
+        size = art_size(name)
         if (not data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", *size))
                 or len(data) > 1600000):
             raise ValueError(f"invalid Birch artwork for {name}")
-    art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART]
-    art.append(("birch/profile", preferences.checked(profile), 0o100444))
-    if folder is not None:
-        art.extend(startup_art(folder, profile))
+    # The current finish already travels as raw sheets.
+    profile = preferences.checked(profile)
+    active = THEMES[profile[3]]
+    art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART
+           if not name.startswith(active)]
+    art.append(("birch/profile", profile, 0o100444))
+    art.extend(startup_art(folder, profile))
     if demo:
         art.append(("birch/demo", b"", 0o100444))
     if split:
@@ -135,7 +148,7 @@ def home_files(listing, apk, library, images, split=False, profile=preferences.D
 
 
 def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=None, touch=None, start="map",
-              drive=False, dalvik="factory", trace_binder=False, personal=None):
+              drive=False, dalvik="factory", trace_binder=False, personal=None, baseline=False):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if start not in ("home", "map") or (start == "home" and touch is None):
         raise ValueError("expected a live Home session or the map probe")
@@ -159,6 +172,12 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         if start != "home" or gpu is None or not fstab:
             raise ValueError("Birch requires the live Home board with Mesa and a card")
         files.extend(home_files(*personal))
+        if not baseline:
+            # The factory reader expects a big-endian cache revision after
+            # successful extraction of each E543 satellite resource set.
+            files.extend([("labcache.sh", (HERE / "labcache.sh").read_bytes(), 0o100444),
+                          ("sxm.version", struct.pack(">I", 1606), 0o100444)])
+            config += "\n" + (HERE / "birch.rc").read_text(encoding="ascii")
         # Output-only lab device. The host accepts exactly a fixed set of
         # finish, clock, dock and station values. No filesystem passthrough.
         config = config.replace("on boot\n", "on boot\n    mkdir /dev/birch 0755 shell shell\n"

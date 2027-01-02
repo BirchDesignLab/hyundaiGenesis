@@ -71,6 +71,7 @@ def manifest():
             label="Birch Home")
 
     element("manifest", [lambda: element("uses-sdk", minSdkVersion=10, targetSdkVersion=10),
+            lambda: element("uses-permission", name="android.permission.BLUETOOTH"),
             lambda: element("uses-permission", name="com.hkmc.permission.AUTOMOTIVE_STATE"), app],
             package="com.android.launcher", versionCode=1)
     body.extend(node(0x101, namespace))
@@ -105,7 +106,7 @@ def build(jdk, ghidra):
         subprocess.run([java, "-cp", os.pathsep.join(jars), HERE / "Bridge.java"], cwd=temp, check=True)
         pkg = Path(temp) / "Birch.apk"
         shutil.copyfile(jdk / "include/jni.h", OUTPUT / "jni.h")
-        for ext in ("*.png", "*.565", "*.argb", "*.alpha"):
+        for ext in ("*.png", "*.565", "*.rgba", "*.alpha"):
             for image in Path(temp).glob(ext):
                 image.replace(OUTPUT / image.name)
         pkg.replace(OUTPUT / pkg.name)

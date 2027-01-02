@@ -117,6 +117,35 @@ static void link_changed(JNIEnv *e, jobject ctx, int state) {
     LOG("Stereo link %d recover %d at %u",state,select,uptime());
     if(select) request_source(e,ctx,BT);
 }
+
+/* The phone can finish connecting before Home registers its receiver.
+ * Ask the E543 sink once, on the existing artwork worker. A device alone
+ * is insufficient. Its identifier never leaves this JNI frame. */
+static int already_connected(JNIEnv *e) {
+    jobject sink=create(e,"android/bluetooth/BluetoothA2dpSink");
+    jstring device=sink ? CALL(sink,"getCurrentA2dpSinkDevice","()" STRING) : 0;
+    int linked=device && J(GetStringLength,device)>0 &&
+               INT(sink,"getCurrentConnectionStatus","(" STRING ")I",device)==0;
+    if((*e)->ExceptionCheck(e)) {
+        (*e)->ExceptionClear(e);
+        LOG("Stereo snapshot unavailable");
+        return 0;
+    }
+    if(!linked) LOG("Stereo snapshot no link");
+    return linked;
+}
+
+static jobject connected;
+void Java_lab_Connected_run(JNIEnv *e, jobject self) {
+    // UI thread. Discard callbacks for a destroyed or replaced activity.
+    if(!panel || !J(IsSameObject,self,connected)) return;
+    int select=stereo_snapshot(&audio);
+    if(select<0) return;
+    LOG("Stereo snapshot connected at %u",uptime());
+    if(select) request_source(e,CALL(panel,"getContext","()Landroid/content/Context;"),BT);
+    update(e,panel);
+}
+
 static void attention(JNIEnv *e, jobject ctx, int call, int projection) {
     int select=interrupt_audio(&audio,call,projection);
     LOG("Interruption call %d projection %d recover %d",call,projection,select);

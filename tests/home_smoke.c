@@ -55,6 +55,27 @@ static struct Receiver stereo(void) {
 }
 
 static void check_sources(void) {
+    struct Receiver early={0};
+    assert(stereo_snapshot(&early)==1 && early.available && !early.playing);
+    assert(stereo_snapshot(&early)==-1 && !stereo_link(&early,0));
+    for(int state=0;state<=3;state++) {
+        early=(struct Receiver){0};
+        stereo_link(&early,state);
+        assert(stereo_snapshot(&early)==-1);
+        assert(early.available==(state==0) && early.connecting==(state==1));
+    }
+    early=(struct Receiver){0};
+    assert(!stereo_link(&early,-1) && !early.link_reported);
+    receiver_mode(&early,FM);
+    assert(!stereo_snapshot(&early) && early.available && early.route==FM);
+    early=(struct Receiver){0};
+    assert(begin_source(&early,USB,0));
+    assert(!stereo_snapshot(&early) && early.pending==USB && !early.recover);
+    early=(struct Receiver){0};
+    assert(!interrupt_audio(&early,1,1));
+    assert(!stereo_snapshot(&early) && early.recover);
+    assert(!interrupt_audio(&early,0,1) && interrupt_audio(&early,0,0));
+
     struct Receiver r=stereo();
     assert(!stereo_link(&r,3) && !r.playing && !r.source);
     assert(!stereo_link(&r,2) && r.recover);

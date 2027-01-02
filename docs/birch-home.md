@@ -13,7 +13,7 @@ python -I scripts/gen4lab/vm/home/build.py --jdk "JDK_DIRECTORY" --ghidra "GHIDR
 python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
 ```
 
-Rebuild when coming from a previous revision and after changing the manifest, Java bridge or artwork. The first command puts the APK, JNI header, ten PNGs, raw artwork and clock glyphs in `private/gen4/arm-lab/home/`. Only the selected finish, two matching startup backgrounds and the small clock sheet travel as raw data, about 5.9 MiB extra in the boot archive. The VM compiles the ARM code every boot. Omit `--birch` for factory Home. To use edited roads, replace `--stock` with `--recipe private/gen4/experiments/EXPERIMENT/recipe.json`.
+**Rebuild once after updating.** The new APK declares the Bluetooth permission and includes the callback for an already connected phone. The first command also generates seven PNGs, panel-ready artwork, clock glyphs and the JNI header in `private/gen4/arm-lab/home/`. Repeat after changing the manifest, Java bridge or artwork. The VM compiles the ARM code every boot. Omit `--birch` for factory Home. To use edited roads, replace `--stock` with `--recipe private/gen4/experiments/EXPERIMENT/recipe.json`.
 
 | On the panel | What to try |
 |---|---|
@@ -34,6 +34,53 @@ Rebuild when coming from a previous revision and after changing the manifest, Ja
 
 To exercise the map without a window, add `--unattended --seconds 195` to the drive command. The guest then starts on the split map. The runner checks both receipt and drawing of the preview. Interactive sessions can receive it while the clock is visible. The long `--tour` radio checks still require factory Home.
 
+## Cold start
+
+Birch now prepares the satellite radio files while Android loads and asks the factory Bluetooth manager to start alongside the other boot receivers. The clock and G45 already run independently of the launcher taking focus. We kept the original notice, its controls and its timeout. [V]
+
+**Timing.** Compare the same Birch build, stock maps, factory Dalvik, Forest, temporary profile and opening Menu on one PC. Times start at QEMU launch, after host verification and build. The early page lets you choose a destination. Full touch and key control starts when Home gains focus.
+
+| What happened | Previous schedule | Parallel | Difference |
+|---|---:|---:|---:|
+| First visible clock and dock | 3.110 s | 3.176 s | 0.066 s later |
+| First valid outgoing clock packet | 29.334 s | 25.708 s | 3.626 s earlier |
+| G45 service started | 31.265 s | 28.160 s | 3.105 s earlier |
+| Notice buttons ready | 31.492 s | 28.916 s | 2.576 s earlier |
+| Bluetooth auto-connect check, radio off | 42.040 s | 32.855 s | 9.185 s earlier |
+| **Home gained focus** | **41.768 s** | **39.107 s** | **2.661 s earlier** |
+| Birch received the first map | 47.080 s | 45.003 s | 2.077 s earlier |
+
+Both runs opened the Menu chosen during startup and reached all 60 tap and 30 key destinations. Median local page changes went from 40.1 to 39.0 ms after release, finishes from 41.4 to 38.7 ms and button shortcuts from 37.5 to 37.3 ms. FM/AM confirmation took longer, 199.7 to 210.8 ms. We saw 60 then 59 highlights during the 70 ms hold. The second Climate press reached the right page despite a missed highlight sample. [V]
+
+An earlier pair in reverse order, before adding the Bluetooth permission and startup link check, put Home 2.36 s earlier, the Bluetooth check 7.52 s earlier and the map 2.12 s earlier. That pair had faster band changes and slightly slower buttons. Treat small differences as run-to-run variation. These are individual **E543 VM runs**. The [owner’s 15–30 s warmup](what-we-know.md#owner-update-2027-01-02) on E483 remains unmeasured here.
+
+### What moved earlier
+
+- **Satellite radio.** The virtual board gets an empty data partition every time. In one trace the factory service spent 4.09 s extracting resources and 0.75 s extracting channel art inside server startup. A [one-shot worker](../scripts/gen4lab/vm/labcache.sh) now unpacks the same two archives from read-only E543 during Android preload. It stages both sets, checks the database files and publishes them together only if the service has yet to create its directory. The original service then saw zero archives left to unpack. The server’s readiness step fell from 5.555 s to 0.669 s in this pair. A car with persistent data may already have this cache.
+- **Bluetooth.** The [virtual board](../scripts/gen4lab/vm/birch.rc) waits for Android’s own `sys.boot_completed` signal, then starts the Settings Bluetooth manager. The normal receiver also runs. We observed two start requests to one manager and one accessory-power check. The check reported **Bluetooth off**. The VM lacks the radio service that expects the physical serial link. The separate cellular service and an idle hands-free handler tell us nothing about music readiness.
+- **Clock and navigation.** We left controller startup and the normal G45 launch in place. Forcing navigation to start earlier in a trial got its service running by 26.35 s, but Home took 43.12 s and the first preview took 48.36 s. We dropped that change. An attempted clock update can also precede the controller connection. In one run the first two attempts failed. The timer now checks an outgoing time packet for valid fields and a matching check byte. The hands are outside the simulation.
+
+### A phone that connects before Home
+
+E543 requires `android.permission.BLUETOOTH` to receive the stereo status broadcast. Birch now requests that permission, checks the grant at startup and listens before loading artwork. The existing background worker checks the factory A2DP sink once for an already connected device. A later live report takes precedence, including a disconnect. A manual source choice takes priority, calls and projection defer recovery, and Birch never sends Play on reconnect. The app keeps no device identifier. [R, V]
+
+**The phone-by-Drive target is still open.** The VM reported permission granted and no connected sink. Simulated events are excluded from connection timings. The unattended trip shifts to Drive on a schedule tied to map readiness. That provides no measurement of a driver’s shift time or an actual phone link.
+
+### Smaller artwork
+
+The Forest boot now carries **7,640,469 bytes of artwork**, down from 9,360,192 at `be23222` (18.4%). This counts image and clock data before archive headers. The three landscapes use the panel’s RGB565 format with the same dithering. The selected finish’s transparent sheets load directly into Android bitmap storage, avoiding three temporary 800 × 480 integer arrays. The trim sheet fits in 700 × 400 pixels. The other two finishes still warm in the background. Across 12 reference screens, the checked page regions, dock and left 630 pixels of the header matched the previous build exactly. Live map content and changing time were excluded. The instrument regions and cabin sheets matched the earlier artwork for all three finishes after pixel conversion. [V]
+
+### Repeat the comparison
+
+[Rebuild Birch](#try-it) once. Run each command separately and reverse the order on the next pair.
+
+```text
+python -I scripts/gen4_live.py "UPDATE" --stock --birch --measure-controls --seconds 260 --birch-baseline
+python -I scripts/gen4_live.py "UPDATE" --stock --birch --measure-controls --seconds 260
+```
+
+Each private session has `display.tsv` for first visible pixels, `interaction.json` for the [control checks](#touch-and-key-results) and `report.json` for startup. In `observed.birchStartup`, `schedule` identifies the run. The [host timer](../scripts/gen4lab/vm/startup.py) records first serial receipts in `hostMs` for up to 120 seconds, stopping at an Android server restart. `clockAttempt` can precede `clockPacket`. `stereoSnapshot` records when Birch learned of an existing link and `stereoEvent` records a live notification. `mapReceived` can precede drawing a map on screen. Android uptime is reported separately in `guestMs`. Missing markers stay unknown.
+
 ## First touch
 
 Choose a dock tile during startup with a tap, a turn of the knob or a steering wheel track button. A gold line marks the choice. Change it freely until Android takes the panel. The last selection opens for **this boot only**. Without a choice Birch opens Home. The unattended map test still opens Map.
@@ -42,7 +89,7 @@ The guest's [front panel](../scripts/gen4lab/vm/touch.c) draws the saved finish 
 
 The [virtual display module](../scripts/gen4lab/vm/gralloc.c) styles two observed English states of the E543 safety and privacy notice. It checks the complete 800 × 480 frame and keeps the original text, button faces, positions, enabled state and timing. Other languages, popups and pressed states fall back to their original appearance. The system owns confirmation. Neither the welcome screen nor the timing test presses Confirm. Omitting `--birch` uses the original virtual display path.
 
-### What is ready and when
+### First touch at be23222
 
 The [owner reports a 15–30 second warmup](what-we-know.md#owner-update-2027-01-02) in the E483 car. The following measurements are from an edited-map **E543 PC boot** after host file verification and build. [V]
 
@@ -50,7 +97,7 @@ The [owner reports a 15–30 second warmup](what-we-know.md#owner-update-2027-01
 |---|---|
 | 3.21 s | The viewer received a clock and a selectable dock. A tap on Menu showed feedback 31 ms after release. Turning the knob to Climate and back took 31 and 22 ms. |
 | About 27 s | Android displayed the factory notice with the saved finish. |
-| About 30 s | The first readable time message from the factory clock service appeared. This tells us when the software sent time. The VM has no clock motor. |
+| About 30 s | The first readable time message from the factory clock service appeared. This records an attempt. The VM has no clock motor. |
 | About 32 s | Birch registered its receiver before loading the chosen artwork. |
 | About 33 s | The launcher drew its first page behind the notice. |
 | About 34 s | The factory service enabled Confirm and Language. |
@@ -189,7 +236,7 @@ java -Djava.awt.headless=true scripts/gen4lab/vm/home/Scenery.java "OUTPUT_DIREC
 
 The app listens for radio, AUX and AV power events. An FM widget value can be a formatted string. A cached station alone does not establish that AV is on. During a drag the scale shows a tentative frequency. Release sends one channel request to the radio app. After release the readout follows widget updates from the receiver. With Birch in focus, [key events](../scripts/gen4lab/vm/home/panel_keys.h) use the same source requests as touch. The knob and seek buttons use the same channel centers and [simulated signals](../scripts/gen4lab/vm/stations.h) as the [virtual tuner](head-unit-vm.md#radio-and-media-on-home).
 
-The [boot archive](../scripts/gen4lab/vm/board.py) gives Android a temporary app directory. It links the other packages to the original read-only mount and supplies Birch in place of the launcher APK and its precompiled code. Android starts with empty data. Birch has no shared UID. It requests only `com.hkmc.permission.AUTOMOTIVE_STATE` for the status listener and uses the guest’s `com.windriver` library. Its two generated entries use an ephemeral development identity and the legacy v1 JAR format for this guest. The native library lives only in the virtual boot archive. The original app, system disk, map download and Android package checks are unchanged. The next ordinary boot uses the original launcher.
+The [boot archive](../scripts/gen4lab/vm/board.py) gives Android a temporary app directory. It links the other packages to the original read-only mount and supplies Birch in place of the launcher APK and its precompiled code. Android starts with empty data. Birch has no shared UID. It requests `com.hkmc.permission.AUTOMOTIVE_STATE` for the status listener and `android.permission.BLUETOOTH` for Bluetooth events. It uses the guest’s `com.windriver` library. Its two generated entries use an ephemeral development identity and the legacy v1 JAR format for this guest. The native library lives only in the virtual boot archive. The original app, system disk, map download and Android package checks are unchanged. The next ordinary boot uses the original launcher.
 
 ## Measure a round trip
 

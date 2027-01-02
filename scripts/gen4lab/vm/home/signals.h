@@ -3,7 +3,7 @@
 struct Receiver {
     int enabled, route, source, frequency;
     int last_fm, last_am; /* Last valid reports. Only for a tentative dial. */
-    int available, connecting, playing, call, projection;
+    int available, connecting, playing, call, projection, link_reported;
     int started, recover, pending, goal, failed;
 };
 
@@ -35,11 +35,12 @@ static int take_recovery(struct Receiver *r) {
     return 1;
 }
 static int stereo_link(struct Receiver *r, int state) {
+    if(state<0 || state>3) return 0;
+    r->link_reported=1;
     if(state==1) {
         r->connecting=!r->available;
         return 0;
     }
-    if(state!=0 && state!=2 && state!=3) return 0;
     r->connecting=0;
     if(state) {
         if(r->available && (r->pending==BT || is_active(r,BT))) r->recover=1;
@@ -52,9 +53,16 @@ static int stereo_link(struct Receiver *r, int state) {
     }
     if(r->available) return 0;
     r->available=1;
-    if(!r->started && !r->enabled && !r->pending) r->recover=1;
+    if(!r->started && !r->enabled && !r->pending && !r->route) r->recover=1;
     r->started=1;
     return take_recovery(r);
+}
+
+/* Called once for an already connected sink. A newer asynchronous
+ * report always wins, even if the intervening state was disconnected. */
+static int stereo_snapshot(struct Receiver *r) {
+    if(r->link_reported) return -1;
+    return stereo_link(r,0);
 }
 
 static int interrupt_audio(struct Receiver *r, int call, int projection) {

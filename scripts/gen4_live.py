@@ -37,6 +37,8 @@ def command(args, key):
         cmd.append("--unattended")
     if args.birch:
         cmd.append("--birch")
+        if args.birch_baseline:
+            cmd.append("--birch-baseline")
         if args.measure_home or args.measure_controls:
             cmd.append("--birch-reference")
         if args.birch_profile:
@@ -344,6 +346,8 @@ def parse_args(argv=None):
     parser.add_argument("--start", choices=("home", "map"), default="home",
                         help="stay on Home (default) or open the full G45 map")
     parser.add_argument("--birch", action="store_true", help="use the optional Birch launcher in this VM boot")
+    parser.add_argument("--birch-baseline", action="store_true",
+                        help="compare the same Birch build with the earlier service schedule")
     parser.add_argument("--birch-profile", type=preferences.name, help="use a separate local driver profile")
     parser.add_argument("--birch-demo", action="store_true", help="preview simulated cabin and phone data in Birch")
     source = parser.add_mutually_exclusive_group(required=True)
@@ -372,6 +376,8 @@ def parse_args(argv=None):
         parser.error("--measure-controls needs its own parked --birch session")
     if args.birch and (args.start != "home" or args.tour):
         parser.error("--birch starts on Home and supports the short drive only")
+    if args.birch_baseline and not args.birch:
+        parser.error("--birch-baseline requires --birch")
     if (args.birch_profile or args.birch_demo) and (not args.birch or args.measure_home or args.measure_controls):
         parser.error("profiles and demo require --birch without timing options")
     args.drive = args.drive or bool(args.tour or args.measure_home or args.measure_controls)
@@ -390,6 +396,7 @@ def main():
     if not runs.is_dir():
         sys.exit("set up the lab and build the virtual card first")
     required = ["Birch.apk", "jni.h", *(name+".png" for name in board.ART)]
+    required.extend(theme+".565" for theme in board.THEMES)
     if args.birch and not all((host.LAB / "home" / f).is_file() for f in required):
         sys.exit("build the private app first using scripts/gen4lab/vm/home/build.py")
     if args.measure_home:
