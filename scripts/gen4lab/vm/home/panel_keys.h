@@ -76,7 +76,7 @@ static int key_ready(int fd,int events_mask,void *unused) {
     return 1;
 }
 void Java_lab_Panel_applyKey(JNIEnv *e,jobject view,jint key) {
-    if(!interactive || !J(IsSameObject,view,panel)) return;
+    if(!interactive || !J(IsSameObject,view,panel) || (opening_map && !volume_key(key))) return;
     LOG("Panel key %d",key);
     if(!volume_key(key)) pressed=drag=0;
     physical(e,CALL(view,"getContext","()Landroid/content/Context;"),key);

@@ -6,7 +6,7 @@ The owner plans to keep this 100,000-mile car for years. The goal is to keep the
 
 > **Ultralean, ultralightweight, ultrastylized, and as fast as we can get it.**
 
-**2027-01-02** · [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) merged. The next Birch build puts the tuner and player beside the moving map. [Forest and Walnut](docs/birch-home.md#day-and-night) follow the factory lighting setting across Home. The car still runs **E483** with its original map card. Installation and rollback remain unverified.
+**2027-01-02** · [Draft PR #5](https://github.com/BirchDesignLab/hyundaiGenesis/pull/5) keeps the map visible as full-screen navigation opens and speeds up FM/AM changes. [Forest and Walnut](docs/birch-home.md#day-and-night) follow the factory lighting setting across Home. The car still runs **E483** with its original map card. Installation and rollback remain unverified.
 
 ## See both finishes
 
@@ -36,7 +36,9 @@ python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
 
 Both finishes, their day and night landscapes, the selected early screens and clock use **1.87 MiB** of [packed artwork](docs/birch-home.md#smaller-artwork), down from 7.29 MiB. A normal G45 update can now redraw just the 396 × 395 preview, leaving the audio controls and dock alone.
 
-The [latest control test](docs/birch-home.md#control-timings) matched all 90 destinations. The median screen change took 40.6 ms after release, close to 40.2 ms on the merged build. Confirmed band changes took 208 ms, up from 191 ms. [Two 495 m trips](docs/birch-home.md#drive-checks) completed without a missed GPS fix. Opening full G45 still produced a brief blank.
+In a [48-switch comparison](docs/birch-home.md#faster-band-changes) on one E543 boot, median time to a confirmed station fell from **205 to 152 ms** in Radio and **190 to 154 ms** beside the map. The dial responds while the receiver finishes tuning.
+
+Two [parked control tests](docs/birch-home.md#control-timings) reached all 90 destinations each. On the next tap Birch centered the live preview in **43 and 50 ms**. G45 drew its full-screen controls at **695 and 680 ms**. The panel stayed lit throughout. [Two 495 m drives](docs/birch-home.md#drive-checks) also completed without a missed GPS fix.
 
 The earlier [paired cold starts](docs/birch-home.md#cold-start) compared two service schedules on one PC with identical Forest art and stock maps. The parallel schedule prepares satellite radio files during Android preload and starts the Bluetooth manager alongside other boot receivers. Times begin at VM launch, after verification and build.
 
@@ -123,7 +125,7 @@ The E543 column combines package inspection with PC experiments. The E483 column
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
-| **Custom Home** | [Birch](docs/birch-home.md) remembers the finish, clock, dock and favorites. [Map and audio](docs/birch-home.md#map-and-audio) share one screen. Both finishes follow Automatic, Daylight and Night in E543. The [early dock](docs/birch-home.md#first-touch) accepts a page choice before Android Home. | The early screens precede the light listener. The owner reports a 15–30 second warmup. Clock motor timing and phone connection remain unmeasured. No installation. |
+| **Custom Home** | [Birch](docs/birch-home.md) remembers the finish, clock, dock and favorites. [Map and audio](docs/birch-home.md#map-and-audio) share one screen. The preview stays visible [as G45 opens](docs/birch-home.md#opening-the-full-map). Both finishes follow E543 lighting. The [early dock](docs/birch-home.md#first-touch) accepts a page choice before Android Home. | The early screens precede the light listener. The owner reports a 15–30 second warmup. Clock motor timing and phone connection remain unmeasured. No installation. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
 | **Phone and projection** | Birch checks for a connected stereo source and handles [simulated interruptions](docs/birch-home.md#try-an-interruption). Both [startup tests](docs/birch-home.md#a-phone-that-connects-before-home) found Bluetooth off. The factory CarPlay settings require USB. | Phone reconnection, playback and CarPlay remain untested. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#long-drive-with-fm) reached 40 checkpoints in order. Android reported Drive, 34 starts and stops, night and day, then Park. GPS and motion share the VM timer. | Simulated inputs only. No measurements from this car. |
@@ -189,6 +191,7 @@ timeline
                : Birch reduced Forest artwork by 18 percent and passed 60 tap and 30 button checks per boot
                : Parallel startup brought Home focus forward by 2.66 seconds in a paired E543 VM test
                : Forest and Walnut followed E543 illumination and Map gained tuner and playback controls
+               : Birch kept the map visible through G45 startup and cut confirmed FM and AM switching time
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.

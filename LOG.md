@@ -2,6 +2,15 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-02 · Full-screen navigation and faster FM/AM
+
+- Opened [draft PR #5](https://github.com/BirchDesignLab/hyundaiGenesis/pull/5) from `codex/gen4-birch-drive`. Continue on this PR. Leave packaging for later and the merge to the owner. All measurements use the E543 PC workbench. The car, phone and original card stayed untouched.
+- Reproduced four blackouts of 277–543 ms. The guest was presenting a cleared surface and sometimes the G45 loading ring. [Birch now centers the native preview](docs/birch-home.md#opening-the-full-map) while G45 starts. Ten openings across both finishes, stock and edited roads, day, night and Apps returned to Birch with zero recorded blackouts. The preview centered in a median 28 ms. Actual full-screen controls still took 442–759 ms. [V]
+- Both earlier builds made 39 radio-state updates for 13 requests. The 17 ms difference between those two runs remains unattributed. [One interleaved comparison](docs/birch-home.md#faster-band-changes) measured 48 switches. Asking the running factory service directly cut the Radio median from 205 to 152 ms and Map from 190 to 154 ms. Cold starts and frequency commands retain the broadcast path. The split dial stays in place and shows an amber pending value. Two additional 24-switch runs confirmed every request. [V]
+- Both standard runs matched all 60 touch and 30 key destinations and the extra full-map round trip. The first captured 58 of 60 press highlights and the repeat captured all 60. Band confirmation medians were 171 and 158 ms. [V]
+- One prototype logged a phone-service exception during provisioning. It did not recur in the follow-up tests. Keep investigating long drives, occasional slow switches and the time it takes to open G45. [V]
+- Passed 198 Linux Python tests, 197 on Windows with one platform skip, 12 Node tests and five smoke tests. Replayed the display check against 979 recorded frames. The private side-by-side viewer loaded all 85 captures at both widths.
+
 ## 2027-01-02 · Forest and Walnut on the road
 
 - [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) merged as `23132d7`. Continued on the disposable E543 board. The owner liked Forest and Walnut, rejected Emerald and called out the factory lighting change. The car, original card and phone stayed untouched.

@@ -7,20 +7,22 @@ static void band_button(JNIEnv *e,jobject c,int x,int key,int active) {
 }
 
 static void map_radio(JNIEnv *e,jobject c) {
-    int band=audio.source, fm=band==FM;
+    int band=audio.pending ? audio.pending : audio.source, fm=band==FM;
     int f=dial_preview(&audio);
     char value[16];
-    station(value,band,f);
+    if(f) station(value,band,f);
     LABEL(audio.pending ? "Tuning" : fm ? "FM" : "AM",460,231,21,GOLD);
-    BOOK(value,592,246,66,audio.pending ? GOLD : PAPER);
+    BOOK(f ? value : "–",592,246,66,audio.pending ? GOLD : PAPER);
     LABEL(fm ? "MHz" : "kHz",720,231,20,GOLD);
     arrow(e,c,768,223,1,8,GOLD);
     blit(e,c,trim,0,304,360,40,418,257);
-    int low=dial_value(fm,TUNE_LEFT), span=dial_value(fm,TUNE_RIGHT)-low;
-    int x=423+((f-low)*350+span/2)/span;
-    RULE(x-3,260,7,35,GLASS(255));
-    RULE(x-1,262,3,32,PAPER);
-    dot(e,c,x,262,4,GOLD);
+    if(f) {
+        int low=dial_value(fm,TUNE_LEFT), span=dial_value(fm,TUNE_RIGHT)-low;
+        int x=423+((f-low)*350+span/2)/span;
+        RULE(x-3,260,7,35,GLASS(255));
+        RULE(x-1,262,3,32,PAPER);
+        dot(e,c,x,262,4,GOLD);
+    }
     for(int i=0;i<2;i++) {
         int cx=i ? 748 : 448;
         if(pressed==MAP_SEEK_BACK+i) dot(e,c,cx,350,35,0x30ffedd2);
@@ -36,7 +38,9 @@ static void map_audio(JNIEnv *e,jobject c) {
     RULE(397,AUDIO_TOP,403,DOCK-AUDIO_TOP,GLASS(231));
     RULE(417,AUDIO_TOP,362,1,EDGE);
     if(pressed==PLAYING) RULE(397,166,403,AUDIO_TOP-166,0x22fff2cf);
-    if(mode==BROADCAST) {
+    // Keep the scale and buttons in place during a band change. The
+    // tentative dial stays amber and WAITING keeps seek disabled.
+    if(mode==BROADCAST || (mode==WAITING && radio_band(audio.pending))) {
         map_radio(e,c);
     } else if(mode==TRACK) {
         int bt=audio.source==BT;
@@ -53,7 +57,7 @@ static void map_audio(JNIEnv *e,jobject c) {
     } else {
         int aux=is_active(&audio,AUX);
         const char *label=audio.call ? "Hands-free" : audio.projection ? "CarPlay" :
-            mode==WAITING ? radio_band(audio.pending) ? "Tuning" : "Switching" :
+            mode==WAITING ? "Switching" :
             aux ? "AUX" : audio.connecting ? "Connecting" :
             audio.recover ? "Reconnecting" : audio.enabled ? "Audio" : "Audio off";
         const char *detail=mode==INTERRUPTED ? "Audio controls on hold" :

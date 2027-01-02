@@ -359,7 +359,7 @@ def parse_args(argv=None):
     parser.add_argument("--measure-home", type=Path, nargs=2, metavar=("HOME", "GRID"),
                         help="time 11 parked menu round trips with private RGB565 reference frames")
     parser.add_argument("--measure-controls", action="store_true",
-                        help="check the opening choice, 60 taps and 30 physical shortcuts in Birch")
+                        help="check the opening choice, 60 taps, 30 physical shortcuts and full-screen Map in Birch")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--trace-binder", action="store_true",
                         help="record guest Binder dispatch metadata in the private session logs")

@@ -176,6 +176,10 @@ def observations(raw, trip=None, personal_home=False, demo=False):
         "homeBound": birch_startup_message(log, "Home attached") if personal_home else home_bound(log),
         "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
         "birchMapClipped": "Birch Map redraw clipped 396x395" in log,
+        "birchMapHandoffs": [
+            {"heldMs": int(ms), "buffers": int(count)}
+            for ms, count in re.findall(r"LabDisplay Map release (\d+) ms (\d+) buffers\b", log)
+        ],
         "birchLightListener": birch_startup_message(log, "Light listener 1"),
         "birchLightDraws": [mode.decode("ascii") for mode in draws],
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),

@@ -254,6 +254,48 @@ class HomeTests(unittest.TestCase):
             dict(target="FM", downMs=31, afterReleaseMs=80, totalMs=150)]})
         self.assertEqual(stats["FM"], dict(observedDown=1, downMs=31, afterReleaseMs=90, totalMs=160))
 
+    def test_map_timer_checks_the_preview_controls_blackouts_and_back(self):
+        raw = bytearray(panel.SIZE)
+        self.assertFalse(interaction.navigation_controls(raw))
+        for x, y in [(38, 20), (32, 28), (32, 37), (38, 205), (30, 214), (46, 214), (38, 221)]:
+            raw[(800*y+x)*2+1] = 2
+        self.assertFalse(interaction.navigation_controls(raw))  # Missing minus.
+        for x in (30, 46):
+            raw[(800*336+x)*2+1] = 2
+        self.assertTrue(interaction.navigation_controls(raw))
+        self.assertFalse(interaction.navigation_controls(raw[:-1]))
+        before, middle = bytearray(panel.SIZE), bytearray(panel.SIZE)
+        before[0] = middle[2*(800*57+202)] = 1
+        ref = interaction.target(before, (407, 68, 786, 390))
+        for blank in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                display = folder / "display.tsv"
+                display.write_bytes(b"1.22\t0\n1.31\t1\n")
+
+                def frames():
+                    yield before
+                    yield middle
+                    if blank:
+                        with display.open("ab") as out:
+                            out.write(b"2.10\t0\n2.21\t1\n")
+                    yield raw
+
+                result = {}
+                check = self.assertRaisesRegex(RuntimeError, "interrupted") if blank else contextlib.nullcontext()
+                with mock.patch.object(interaction, "snapshot", side_effect=frames()), \
+                        mock.patch.object(interaction, "key_sample", return_value={"elapsedMs": 43}), \
+                        mock.patch.object(interaction.time, "sleep"), check:
+                    interaction.map_launch(folder, io.BytesIO(), ref, result)
+                self.assertEqual(result["blackouts"], int(blank))
+                self.assertEqual(result["backMs"], 43)
+                self.assertLessEqual(result["previewMs"], result["controlsMs"])
+
+    def test_only_completed_display_handoffs_count(self):
+        raw = b"LabDisplay Map release 349 ms 11 buffers\nLabDisplay Map transition\n"
+        observed = gen4_vm.observations(raw, personal_home=True)
+        self.assertEqual(observed["birchMapHandoffs"], [{"heldMs": 349, "buffers": 11}])
+
     def test_interaction_failure_stops_guest_and_keeps_report(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

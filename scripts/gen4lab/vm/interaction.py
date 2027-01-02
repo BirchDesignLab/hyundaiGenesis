@@ -110,6 +110,58 @@ def key_sample(folder, stream, code, name, ref):
     raise RuntimeError("unconfirmed panel destination " + name)
 
 
+def navigation_controls(raw):
+    """G45 house, plus and minus strokes against their own button faces.
+
+    Use green contrast in RGB565 so the first dim frame counts at night.
+    """
+    if len(raw) != panel.SIZE:
+        return False
+
+    def green(x, y):
+        offset = (800*y+x)*2
+        return ((raw[offset+1] & 7) << 3) | (raw[offset] >> 5)
+
+    ink = [(38, 20), (32, 28), (32, 37), (38, 205), (30, 214),
+           (46, 214), (38, 221), (30, 336), (46, 336)]
+    face = [(38, 42), (26, 24), (30, 205), (46, 221), (38, 326), (38, 345)]
+    return min(green(*p) for p in ink) >= max(green(*p) for p in face) + 8
+
+
+def map_launch(folder, stream, ref, result):
+    key_sample(folder, stream, live.MAP, "Map", ref)
+    time.sleep(.25)
+    before = snapshot(folder)
+    area = next(box for name, _, _, box in STEPS if name == "Map")
+    if not before or target(before, area) != ref or navigation_controls(before):
+        raise RuntimeError("missing split map")
+    preview = response.region(before, (0, 0, 396, 395))
+    display = folder / "display.tsv"
+    start = len(display.read_bytes())
+    stream.write(live.touch(live.DOWN, 111, 210))
+    try:
+        time.sleep(.07)
+    finally:
+        released = time.perf_counter()
+        stream.write(live.touch(live.UP, 111, 210))
+    while time.perf_counter() - released < 4:
+        raw = snapshot(folder)
+        elapsed = round((time.perf_counter()-released)*1000, 1)
+        if raw and navigation_controls(raw):
+            result["controlsMs"] = elapsed
+            break
+        if raw and "previewMs" not in result and response.region(raw, (202, 57, 598, 452)) == preview:
+            result["previewMs"] = elapsed
+        time.sleep(.004)
+    else:
+        raise RuntimeError("no full-screen G45 controls")
+    time.sleep(.6)
+    result["blackouts"] = display.read_bytes()[start:].count(b"\t0\n")
+    result["backMs"] = key_sample(folder, stream, live.BACK, "Map", ref)["elapsedMs"]
+    if result["blackouts"] or "previewMs" not in result:
+        raise RuntimeError("interrupted navigation handoff")
+
+
 def opening_frame(raw, reference):
     # Validate all pixels except the changing clock. No action is ever
     # queued on a system prompt, blank frame or partially drawn view.
@@ -166,6 +218,9 @@ def exercise(folder, report, rounds):
                 result = key_sample(folder, stream, code, name, refs[name])
                 report["keys"].append(dict(round=i+1, **result))
         report["keyMedianMs"] = median(row["elapsedMs"] for row in report["keys"])
+        # Keep the extra round trip out of the historical key medians.
+        report["mapLaunch"] = {}
+        map_launch(folder, stream, refs["Map"], report["mapLaunch"])
     report["complete"] = True
 
 

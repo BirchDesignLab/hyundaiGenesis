@@ -70,9 +70,39 @@ static int ready(void) {
 }
 
 #include "arrival.h"
+#include "navigation.h"
 extern int access(const char *, int);
 static int (*stock_post)(void *,const void *);
 static Pixel original[PIXELS], background[PIXELS];
+static const Pixel *front;
+
+/* A synchronous virtual framebuffer can keep the launcher's presentation
+ * until there is something to scan out. Never delay a call to the compositor
+ * or erase a real window. This path is installed only for Birch. */
+struct Time { long sec, ns; };
+extern int clock_gettime(int,struct Time *);
+static int map_post(void *screen,const void *handle) {
+    static unsigned since, skipped;
+    if(navigation_frame_visible(front)) {
+        struct Time t;
+        void *pixels=0;
+        if(!clock_gettime(1,&t)) {
+            unsigned now=(unsigned)t.sec*1000+(unsigned)t.ns/1000000;
+            if(!since) since=now;
+            if(now-since<MAP_GRACE_MS && !generic->lock(generic,handle,3,0,0,800,480,&pixels)) {
+                int wait=navigation_loading(pixels);
+                generic->unlock(generic,handle);
+                if(wait) {
+                    if(!skipped++) __android_log_print(4,"LabDisplay","Map transition");
+                    return 0;
+                }
+            }
+            if(skipped) __android_log_print(4,"LabDisplay","Map release %u ms %u buffers",now-since,skipped);
+        }
+    }
+    since=skipped=0;
+    return stock_post(screen,handle);
+}
 
 /* The software allocator clears simplefb during its first open. Reinstate
  * the opening tile only on an untouched black panel, before the first UI. */
@@ -93,9 +123,9 @@ static int arrival_post(void *screen,const void *handle) {
      * its source immediately, so a partial redraw still sees stock pixels. */
     static int calls, loaded, presented;
     void *pixels=0;
-    if(++calls>96) {
-        ((Screen *)screen)->post=stock_post;
-        return stock_post(screen,handle);
+    if(++calls>96 || navigation_frame_visible(front)) {
+        ((Screen *)screen)->post=map_post;
+        return map_post(screen,handle);
     }
     if(generic->lock(generic,handle,0x33,0,0,800,480,&pixels)) return stock_post(screen,handle);
     int state=pixels ? notice_state(pixels) : 0;
@@ -140,7 +170,7 @@ static int open_device(const Module *module, const char *name, Device **out) {
         Pixel *frame=scanout();
         if(frame) {
             if(arrival && blank(frame)) memcpy(frame,background,BYTES);
-            munmap(frame,BYTES);
+            front=frame;
         }
         stock_post=screen->post;
         screen->post=arrival_post;

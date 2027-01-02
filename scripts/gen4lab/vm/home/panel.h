@@ -17,7 +17,7 @@ static const struct Finish {
 static struct Driver driver;
 static struct Edit draft;
 static int profile_ready, profile_fd=-1, profile_error;
-static int page, drag, drag_band, notice, rotary, interactive;
+static int drag, drag_band, notice, rotary, interactive;
 static int strip_source;
 static struct Trail trail;
 static unsigned glide, hint_time;
@@ -71,9 +71,6 @@ static void display_page(int next) {
     if(page!=next) rotary=0;
     page=next;
     notice=0;
-    pthread_mutex_lock(&mutex);
-    map_visible=next==SPLIT;
-    pthread_mutex_unlock(&mutex);
     LOG("Page %d",page);
 }
 
@@ -428,9 +425,27 @@ static void details(JNIEnv *e,jobject c) {
     }
 }
 
+// Keep the G45 preview at native scale. Its arrow now lands at (400,319),
+// within a pixel of the full map. No scaled roads or cached controls.
+static void navigation_frame(JNIEnv *e,jobject c) {
+    jobject map=swap_global(e,0,0,&preview);
+    RULE(0,0,800,480,GLASS(116));
+    blit(e,c,trim,416,0,88,64,18,0);
+    BOOK("Navigation",400,39,27,PAPER);
+    LABEL(clock_text,710,42,23,PAPER);
+    // The virtual display recognizes only this inset double rule.
+    unsigned edge=night ? 0xffceaa73 : 0xffffcf8c;
+    RULE(199,54,402,401,edge);
+    RULE(200,55,400,399,GLASS(255));
+    if(map) VOID(c,"drawBitmap","(" BITMAP "FF" PAINT ")V",map,202.0,57.0,0);
+    else LABEL("Opening navigation",400,255,24,PAPER);
+}
+
 void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     methods(e,c);
     pthread_mutex_lock(&mutex);
+    // Preview updates may invalidate the left pane only while it is there.
+    map_visible=page==SPLIT && !opening_map;
     display_light=lighting;
     pthread_mutex_unlock(&mutex);
     night=dark(display_light);
@@ -454,6 +469,10 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
         bottom=J(GetIntField,src,bottom_id);
     }
     blit(e,c,landscape,0,0,800,480,0,0);
+    if(opening_map) {
+        navigation_frame(e,c);
+        return;
+    }
     if(page==SPLIT && r<=MAP_WIDTH && bottom<=DOCK && !profile_error) {
         static int clipped;
         split_view(e,c,height);
@@ -466,6 +485,10 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
         return;
     }
     if (page!=SCENIC && page!=SPLIT) RULE(0,0,800,DOCK,GLASS(page==TUNER ? 218 : 202));
+    if(page==TUNER && top>=308 && bottom<=373) {
+        radio_bar(e,c);
+        return;
+    }
     if (height==480 && top>=390 && bottom<=DOCK && page!=SPLIT) {
         motion(e,view,c);
         return;
@@ -473,7 +496,10 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     if (height==480) header(e,c);
     switch(page) {
         case SCENIC: watch(e,c); now_playing(e,c); break;
-        case SPLIT: split_view(e,c,height); map_audio(e,c); break;
+        case SPLIT:
+            if(l<=MAP_WIDTH) split_view(e,c,height);
+            map_audio(e,c);
+            break;
         case MENU: case APPS: menu(e,c); break;
         case SOUND_PAGE: case DISPLAY_PAGE: case LINKS_PAGE: case SYSTEM_PAGE: settings_page(e,c); break;
         case CABIN: climate_page(e,c); break;
@@ -492,7 +518,7 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
         RULE(0,0,800,68,GLASS(255));
         LABEL("Unable to save preferences",400,44,24,PAPER);
     }
-    dock(e,c,-1);
+    if(bottom>DOCK) dock(e,c,-1);
     static int last_light=-1;
     if(height==480 && !l && !top && r==800 && bottom==480 && last_light!=night) {
         LOG("Light drawn %s",night ? "night" : "day");
@@ -502,7 +528,7 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     if(first) { first=0; LOG("Startup drawn %u",uptime()); }
 }
 
-static void open_app(JNIEnv *e, jobject ctx, const char *pkg, const char *activity, const char *action) {
+static int open_app(JNIEnv *e, jobject ctx, const char *pkg, const char *activity, const char *action) {
     jobject intent = intent_for(e, pkg, activity, action ? action : "android.intent.action.MAIN");
     if (!action) CALL(intent, "addCategory", "(" STRING ")" INTENT, STR("android.intent.category.LAUNCHER"));
     /* NEW_TASK and NO_ANIMATION. Keep normal task history in Android. */
@@ -511,9 +537,42 @@ static void open_app(JNIEnv *e, jobject ctx, const char *pkg, const char *activi
     if ((*e)->ExceptionCheck(e)) {
         (*e)->ExceptionClear(e);
         LOG("Unavailable app %s",activity);
-    } else VOID(ctx, "overridePendingTransition", "(II)V", 0, 0);
+        return 0;
+    }
+    VOID(ctx, "overridePendingTransition", "(II)V", 0, 0);
+    return 1;
 }
 
+void Java_lab_Panel_run(JNIEnv *e,jobject view) {
+    if(!opening_map || !panel || !J(IsSameObject,view,panel)) return;
+    if(opening_map==MAP_QUEUED) {
+        opening_map=MAP_OPENING;
+        jobject ctx=CALL(view,"getContext","()Landroid/content/Context;");
+        // onPause cancels this callback. Recover control if Android
+        // accepts the intent but never takes over the window.
+        if(open_app(e,ctx,NAV,NAV ".NaviApp",0) &&
+           J(CallBooleanMethod,view,method(e,view,"postDelayed","(" RUNNABLE "J)Z"),view,(jlong)1500))
+            return;
+    }
+    opening_map=MAP_IDLE;
+    update(e,view);
+}
+
+/* When FM/AM is already active the E543 receiver would synchronously
+ * write lastmode twice around the same service request.
+ * The service owns its own save, audio focus, route and widget update.
+ * Use the receiver for power-up, changing sources and specific channels. */
+static int switch_band(JNIEnv *e,jobject ctx,int fm) {
+    jobject request=intent_for(e,RADIO,RADIO ".RadioAppService",0);
+    CALL(request,"putExtra","(" STRING "I)" INTENT,STR("wakeupreason"),2);
+    CALL(request,"putExtra","(" STRING "I)" INTENT,STR("wakeupmode"),fm ? 354 : 356);
+    CALL(request,"putExtra","(" STRING "I)" INTENT,STR("wakeupoption"),2);
+    CALL(request,"putExtra","(" STRING "I)" INTENT,STR("wakeupfrequency"),-1);
+    jobject result=CALL(ctx,"startService","(" INTENT ")Landroid/content/ComponentName;",request);
+    if(!(*e)->ExceptionCheck(e)) return result!=0;
+    (*e)->ExceptionClear(e);
+    return 0;
+}
 
 /* The same frequency request consumed by the standard NA radio app.
  * A release sends one channel. The readout thereafter comes exclusively
@@ -522,8 +581,13 @@ static void tune(JNIEnv *e, jobject ctx, int band, int f) {
     int fm=band==FM;
     // -1 asks for the band's last station. Option 2 leaves the UI in Birch.
     if (f!=-1 && (f<dial_value(fm,TUNE_LEFT) || f>dial_value(fm,TUNE_RIGHT))) return;
+    int warm=warm_band(&audio,band,f);
     if(!begin_source(&audio,band,f)) return;
     deadline(e);
+    if(warm && switch_band(e,ctx,fm)) {
+        LOG("Tune requested %s -1 service",fm ? "FM" : "AM");
+        return;
+    }
     jobject intent=intent_for(e,RADIO,RADIO ".NaRadioBroadcastReceiver",
                               "android.intent.action.VIT_NOTI_AV_RADIO_SET_FREQUENCY");
     CALL(intent,"putExtra","(" STRING "I)" INTENT,STR("Value1"),fm ? 1 : 2);
@@ -678,7 +742,15 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
             driver.carplay=hit==PIN_PHONE;
             save_driver();
             break;
-        case FULL_MAP: open_app(e,ctx,NAV,NAV ".NaviApp",0); break;
+        case FULL_MAP:
+            // Submit the new composition before Android opens the G45 task.
+            if(!opening_map) {
+                opening_map=MAP_QUEUED;
+                update(e,panel);
+                if(!J(CallBooleanMethod,panel,method(e,panel,"post","(" RUNNABLE ")Z"),panel))
+                    Java_lab_Panel_run(e,panel);
+            }
+            break;
         case MAP_FM: case MAP_AM:
             tune(e,ctx,hit==MAP_FM ? FM : AM,-1);
             break;
@@ -724,6 +796,7 @@ void ACT(onBackPressed)(JNIEnv *e, jobject activity) {
 }
 
 jboolean Java_lab_Panel_onTouchEvent(JNIEnv *e, jobject view, jobject motion) {
+    if(opening_map) return JNI_TRUE;
     int action=INT(motion,"getAction","()I");
     int x=J(CallFloatMethod,motion,method(e,motion,"getX","()F"));
     int y=J(CallFloatMethod,motion,method(e,motion,"getY","()F"))+480-INT(view,"getHeight","()I");
@@ -766,6 +839,12 @@ jboolean Java_lab_Panel_onTouchEvent(JNIEnv *e, jobject view, jobject motion) {
         if(action==0 && hit>=HOME_KEY && hit<=MENU_KEY && INT(view,"getHeight","()I")==480) {
             int slot=hit-HOME_KEY;
             VOID(view,"invalidate","(IIII)V",slot*800/6,DOCK,(slot+1)*800/6,480);
+        } else if(action==0 && page==TUNER && (hit==FM_KEY || hit==AM_KEY) && INT(view,"getHeight","()I")==480) {
+            int left=hit==FM_KEY ? 25 : 194;
+            VOID(view,"invalidate","(IIII)V",left,308,left+(hit==FM_KEY ? 155 : 158),373);
+        } else if((page==SPLIT && (hit==MAP_FM || hit==MAP_AM)) ||
+                  (page==TUNER && (hit==FM_KEY || hit==AM_KEY))) {
+            update_radio(e,view);
         } else update(e,view);
     }
     return JNI_TRUE;

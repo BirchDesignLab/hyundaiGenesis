@@ -56,6 +56,43 @@ The navigation app supplies a **396 × 395** preview. The [audio panel](../scrip
 
 The [map callback](../scripts/gen4lab/vm/home/home.c) retains the latest preview off screen. On Map it invalidates the preview rectangle. The [renderer](../scripts/gen4lab/vm/home/panel.h) checks the actual Canvas clip before taking a shortcut, since Android may combine a map update with a button press or a lighting change. A preview-only redraw covers 156,420 of 384,000 pixels, **59% less area**. This measures requested drawing area. Frame rate and CPU savings remain unmeasured.
 
+### Opening the full map
+
+Tap the preview or choose **Menu → Apps → Navigation**. Birch centers the last full-resolution G45 preview with the vehicle arrow at (400, 319). The [launcher](../scripts/gen4lab/vm/home/panel.h) queues the Android launch on the UI thread. The [virtual display](../scripts/gen4lab/vm/gralloc.c) keeps that frame on the panel during the initial clears and loading ring. The first real window goes straight through. Back restores the page you came from.
+
+This works only on the Birch virtual board. The [display checks](../scripts/gen4lab/vm/navigation.h) require an intact outgoing border and dark inset. An incoming surface must be empty or contain only the small neutral ring at the center. Even a pixel outside the ring passes the frame through. A failed read or a post at least 1.1 seconds after the first skipped buffer also passes through. The compositor keeps running. There is no extra screenshot buffer or filter in the desktop viewer.
+
+Four launches at `5f006dc` went black for 543, 423, 277 and 364 ms. With the change we opened G45 twice by day, twice by night and once through Apps on each of two boots. All ten returned to Birch with zero recorded blackouts. On the eight launches from Map, all 156,420 preview pixels matched the preceding split view. Median time to center the map was **28 ms** after release. The first G45 controls took **442–759 ms**. This preserves the picture while the Android activity starts. [V]
+
+The [parked test](#repeat-the-comparison) now ends with a full-map round trip. In `interaction.json`, `mapLaunch.previewMs` measures release to an exact match of all 396 × 395 parked map pixels in their new position. `controlsMs` measures release to the first G45 house and zoom buttons, including a dim first frame. `blackouts` counts transitions to black in `display.tsv`. Back must restore the split Map reference. The optional `observed.birchMapHandoffs` in `report.json` records guest hold times and buffer counts from the serial log. Those times exclude the work before the first empty frame.
+
+### Faster band changes
+
+The [initial control tests](#control-timings) differed by 17 ms. Both builds dispatched the same tuning broadcast and logged 39 state updates for 13 requests. The E543 receiver updated its last mode twice around service startup. Then the service saved state again. A test of [both paths](../scripts/gen4lab/vm/home/panel.h) on one boot showed three updates per broadcast and one per direct request. The original pair alone cannot attribute its difference to a design change.
+
+For a confirmed, active FM or AM station, switching to the other band now asks the factory radio service for its last station directly. The service still handles audio focus, routing and confirmation. Startup, source changes, specific frequencies and a failed service start use the original receiver. [Eligibility checks](../scripts/gen4lab/vm/home/signals.h) exclude pending requests, faults and interruptions. Both dials show a tentative value in amber until the widget reports a valid station. The split map keeps its controls in place while tuning.
+
+| Median from release, same E543 boot | Broadcast | Direct service |
+|---|---:|---:|
+| Radio → service callback | 49.4 ms | 10.7 ms |
+| Radio → matching station report | 171.8 ms | 126.9 ms |
+| **Radio → confirmed pixels** | **204.9 ms** | **152.5 ms** |
+| Map → service callback | 45.1 ms | 10.1 ms |
+| Map → matching station report | 167.8 ms | 127.7 ms |
+| **Map → confirmed pixels** | **189.7 ms** | **154.1 ms** |
+
+One temporary instrumented build alternated AM → FM pairs in broadcast, direct, direct, broadcast order. Each path had 16 switches in Radio and eight in Map. All 48 reached the requested station. Times start at the virtual touch port and end at serial receipt or the first matching scanout. The regular Windows control test below also includes transfer to the viewer. The board simulates the tuner and has no audio output. [V]
+
+Two follow-up runs kept the direct path and clipped redraws. Each confirmed all 24 switches. A station update on Map can now redraw just the right pane. Repeated reports of the same station leave the display alone. [V]
+
+| Release to display | Forest, stock roads | Walnut, edited roads |
+|---|---:|---:|
+| Radio dial response, median | 34 ms | 33 ms |
+| Radio confirmed, median | 144 ms | 153 ms |
+| Map dial response, median | 35 ms | 38 ms |
+| Map confirmed, median | 135 ms | 143 ms |
+| Slowest confirmed switch | 279 ms | 270 ms |
+
 ### Drive checks
 
 Stock and edited 495 m trips each reached three checkpoints in order, delivered 64 fixes in Drive with none missed, peaked at 46.8 km/h and returned to Park. Each kept one Android system server and one navigation start. Neither recorded a launcher exit or volume exception. The unattended stock run used ordinary Birch with AV off. It saved all eight scheduled frames and confirmed a day → night → day cycle in both G45 and Birch. The report records `birchLightListener`, `birchLightDraws` and `birchMapClipped`. [V]
@@ -66,9 +103,24 @@ All 90 captured PNGs matched the raw edited-trip frames. A local walkthrough che
 
 ### Control timings
 
+Two [standard runs](#repeat-the-comparison) with the faster radio path matched all 90 destinations each, then launched G45 and returned to Map. The first missed one Media and one Walnut press highlight inside the 70 ms sampling window. The repeat captured all 60. The full-map checks are separate from the ten recorded launches above. The table uses Windows wall time from the request to the first matching frame, measured before PNG export. [V]
+
+| Stock maps and temporary profiles | First | Repeat |
+|---|---:|---:|
+| Median of 40 page changes | 39.9 ms | 39.6 ms |
+| Median of 10 finish changes | 40.3 ms | 38.7 ms |
+| Median of 30 button presses | 39.8 ms | 40.6 ms |
+| Median of 10 confirmed band changes | 170.8 ms | 157.6 ms |
+| Centered preview after release | 42.7 ms | 50.4 ms |
+| G45 controls after release | 694.5 ms | 679.9 ms |
+| Blackouts during launch | 0 | 0 |
+| Back to split Map | 335.6 ms | 343.5 ms |
+
+#### Before the radio change
+
 Two parked boots on the same PC used stock maps, factory Dalvik, the parallel boot schedule and temporary profiles. Both recognized Menu from the early knob turn, all 60 press highlights, all 60 touch destinations and all 30 button destinations. Startup times begin at QEMU launch. Touch timings begin on release and key timings begin at the button request. Each stops on a matching screen region. [V]
 
-| E543 workbench | Merged `23132d7` | Forest and Walnut |
+| E543 workbench | Merged `23132d7` | Forest and Walnut `5f006dc` |
 |---|---:|---:|
 | First visible dock | 3.425 s | 3.265 s |
 | First outgoing clock packet | 26.127 s | 25.696 s |

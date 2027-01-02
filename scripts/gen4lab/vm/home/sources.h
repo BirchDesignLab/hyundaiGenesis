@@ -222,6 +222,8 @@ static int audio_event(JNIEnv *e,jobject ctx,jobject msg,const char *name) {
             if(audio.source==BT || audio.source==USB || audio.source==AUX) input=input_for(audio.source);
         }
         LOG("Receiver mode %d source %d",mode,audio.source);
+        // Neither dial changes between a band request and its widget reply.
+        if(radio_band(audio.pending) && (page==TUNER || page==SPLIT)) return 0;
     } else if(!strcmp(name,USB_EJECT)) {
         if(audio.source==USB) reset_tags();
         clear_source(&audio,USB);

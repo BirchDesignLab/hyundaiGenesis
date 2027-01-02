@@ -11,7 +11,7 @@ The [project overview](../README.md) covers the 2016 Genesis sedan with the 8-in
 | How do I run the system on a PC? | [Set up the E543 board](head-unit-vm.md#repeat-locally) · [Open the live panel](head-unit-vm.md#open-the-live-panel) · [Build Birch Home](birch-home.md#try-it) |
 | What does Birch look like? | [Render both finishes with a JDK](../README.md#see-both-finishes) · [Compare day and night](birch-home.md#day-and-night) |
 | What can I do in Birch? | [Choose a page during startup](birch-home.md#first-touch) · [Control audio on Map](birch-home.md#map-and-audio) · [Use the knob and wheel](birch-home.md#keys-and-motion) · [Try a call or source change](birch-home.md#try-an-interruption) |
-| How fast is it? | [Current controls](birch-home.md#control-timings) · [Boot schedules](birch-home.md#cold-start) · [Artwork size](birch-home.md#smaller-artwork) · [Repeat the test](birch-home.md#repeat-the-comparison) |
+| How fast is it? | [Full-screen map](birch-home.md#opening-the-full-map) · [Band changes](birch-home.md#faster-band-changes) · [Control timings](birch-home.md#control-timings) · [Boot schedules](birch-home.md#cold-start) · [Artwork size](birch-home.md#smaller-artwork) · [Repeat the test](birch-home.md#repeat-the-comparison) |
 | How do the map tools fit together? | [Offline studio](studio.md) · [Roads, names and areas](map-features.md) · [ARM renderer](renderer-emulation.md) · [Four palettes in G45](head-unit-vm.md#four-palette-test) |
 | What has been tested over time? | [Factory Home drive](head-unit-vm.md#long-drive-with-fm) · [Android restart and stall](head-unit-vm.md#traced-stock-failure) · [Session log](../LOG.md) |
 

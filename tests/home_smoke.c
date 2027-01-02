@@ -7,6 +7,7 @@
 #include "../scripts/gen4lab/vm/home/interaction.h"
 #include "../scripts/gen4lab/vm/buttons.h"
 #include "../scripts/gen4lab/vm/arrival.h"
+#include "../scripts/gen4lab/vm/navigation.h"
 
 static void check_profile(void) {
     unsigned char data[RECORD_SIZE];
@@ -174,21 +175,32 @@ static int hit(int page,int x,int y,int on_air,int connected) {
 static void check_map_audio(void) {
     struct Receiver r={0};
     assert(strip_mode(&r)==SILENT);
+    assert(!warm_band(&r,FM,-1));
     assert(strip_key(SILENT,463,350)==MAP_FM);
     assert(strip_key(SILENT,598,350)==MAP_AM);
     assert(strip_key(SILENT,732,350)==MEDIA_KEY);
     assert(begin_source(&r,FM,-1) && strip_mode(&r)==WAITING);
     receiver_power(&r,1);
     assert(source_report(&r,FM,987) && strip_mode(&r)==BROADCAST);
+    assert(warm_band(&r,AM,-1) && !warm_band(&r,AM,1010) && !warm_band(&r,FM,-1));
+    assert(!warm_band(&r,BT,-1));
+    interrupt_audio(&r,1,0);
+    assert(!warm_band(&r,AM,-1));
+    interrupt_audio(&r,0,1);
+    assert(!warm_band(&r,AM,-1));
+    interrupt_audio(&r,0,0);
     assert(strip_key(BROADCAST,448,350)==MAP_SEEK_BACK);
     assert(strip_key(BROADCAST,548,350)==MAP_FM);
     assert(strip_key(BROADCAST,648,350)==MAP_AM);
     assert(strip_key(BROADCAST,748,350)==MAP_SEEK_FORWARD);
     assert(begin_source(&r,FM,1001) && strip_mode(&r)==BROADCAST);
+    assert(!warm_band(&r,AM,-1));
     assert(dial_preview(&r)==1001 && step_from(&r)==1001);
     assert(begin_source(&r,AM,-1) && strip_mode(&r)==WAITING);
+    assert(!dial_preview(&r) && strip_key(strip_mode(&r),448,350)==IDLE);
     assert(!source_report(&r,FM,1001) && strip_mode(&r)==WAITING);
     assert(source_report(&r,AM,1010) && strip_mode(&r)==BROADCAST);
+    assert(warm_band(&r,FM,-1));
     assert(!interrupt_audio(&r,1,0) && strip_mode(&r)==INTERRUPTED);
     r=stereo();
     assert(strip_mode(&r)==TRACK);
@@ -281,6 +293,39 @@ static void check_interactions(void) {
     assert(!stereo_link(&r,2) && !stereo_link(&r,0));
 }
 
+static void check_navigation(void) {
+    static Pixel frame[PIXELS];
+    assert(!navigation_frame_visible(0) && !navigation_frame_visible(frame));
+    assert(navigation_loading(frame) && !navigation_loading(0));
+    // An icon, message or even one non-black pixel outside the spinner
+    // region must always pass. Model a broken ring with four cutouts.
+    int count=0;
+    for(int y=-40;y<=40;y++) for(int x=-40;x<=40;x++) {
+        int rr=x*x+y*y;
+        if(rr>30*30 && rr<38*38 && x && y) {
+            frame[(240+y)*800+400+x]=0x7bef;
+            count++;
+        }
+    }
+    assert(count>1400 && navigation_loading(frame));
+    frame[240*800+434]=0x07e0;
+    assert(!navigation_loading(frame));
+    frame[240*800+434]=0x7bef;
+    frame[80*800+144]=1;
+    assert(!navigation_loading(frame));
+    for(int mode=0;mode<2;mode++) {
+        Pixel edge=mode ? 0xcd4e : 0xfe71;
+        for(int x=199;x<=600;x++) frame[54*800+x]=frame[454*800+x]=edge;
+        for(int y=54;y<=454;y++) frame[y*800+199]=frame[y*800+600]=edge;
+        assert(navigation_frame_visible(frame));
+        frame[55*800+358]=1;
+        assert(!navigation_frame_visible(frame));
+        frame[55*800+358]=0;
+        frame[78*800+600]=0;
+        assert(!navigation_frame_visible(frame));
+    }
+}
+
 static void check_arrival(void) {
     static Pixel frame[PIXELS], backdrop[PIXELS];
     assert(blank(frame) && !notice_state(frame));
@@ -311,6 +356,7 @@ static void check_arrival(void) {
 
 int main(void) {
     check_map_audio();
+    check_navigation();
     check_interactions();
     check_arrival();
     check_profile();

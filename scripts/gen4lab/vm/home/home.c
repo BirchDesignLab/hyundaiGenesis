@@ -63,6 +63,7 @@ static volatile int mutex;
 static jobject preview, panel;
 static int navigation_uid = -1;
 static int map_visible, preview_logged;
+static enum { MAP_IDLE, MAP_QUEUED, MAP_OPENING } opening_map;
 static jobject swap_global(JNIEnv *e, jobject *slot, jobject value, jobject *read) {
     pthread_mutex_lock(&mutex);
     if (slot) {
@@ -149,7 +150,7 @@ static void broadcast(JNIEnv *e, jobject ctx, const char *action) {
 }
 
 static jobject events, paint;
-static int pressed;
+static int page, pressed;
 static int hours, minutes;
 static char date[40], clock_text[12], digits[8];
 static void detach_keys(void);
@@ -178,6 +179,12 @@ static void update(JNIEnv *e, jobject view) {
     if (view) VOID(view, "invalidate", "()V");
 }
 
+static void update_radio(JNIEnv *e, jobject view) {
+    if(view && !opening_map && (page==SPLIT || page==TUNER) && INT(view,"getHeight","()I")==480)
+        VOID(view,"invalidate","(IIII)V",page==SPLIT ? MAP_WIDTH+1 : 0,0,800,DOCK);
+    else update(e,view);
+}
+
 #include "sources.h"
 #include "lighting.h"
 
@@ -186,8 +193,8 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
     jstring action = CALL(intent, "getAction", "()" STRING);
     if (!action) return;
     const char *name = J(GetStringUTFChars, action, 0);
-    int refresh=1;
-    if (!strcmp(name, "radio.widgetupdate")) {
+    int refresh=1, station=!strcmp(name,"radio.widgetupdate");
+    if (station) {
         int source=NONE, frequency=0;
         jstring mode = CALL(intent, "getStringExtra", "(" STRING ")" STRING, STR("radio_mode"));
         if (mode) {
@@ -212,7 +219,10 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
             while (number > maximum && !(number % 10)) number /= 10;
             if (number >= (source == FM ? 875 : 530) && number <= maximum) frequency = number;
         }
-        refresh=source_report(&audio,source,frequency);
+        // The widget can send a second identical report for the same
+        // station. Still process the first reply to a new request.
+        int repeat=is_active(&audio,source) && audio.frequency==frequency && !audio.failed;
+        refresh=source_report(&audio,source,frequency) && !repeat;
         if(refresh) {
             reset_tags();
             LOG("Station %s %d active %d", source == FM ? "FM" : "AM", frequency, audio.enabled);
@@ -229,7 +239,8 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
         LOG("AV disabled");
     } else refresh=audio_event(e,ctx,intent,name);
     J(ReleaseStringUTFChars, action, name);
-    if(refresh) update(e, panel);
+    if(refresh && station) update_radio(e,panel);
+    else if(refresh) update(e, panel);
 }
 
 void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
@@ -278,6 +289,7 @@ static void lifecycle(JNIEnv *e, jobject activity, const char *name) {
 
 void ACT(onResume)(JNIEnv *e, jobject activity) {
     lifecycle(e, activity, "onResume");
+    opening_map=MAP_IDLE;
     read_clock(e);
     /* Returning from a menu with a map already in hand needs the widget,
      * not another navigation startup request. */
@@ -294,6 +306,9 @@ void ACT(onResume)(JNIEnv *e, jobject activity) {
 }
 
 void ACT(onPause)(JNIEnv *e, jobject activity) {
+    if(opening_map && panel)
+        J(CallBooleanMethod,panel,method(e,panel,"removeCallbacks","(" RUNNABLE ")Z"),panel);
+    if(opening_map==MAP_QUEUED) opening_map=MAP_IDLE;
     detach_keys();
     pressed = 0;
     broadcast(e, activity, "com.android.launcher2.WIDGET_DEACTIVATE");
