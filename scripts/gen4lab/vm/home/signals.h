@@ -22,6 +22,10 @@ static int suspended(const struct Receiver *r) { return r->call || r->projection
 static int is_active(const struct Receiver *r, int source) {
     return r->enabled && r->source==source && !r->pending;
 }
+static int warm_band(const struct Receiver *r, int band, int goal) {
+    return goal==-1 && radio_band(band) && radio_band(r->source) && r->source!=band &&
+           is_active(r,r->source) && r->route==r->source && r->frequency && !r->failed && !suspended(r);
+}
 static int can_request(const struct Receiver *r, int source) {
     return !r->call && (source!=BT || r->available) &&
            (!r->projection || (source!=BT && source!=USB));

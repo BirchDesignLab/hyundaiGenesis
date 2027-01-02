@@ -1,8 +1,10 @@
 """Virtual board files for the U.S. E543 system, built only in the private lab."""
 import gzip
+import io
 from pathlib import Path
 import re
 import struct
+import zlib
 
 from . import preferences
 
@@ -74,41 +76,46 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-THEMES = ("Forest", "Walnut", "Emerald")
-ART = tuple(theme + suffix for theme in THEMES
-            for suffix in ("Trim", "Cabin")) + ("Gallery",)
+THEMES = ("Forest", "Walnut")
+# Bytes after inflation. The ARM loader also checks the bitmap stride.
+SHEETS = {"": 800 * 480 * 2, "Night": 800 * 480 * 2, "Trim": 512 * 344 * 4, "Cabin": 720 * 480 * 4}
+ART = {theme + suffix: size for theme in THEMES for suffix, size in SHEETS.items()}
 
 
-def art_size(name):
-    if name == "Gallery":
-        return 720, 132
-    return (700, 400) if name.endswith("Trim") else (800, 480)
+def packed_sheet(path, size):
+    """Bound both the input and output and check the gzip checksum before boot."""
+    if path.resolve() != path or not path.is_file() or not 0 < path.stat().st_size <= size:
+        raise ValueError(f"rebuild the Birch artwork for {path.name}")
+    data = path.read_bytes()
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+            if len(stream.read(size + 1)) != size:
+                raise ValueError(f"invalid bitmap size for {path.name}")
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"invalid Birch artwork for {path.name}") from exc
+    return data
 
 
 def startup_art(folder, profile):
-    """Panel-ready landscapes, early screens and the selected instrument sheets."""
+    """Two early screens, a clock and both packed day/night finishes."""
     theme = THEMES[preferences.checked(profile)[3]]
-    names = {"arrival.565": theme + ("CarPlay.565" if profile[5] else "Media.565"),
-             "notice.565": theme + "Notice.565"}
-    for name in (*THEMES, theme + "Trim", theme + "Cabin"):
-        filename = name + (".565" if name in THEMES else ".rgba")
-        names[filename] = filename
+    names = {"arrival.gz": theme + ("CarPlay.gz" if profile[5] else "Media.gz"),
+             "notice.gz": theme + "Notice.gz"}
     result = []
     for dest, filename in names.items():
         path = folder / filename
-        w, h = art_size(path.stem)
-        size = w * h * (2 if path.suffix == ".565" else 4)
-        if path.resolve() != path or not path.is_file() or path.stat().st_size != size:
-            raise ValueError("rebuild the Birch startup art")
-        result.append(("birch/" + dest, path.read_bytes(), 0o100444))
+        result.append(("birch/" + dest, packed_sheet(path, SHEETS[""]), 0o100444))
     clock = folder / "Clock.alpha"
     if clock.resolve() != clock or not clock.is_file() or clock.stat().st_size != 22 * 14 * 36:
         raise ValueError("rebuild the Birch startup clock")
     result.append(("birch/clock", clock.read_bytes(), 0o100444))
+    for name, size in ART.items():
+        path = folder / (name + ".gz")
+        result.append(("birch/" + path.name, packed_sheet(path, size), 0o100444))
     return result
 
 
-def home_files(listing, apk, library, images, split, profile, demo, folder):
+def home_files(listing, apk, library, split, profile, demo, folder):
     """A boot-local view of /system/app. All other apps point at the read-only mount."""
     names = set()
     for row in listing.splitlines():
@@ -123,19 +130,8 @@ def home_files(listing, apk, library, images, split, profile, demo, folder):
             or not apk.startswith(b"PK\x03\x04") or library[:6] != b"\x7fELF\x01\x01"
             or library[16:20] != b"\x03\0\x28\0"):
         raise ValueError("unexpected E543 apps or VM Home build")
-    if set(images) != set(ART):
-        raise ValueError("rebuild the Birch artwork")
-    for name, data in images.items():
-        size = art_size(name)
-        if (not data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", *size))
-                or len(data) > 1600000):
-            raise ValueError(f"invalid Birch artwork for {name}")
-    # The current finish already travels as raw sheets.
     profile = preferences.checked(profile)
-    active = THEMES[profile[3]]
-    art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART
-           if not name.startswith(active)]
-    art.append(("birch/profile", profile, 0o100444))
+    art = [("birch/profile", profile, 0o100444)]
     art.extend(startup_art(folder, profile))
     if demo:
         art.append(("birch/demo", b"", 0o100444))

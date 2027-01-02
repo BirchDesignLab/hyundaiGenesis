@@ -1,9 +1,9 @@
 """Synthetic VM-only launcher and response checks. No private inputs or JDK."""
 import contextlib
+import gzip
 import io
 import json
 from pathlib import Path
-import struct
 import sys
 import tempfile
 import unittest
@@ -22,6 +22,12 @@ EXE = SO[:16] + b"\x02\0\x28\0"
 
 
 class HomeTests(unittest.TestCase):
+    @staticmethod
+    def artwork(folder):
+        for name, size in board.ART.items():
+            (folder / (name + ".gz")).write_bytes(gzip.compress(bytes(size), compresslevel=1))
+        (folder / "Clock.alpha").write_bytes(bytes(22*14*36))
+
     def test_vm_application_is_a_launcher_and_a_preview_service_only(self):
         manifest = list(axml_dump.nodes(build.manifest()))
         self.assertEqual(manifest[0][2]["package"], "com.android.launcher")
@@ -37,18 +43,14 @@ class HomeTests(unittest.TestCase):
         names = ["Launcher2.apk", "Launcher2.odex"] + [f"T{i}.apk" for i in range(116)]
         listing = "\n".join(f"/{i+12}/100644/0/0/{name}/120/" for i, name in enumerate(names))
         apk = b"PK\x03\x04local"
-        png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
-        images = {name: png + struct.pack(">II", *board.art_size(name)) for name in board.ART}
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         folder = Path(temp.name).resolve()
-        for name in ("ForestMedia.565", "ForestNotice.565", "Emerald.565", "Forest.565", "Walnut.565"):
-            (folder / name).write_bytes(bytes(panel.SIZE))
-        (folder / "ForestTrim.rgba").write_bytes(bytes(700*400*4))
-        (folder / "ForestCabin.rgba").write_bytes(bytes(800*480*4))
-        (folder / "Clock.alpha").write_bytes(bytes(22*14*36))
+        for name in ("ForestMedia.gz", "ForestNotice.gz"):
+            (folder / name).write_bytes(gzip.compress(bytes(panel.SIZE)))
+        self.artwork(folder)
         default = preferences.DEFAULT, False, folder
-        files = board.home_files(listing, apk, SO, images, False, *default)
+        files = board.home_files(listing, apk, SO, False, *default)
         self.assertNotIn("birch/split", [f[0] for f in files])
         self.assertNotIn("birch/demo", [f[0] for f in files])
         self.assertIn(("birch/profile", preferences.DEFAULT, 0o100444), files)
@@ -59,7 +61,7 @@ class HomeTests(unittest.TestCase):
         args = SO, EXE, EXE, EXE, EXE
         options = dict(fstab="dev_mount extsd /mnt/extsd auto /old", touch=EXE, gpu=SO, start="home")
         self.assertNotIn(b"/stockapps", board.additions(*args, **options))
-        personal = listing, apk, SO, images, True, *default
+        personal = listing, apk, SO, True, *default
         archive = board.additions(*args, personal=personal, **options)
         original = board.additions(*args, personal=personal, baseline=True, **options)
         for marker in (b"service labcache ", b"start labbt", b".bluetooth.BluetoothManager", b"sxm.version"):
@@ -72,33 +74,44 @@ class HomeTests(unittest.TestCase):
             self.assertNotIn(b"am broadcast -a android.intent.action.BOOT_COMPLETED", image)
             self.assertNotIn(b"am startservice -n com.mnsoft.navi", image)
         self.assertIn(b"birch/split", archive)
-        self.assertIn(b"birch/ForestTrim.rgba", archive)
+        self.assertIn(b"birch/ForestTrim.gz", archive)
         self.assertNotIn(b"birch/ForestTrim.png", archive)
         self.assertNotIn(b"birch/ForestCabin.png", archive)
-        self.assertNotIn(b"birch/EmeraldCabin.rgba", archive)
-        self.assertIn(b"birch/EmeraldCabin.png", archive)
+        self.assertNotIn(b"birch/Emerald", archive)
+        self.assertIn(b"birch/WalnutCabin.gz", archive)
+        self.assertIn(b"birch/ForestNight.gz", archive)
+        self.assertIn(b"birch/WalnutNight.gz", archive)
         self.assertIn(b"/dev/vport0p7", archive)
         self.assertIn(b"labapps/Birch.apk", archive)
         self.assertLess(archive.index(b"/system/app /stockapps bind"), archive.index(b"/labapps /system/app bind"))
         for bad in (listing.replace("T1.", "../T1."), listing.replace("T1.", "T2."),
                     listing.replace("Launcher2.odex", "other.odex"), listing.replace("T1.apk", "T1.sh")):
             with self.assertRaises(ValueError):
-                board.home_files(bad, apk, SO, images, False, *default)
-        for bad in ({}, dict(images, Gallery=images["ForestCabin"]), dict(images, ForestTrim=b"bad")):
-            with self.assertRaises(ValueError):
-                board.home_files(listing, apk, SO, bad, False, *default)
+                board.home_files(bad, apk, SO, False, *default)
 
     def test_scenic_background_receives_a_map_without_claiming_it_is_visible(self):
-        raw = b"Birch Preview received 396x395\nBirch Finish Forest\nBirch Finish Emerald\n"
+        raw = b"Birch Preview received 396x395\nBirch Finish Forest\nBirch Finish Walnut\n"
         result = gen4_vm.observations(raw, personal_home=True)
         self.assertTrue(result["birchMapReceived"])
         self.assertFalse(result["birchMapDrawn"])
-        self.assertEqual(result["birchFinishes"], ["Forest", "Emerald"])
+        self.assertFalse(result["birchMapClipped"])
+        self.assertEqual(result["birchFinishes"], ["Forest", "Walnut"])
         self.assertFalse(result["birchUiFailure"])
         self.assertFalse(result["birchClimateListener"])
         self.assertFalse(result["birchProfileFailure"])
         result = gen4_vm.observations(b"Birch Climate listener 1\nBirch Profile write failed\n", personal_home=True)
         self.assertTrue(result["birchClimateListener"] and result["birchProfileFailure"])
+
+    def test_light_draws_require_birch_paint_evidence(self):
+        changes = b"Birch Light mode 0 lamps 1 night 1\nOther Light drawn night\n"
+        result = gen4_vm.observations(changes, personal_home=True)
+        self.assertFalse(result["birchLightListener"])
+        self.assertEqual(result["birchLightDraws"], [])
+        result = gen4_vm.observations(
+            b"Birch Light listener 1\nBirch Light drawn day\n" + changes +
+            b"Birch Light drawn night\n\x04\x02Birch\0SystemService\0Light drawn day\0", personal_home=True)
+        self.assertTrue(result["birchLightListener"])
+        self.assertEqual(result["birchLightDraws"], ["day", "night", "day"])
 
     def test_birch_startup_survives_an_interleaved_uart_writer(self):
         start = b"Birch Driver loaded finish=0\n"
@@ -122,9 +135,11 @@ class HomeTests(unittest.TestCase):
         self.assertFalse(gen4_vm.observations(raw, personal_home=True)["homeBound"])
         self.assertFalse(gen4_vm.observations(b"Birch Map drawn 396x395 height 393")["birchMapDrawn"])
         result = gen4_vm.observations(b"Birch Home attached\nBirch Map drawn 396x395 height 480\n"
+                                      b"Birch Map redraw clipped 396x395\n"
                                       b"Birch Station FM 987 active 0\nBirch Station AM 1010 active 1\n",
                                       personal_home=True)
         self.assertTrue(result["homeBound"] and result["birchMapDrawn"])
+        self.assertTrue(result["birchMapClipped"])
         self.assertEqual(result["birchStations"], [("AM", "1010")])
         exit_log = b"Process com.android.launcher (pid 123) has died"
         self.assertEqual(gen4_vm.observations(exit_log)["birchHomeExits"], 0)
@@ -155,27 +170,47 @@ class HomeTests(unittest.TestCase):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 cmd(extra)
 
-    def test_boot_pack_has_three_opaque_scenes_and_one_set_of_raw_instruments(self):
+    def test_build_counts_one_welcome_and_notice_per_boot(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp).resolve()
-            for name in ("EmeraldCarPlay.565", "EmeraldNotice.565", "Emerald.565", "Forest.565", "Walnut.565"):
-                (folder / name).write_bytes(bytes(panel.SIZE))
-            (folder / "EmeraldTrim.rgba").write_bytes(bytes(700*400*4))
-            (folder / "EmeraldCabin.rgba").write_bytes(bytes(800*480*4))
-            packet = preferences.DEFAULT[:3] + bytes([2, 1, 1]) + bytes(6)
+            self.artwork(folder)
+            common = sum(path.stat().st_size for path in folder.iterdir())
+            sizes = {}
+            for theme in board.THEMES:
+                notice = gzip.compress(bytes(panel.SIZE))
+                (folder / (theme + "Notice.gz")).write_bytes(notice)
+                for shortcut in ("Media", "CarPlay"):
+                    n = len(sizes) + 1
+                    welcome = gzip.compress(bytes(range(n)) * (panel.SIZE // n))
+                    (folder / (theme + shortcut + ".gz")).write_bytes(welcome)
+                    sizes[theme, shortcut] = common + len(notice) + len(welcome)
+            self.assertEqual(build.artwork_sizes(folder), sizes)
+            (folder / "WalnutCarPlay.gz").write_bytes(b"truncated")
+            with self.assertRaises(ValueError):
+                build.artwork_sizes(folder)
+
+    def test_boot_pack_selects_only_early_screens_and_validates_every_sheet(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            for name in ("WalnutCarPlay.gz", "WalnutNotice.gz"):
+                (folder / name).write_bytes(gzip.compress(bytes(panel.SIZE)))
+            packet = preferences.DEFAULT[:3] + bytes([1, 1, 1]) + bytes(6)
             with self.assertRaises(ValueError):
                 board.startup_art(folder, packet)
-            (folder / "Clock.alpha").write_bytes(bytes(22*14*36))
+            self.artwork(folder)
             files = board.startup_art(folder, packet)
-            self.assertEqual([path for path, *_ in files], ["birch/arrival.565", "birch/notice.565",
-                             "birch/Forest.565", "birch/Walnut.565", "birch/Emerald.565",
-                             "birch/EmeraldTrim.rgba", "birch/EmeraldCabin.rgba",
-                             "birch/clock"])
+            self.assertEqual([path for path, *_ in files], ["birch/arrival.gz", "birch/notice.gz", "birch/clock",
+                             *("birch/" + name + ".gz" for name in board.ART)])
+            self.assertEqual(sum(board.ART.values()), 7245824)
             with self.assertRaises(ValueError):
                 board.startup_art(folder, preferences.DEFAULT)
-            (folder / "EmeraldTrim.rgba").write_bytes(b"truncated")
-            with self.assertRaises(ValueError):
-                board.startup_art(folder, packet)
+            sheet = folder / "ForestTrim.gz"
+            good = sheet.read_bytes()
+            for bad in (b"bad", good[:-1], good[:-8]+bytes(8), gzip.compress(bytes(100)),
+                        good + gzip.compress(b"x"), gzip.compress(bytes(800 * 480 * 4))):
+                sheet.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    board.startup_art(folder, packet)
 
     def test_startup_distinguishes_phone_service_from_a_stereo_link(self):
         raw = (b"Birch Startup create 31592\nBirch Startup listening 31697\n"
@@ -218,6 +253,48 @@ class HomeTests(unittest.TestCase):
             dict(target="FM", downMs=None, afterReleaseMs=100, totalMs=170),
             dict(target="FM", downMs=31, afterReleaseMs=80, totalMs=150)]})
         self.assertEqual(stats["FM"], dict(observedDown=1, downMs=31, afterReleaseMs=90, totalMs=160))
+
+    def test_map_timer_checks_the_preview_controls_blackouts_and_back(self):
+        raw = bytearray(panel.SIZE)
+        self.assertFalse(interaction.navigation_controls(raw))
+        for x, y in [(38, 20), (32, 28), (32, 37), (38, 205), (30, 214), (46, 214), (38, 221)]:
+            raw[(800*y+x)*2+1] = 2
+        self.assertFalse(interaction.navigation_controls(raw))  # Missing minus.
+        for x in (30, 46):
+            raw[(800*336+x)*2+1] = 2
+        self.assertTrue(interaction.navigation_controls(raw))
+        self.assertFalse(interaction.navigation_controls(raw[:-1]))
+        before, middle = bytearray(panel.SIZE), bytearray(panel.SIZE)
+        before[0] = middle[2*(800*57+202)] = 1
+        ref = interaction.target(before, (407, 68, 786, 390))
+        for blank in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                display = folder / "display.tsv"
+                display.write_bytes(b"1.22\t0\n1.31\t1\n")
+
+                def frames():
+                    yield before
+                    yield middle
+                    if blank:
+                        with display.open("ab") as out:
+                            out.write(b"2.10\t0\n2.21\t1\n")
+                    yield raw
+
+                result = {}
+                check = self.assertRaisesRegex(RuntimeError, "interrupted") if blank else contextlib.nullcontext()
+                with mock.patch.object(interaction, "snapshot", side_effect=frames()), \
+                        mock.patch.object(interaction, "key_sample", return_value={"elapsedMs": 43}), \
+                        mock.patch.object(interaction.time, "sleep"), check:
+                    interaction.map_launch(folder, io.BytesIO(), ref, result)
+                self.assertEqual(result["blackouts"], int(blank))
+                self.assertEqual(result["backMs"], 43)
+                self.assertLessEqual(result["previewMs"], result["controlsMs"])
+
+    def test_only_completed_display_handoffs_count(self):
+        raw = b"LabDisplay Map release 349 ms 11 buffers\nLabDisplay Map transition\n"
+        observed = gen4_vm.observations(raw, personal_home=True)
+        self.assertEqual(observed["birchMapHandoffs"], [{"heldMs": 349, "buffers": 11}])
 
     def test_interaction_failure_stops_guest_and_keeps_report(self):
         with tempfile.TemporaryDirectory() as temp:

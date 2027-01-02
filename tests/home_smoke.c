@@ -7,12 +7,16 @@
 #include "../scripts/gen4lab/vm/home/interaction.h"
 #include "../scripts/gen4lab/vm/buttons.h"
 #include "../scripts/gen4lab/vm/arrival.h"
+#include "../scripts/gen4lab/vm/navigation.h"
 
 static void check_profile(void) {
     unsigned char data[RECORD_SIZE];
-    struct Driver in={2,1,1,{{FM,875},{FM,1079},{AM,530},{AM,1710},{0,0},{FM,987}}},out={0};
+    struct Driver in={1,1,1,{{FM,875},{FM,1079},{AM,530},{AM,1710},{0,0},{FM,987}}},out={0};
     assert(encode_driver(&in,data) && decode_driver(&out,data));
-    assert(out.finish==2 && out.digital && out.carplay);
+    assert(out.finish==1 && out.digital && out.carplay);
+    data[3]=2;
+    assert(!decode_driver(&out,data) && out.finish==1);
+    data[3]=1;
     for(int i=0;i<6;i++) {
         assert(in.favorites[i].band==out.favorites[i].band);
         assert(in.favorites[i].value==out.favorites[i].value);
@@ -168,7 +172,65 @@ static int hit(int page,int x,int y,int on_air,int connected) {
     return target(page,x,y,on_air,connected,0,BT_AUDIO);
 }
 
+static void check_map_audio(void) {
+    struct Receiver r={0};
+    assert(strip_mode(&r)==SILENT);
+    assert(!warm_band(&r,FM,-1));
+    assert(strip_key(SILENT,463,350)==MAP_FM);
+    assert(strip_key(SILENT,598,350)==MAP_AM);
+    assert(strip_key(SILENT,732,350)==MEDIA_KEY);
+    assert(begin_source(&r,FM,-1) && strip_mode(&r)==WAITING);
+    receiver_power(&r,1);
+    assert(source_report(&r,FM,987) && strip_mode(&r)==BROADCAST);
+    assert(warm_band(&r,AM,-1) && !warm_band(&r,AM,1010) && !warm_band(&r,FM,-1));
+    assert(!warm_band(&r,BT,-1));
+    interrupt_audio(&r,1,0);
+    assert(!warm_band(&r,AM,-1));
+    interrupt_audio(&r,0,1);
+    assert(!warm_band(&r,AM,-1));
+    interrupt_audio(&r,0,0);
+    assert(strip_key(BROADCAST,448,350)==MAP_SEEK_BACK);
+    assert(strip_key(BROADCAST,548,350)==MAP_FM);
+    assert(strip_key(BROADCAST,648,350)==MAP_AM);
+    assert(strip_key(BROADCAST,748,350)==MAP_SEEK_FORWARD);
+    assert(begin_source(&r,FM,1001) && strip_mode(&r)==BROADCAST);
+    assert(!warm_band(&r,AM,-1));
+    assert(dial_preview(&r)==1001 && step_from(&r)==1001);
+    assert(begin_source(&r,AM,-1) && strip_mode(&r)==WAITING);
+    assert(!dial_preview(&r) && strip_key(strip_mode(&r),448,350)==IDLE);
+    assert(!source_report(&r,FM,1001) && strip_mode(&r)==WAITING);
+    assert(source_report(&r,AM,1010) && strip_mode(&r)==BROADCAST);
+    assert(warm_band(&r,FM,-1));
+    assert(!interrupt_audio(&r,1,0) && strip_mode(&r)==INTERRUPTED);
+    r=stereo();
+    assert(strip_mode(&r)==TRACK);
+    assert(strip_key(TRACK,464,350)==PREVIOUS);
+    assert(strip_key(TRACK,598,350)==PLAY);
+    assert(strip_key(TRACK,732,350)==NEXT);
+    assert(!interrupt_audio(&r,0,1) && strip_mode(&r)==INTERRUPTED);
+    assert(!interrupt_audio(&r,0,0) && strip_mode(&r)==TRACK);
+    assert(!stereo_link(&r,2) && strip_mode(&r)==SILENT);
+    receiver_mode(&r,USB);
+    assert(strip_mode(&r)==TRACK);
+    clear_source(&r,USB);
+    assert(strip_mode(&r)==SILENT);
+    for(int x=0;x<800;x++) {
+        assert(strip_key(WAITING,x,350)==IDLE && strip_key(INTERRUPTED,x,350)==IDLE);
+        for(int mode=SILENT;mode<=TRACK;mode++) {
+            assert(strip_key(mode,x,AUDIO_TOP-1)==IDLE && strip_key(mode,x,DOCK)==IDLE);
+            assert((strip_key(mode,x,AUDIO_TOP)!=IDLE)==(x>=MAP_WIDTH));
+            assert((strip_key(mode,x,DOCK-1)!=IDLE)==(x>=MAP_WIDTH));
+        }
+        assert(hit(SPLIT,x,233,1,0)==(x<MAP_WIDTH ? FULL_MAP : PLAYING));
+    }
+}
+
 static void check_interactions(void) {
+    for(int lamps=0;lamps<=1;lamps++) {
+        assert(dark((struct Illumination){AUTOMATIC,lamps})==lamps);
+        assert(!dark((struct Illumination){DAYLIGHT,lamps}));
+        assert(dark((struct Illumination){NIGHT,lamps}));
+    }
     struct Trail trail={0};
     visit(&trail,SCENIC,MENU);
     visit(&trail,MENU,SPLIT);
@@ -205,6 +267,10 @@ static void check_interactions(void) {
             int key=target(p,f.x,f.y,0,0,0,0);
             assert(key!=IDLE && f.y+f.h/2<395 && f.x+f.w/2<800);
             if(p==MENU) assert(key==SELECT_FINISH+i);
+            if(p==FINISHES) {
+                const int keys[]={FOREST,WALNUT,ANALOG,DIGITAL,PIN_MEDIA,PIN_PHONE};
+                assert(key==keys[i]);
+            }
             if(p==APPS) assert(key==apps[i]);
             if(p==FAVORITES) assert(key==SLOT1+i);
             if(p>=SOUND_PAGE && p<=SYSTEM_PAGE) assert(key==rows[p-SOUND_PAGE][i]);
@@ -225,6 +291,39 @@ static void check_interactions(void) {
     receiver_power(&r,0);
     assert(!r.pending && !r.recover);
     assert(!stereo_link(&r,2) && !stereo_link(&r,0));
+}
+
+static void check_navigation(void) {
+    static Pixel frame[PIXELS];
+    assert(!navigation_frame_visible(0) && !navigation_frame_visible(frame));
+    assert(navigation_loading(frame) && !navigation_loading(0));
+    // An icon, message or even one non-black pixel outside the spinner
+    // region must always pass. Model a broken ring with four cutouts.
+    int count=0;
+    for(int y=-40;y<=40;y++) for(int x=-40;x<=40;x++) {
+        int rr=x*x+y*y;
+        if(rr>30*30 && rr<38*38 && x && y) {
+            frame[(240+y)*800+400+x]=0x7bef;
+            count++;
+        }
+    }
+    assert(count>1400 && navigation_loading(frame));
+    frame[240*800+434]=0x07e0;
+    assert(!navigation_loading(frame));
+    frame[240*800+434]=0x7bef;
+    frame[80*800+144]=1;
+    assert(!navigation_loading(frame));
+    for(int mode=0;mode<2;mode++) {
+        Pixel edge=mode ? 0xcd4e : 0xfe71;
+        for(int x=199;x<=600;x++) frame[54*800+x]=frame[454*800+x]=edge;
+        for(int y=54;y<=454;y++) frame[y*800+199]=frame[y*800+600]=edge;
+        assert(navigation_frame_visible(frame));
+        frame[55*800+358]=1;
+        assert(!navigation_frame_visible(frame));
+        frame[55*800+358]=0;
+        frame[78*800+600]=0;
+        assert(!navigation_frame_visible(frame));
+    }
 }
 
 static void check_arrival(void) {
@@ -256,6 +355,8 @@ static void check_arrival(void) {
 }
 
 int main(void) {
+    check_map_audio();
+    check_navigation();
     check_interactions();
     check_arrival();
     check_profile();
@@ -270,9 +371,9 @@ int main(void) {
         assert(hit(page,799,480,1,0)==IDLE);
         assert(hit(page,-1,200,1,0)==IDLE);
     }
-    for(int i=0;i<3;i++) {
-        assert(hit(SCENIC,658+i*56,33,0,0)==FOREST+i);
-        assert(hit(FINISHES,133+i*267,155,0,0)==FOREST+i);
+    for(int i=0;i<2;i++) {
+        assert(hit(SCENIC,673+i*81,33,0,0)==FOREST+i);
+        assert(hit(FINISHES,210+i*380,155,0,0)==FOREST+i);
     }
     for(int i=0;i<6;i++) {
         assert(hit(MENU,133+(i%3)*267,141+(i/3)*160,0,0)==SELECT_FINISH+i);

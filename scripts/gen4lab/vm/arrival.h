@@ -29,13 +29,12 @@ static inline void mark_slot(Pixel *frame,int slot) {
             frame[y*800+x]=i==slot ? 0xffb8 : frame[y*800+x0-1];
     }
 }
-static inline int artwork(const char *path, Pixel *out) {
-    int fd=open(path,0);
-    if(fd<0) return 0;
-    int size=read(fd,out,BYTES);
-    close(fd);
-    return size==BYTES;
-}
+#ifdef BIRCH_ART
+#include "home/sheet.h"
+static inline int artwork(const char *path, Pixel *out) { return read_sheet(path,out,BYTES); }
+#else
+static inline int artwork(const char *path, Pixel *out) { (void)path; (void)out; return 0; }
+#endif
 
 /* Read Android's local RTC directly. No clock setters or controller
  * requests. Keep only the small strip behind the changing digits. */

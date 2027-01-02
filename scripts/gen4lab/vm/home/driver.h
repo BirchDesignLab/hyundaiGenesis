@@ -24,7 +24,7 @@ static void move_favorite(struct Edit *draft, int slot) {
     draft->selected=0;
 }
 static int decode_driver(struct Driver *result, const unsigned char *data) {
-    if(data[0]!='B' || data[1]!='H' || data[2]!=1 || data[3]>2 || data[4]>1 || data[5]>1)
+    if(data[0]!='B' || data[1]!='H' || data[2]!=1 || data[3]>1 || data[4]>1 || data[5]>1)
         return 0;
     struct Driver next={data[3], data[4], data[5], {{0,0}}};
     for(int i=0;i<6;i++) {
@@ -38,6 +38,7 @@ static int decode_driver(struct Driver *result, const unsigned char *data) {
     return 1;
 }
 static int encode_driver(const struct Driver *p, unsigned char *out) {
+    if((unsigned)p->finish>1) return 0;
     out[0]='B'; out[1]='H'; out[2]=1;
     out[3]=p->finish; out[4]=p->digital; out[5]=p->carplay;
     for(int i=0;i<6;i++) {

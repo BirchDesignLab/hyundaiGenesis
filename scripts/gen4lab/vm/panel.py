@@ -14,8 +14,8 @@ _GREEN_LO = bytes(lo >> 5 for lo in range(256))
 _GREEN = bytes((value & 63) * 255 // 63 for value in range(256))
 
 
-def ppm(pixels):
-    """Build a binary Tk image using byte tables for the two halves of RGB565."""
+def _rgb(pixels):
+    """Expand a scanout with the same byte tables for the viewer and captures."""
     if len(pixels) != SIZE:
         raise ValueError("expected one complete virtual display frame")
     lo, hi = pixels[0::2], pixels[1::2]
@@ -25,7 +25,11 @@ def ppm(pixels):
     rgb[0::3] = hi.translate(_RED)
     rgb[1::3] = green.to_bytes(WIDTH * HEIGHT, "little").translate(_GREEN)
     rgb[2::3] = lo.translate(_BLUE)
-    return f"P6\n{WIDTH} {HEIGHT}\n255\n".encode("ascii") + rgb
+    return rgb
+
+
+def ppm(pixels):
+    return f"P6\n{WIDTH} {HEIGHT}\n255\n".encode("ascii") + _rgb(pixels)
 
 
 def chunk(tag, data):
@@ -33,17 +37,16 @@ def chunk(tag, data):
 
 
 def png(pixels):
-    if len(pixels) != SIZE:
-        raise ValueError("expected one complete virtual display frame")
+    rgb = memoryview(_rgb(pixels))
+    stride = WIDTH * 3
+    encoder = zlib.compressobj()
     rows = bytearray()
-    for y in range(HEIGHT):
-        rows.append(0)  # PNG scanline filter
-        start = y * WIDTH * 2
-        for (word,) in struct.iter_unpack("<H", pixels[start:start + WIDTH * 2]):
-            rows.extend(((word >> 11) * 255 // 31, (word >> 5 & 63) * 255 // 63, (word & 31) * 255 // 31))
+    for start in range(0, len(rgb), stride):
+        rows.extend(encoder.compress(b"\0" + rgb[start:start + stride]))
+    rows.extend(encoder.flush())
     header = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
-            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+            chunk(b"IDAT", rows) + chunk(b"IEND", b""))
 
 
 def save(log):

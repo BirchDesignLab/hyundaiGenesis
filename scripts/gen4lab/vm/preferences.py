@@ -24,7 +24,9 @@ def checked(packet):
             or packet[4] > 1 or packet[5] > 1
             or any(103 < n < 128 or n > 246 for n in packet[6:])):
         raise ValueError("invalid Birch profile")
-    return packet
+    # Older profiles used slot 2 for Emerald. Fall back to Forest in
+    # memory and leave the file alone until the driver changes a setting.
+    return packet[:3] + b"\0" + packet[4:] if packet[3] == 2 else packet
 
 
 class Profile:

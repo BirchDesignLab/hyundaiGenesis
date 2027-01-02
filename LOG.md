@@ -2,6 +2,25 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-02 · Full-screen navigation and faster FM/AM
+
+- Opened [draft PR #5](https://github.com/BirchDesignLab/hyundaiGenesis/pull/5) from `codex/gen4-birch-drive`. Continue on this PR. Leave packaging for later and the merge to the owner. All measurements use the E543 PC workbench. The car, phone and original card stayed untouched.
+- Reproduced four blackouts of 277–543 ms. The guest was presenting a cleared surface and sometimes the G45 loading ring. [Birch now centers the native preview](docs/birch-home.md#opening-the-full-map) while G45 starts. Ten openings across both finishes, stock and edited roads, day, night and Apps returned to Birch with zero recorded blackouts. The preview centered in a median 28 ms. Actual full-screen controls still took 442–759 ms. [V]
+- Both earlier builds made 39 radio-state updates for 13 requests. The 17 ms difference between those two runs remains unattributed. [One interleaved comparison](docs/birch-home.md#faster-band-changes) measured 48 switches. Asking the running factory service directly cut the Radio median from 205 to 152 ms and Map from 190 to 154 ms. Cold starts and frequency commands retain the broadcast path. The split dial stays in place and shows an amber pending value. Two additional 24-switch runs confirmed every request. [V]
+- Both standard runs matched all 60 touch and 30 key destinations and the extra full-map round trip. The first captured 58 of 60 press highlights and the repeat captured all 60. Band confirmation medians were 171 and 158 ms. [V]
+- One prototype logged a phone-service exception during provisioning. It did not recur in the follow-up tests. Keep investigating long drives, occasional slow switches and the time it takes to open G45. [V]
+- Passed 198 Linux Python tests, 197 on Windows with one platform skip, 12 Node tests and five smoke tests. Replayed the display check against 979 recorded frames. The private side-by-side viewer loaded all 85 captures at both widths.
+
+## 2027-01-02 · Forest and Walnut on the road
+
+- [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) merged as `23132d7`. Continued on the disposable E543 board. The owner liked Forest and Walnut, rejected Emerald and called out the factory lighting change. The car, original card and phone stayed untouched.
+- Redrew both finishes with distinct instrument faces, materials and landmarks. The lodge and viaduct light up at night. [Birch follows E543](docs/birch-home.md#day-and-night) across its own pages, including the wallpaper inside the phone illustration. Verified Automatic, Daylight and Night in the original settings. The early welcome and notice still use day art. A JDK alone can [render the four scenes](README.md#see-both-finishes).
+- Put a working dial, band selection, seek and playback controls beside the [moving preview](docs/birch-home.md#map-and-audio). Android reported a 396 × 395 map clip. Across 29 samples on edited roads the map produced 20 distinct frames and the right side below the header stayed identical. Tested a call interruption with the silent player. Both the ordinary stock and edited Preview drives reached three checkpoints and Park with 64 fixes in Drive, none missed and no launcher exits. [V]
+- Packed both finishes and the selected early screens in 1.87 MiB, down 74.3% for Forest and Media. The [build](scripts/gen4lab/vm/home/build.py) validates all four boot choices and prints sizes. The [PC capture tool](scripts/gen4lab/vm/panel.py) now shares the viewer's RGB conversion. Median PNG encoding fell from 162 to 46 ms across 44 frames. All 90 edited-trip PNGs matched the raw captures. The private walkthrough passed all 44 views at both widths.
+- The [parked comparison](docs/birch-home.md#control-timings) against `23132d7` matched all 60 press highlights and 90 destinations on each build. Page changes measured 40.15 → 40.60 ms, keys 41.10 → 40.35 ms, finishes 38.85 → 40.65 ms and confirmed band changes 191.15 → 207.85 ms. Home focus was 40.55 → 40.49 s in that pair. [V]
+- Passed 196 Linux Python tests, 195 on Windows with one platform skip, all 12 Node tests and five smoke tests.
+- Next, trace the 469 ms blank and the following 45 ms blank on first launch of full G45. Verify longer trips with the new controls. Physical phone readiness and E483 timing remain open.
+
 ## 2027-01-02 · PR #4 documentation and handoff
 
 - Updated the [project overview](README.md), [documentation index](docs/README.md) and [current findings](docs/the-unit.md#current-work-2027-01-02) for [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4). The [paired measurements](docs/birch-home.md#cold-start) describe the E543 PC build at `7d0fa68`. This pass changed documentation only.

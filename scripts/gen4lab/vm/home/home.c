@@ -4,6 +4,7 @@
 #include "controls.h"
 #include "driver.h"
 #include "signals.h"
+#include "interaction.h"
 extern int __android_log_print(int, const char *, const char *, ...);
 extern int access(const char *, int);
 extern int open(const char *, int, ...);
@@ -62,6 +63,7 @@ static volatile int mutex;
 static jobject preview, panel;
 static int navigation_uid = -1;
 static int map_visible, preview_logged;
+static enum { MAP_IDLE, MAP_QUEUED, MAP_OPENING } opening_map;
 static jobject swap_global(JNIEnv *e, jobject *slot, jobject value, jobject *read) {
     pthread_mutex_lock(&mutex);
     if (slot) {
@@ -114,15 +116,17 @@ jboolean Java_lab_Preview_onTransact(JNIEnv *e, jobject self, jint code, jobject
             map = CALL(reader, "createFromParcel", "(Landroid/os/Parcel;)Ljava/lang/Object;", data);
             if (!map || (*e)->ExceptionCheck(e)) return JNI_FALSE;
         }
-        if (map && (INT(map,"getWidth","()I")!=396 || INT(map,"getHeight","()I")!=395))
+        if (map && (INT(map,"getWidth","()I")!=MAP_WIDTH || INT(map,"getHeight","()I")!=DOCK))
             return JNI_FALSE;
         pthread_mutex_lock(&mutex);
-        int visible = map_visible, first = map && !preview_logged;
+        int first = map && !preview_logged;
         if (first) preview_logged = 1;
+        if (preview) J(DeleteGlobalRef,preview);
+        preview = map ? J(NewGlobalRef,map) : 0;
+        jobject view = map_visible && panel ? J(NewLocalRef,panel) : 0;
         pthread_mutex_unlock(&mutex);
         if (first) LOG("Preview received 396x395");
-        jobject view = swap_global(e, &preview, map, visible ? &panel : 0);
-        if (view) VOID(view, "postInvalidate", "()V");
+        if (view) VOID(view, "postInvalidate", "(IIII)V",0,0,MAP_WIDTH,DOCK);
     }
     /* State, boot and motion notifications have no bitmap payload. */
     VOID(reply, "writeNoException", "()V");
@@ -146,7 +150,7 @@ static void broadcast(JNIEnv *e, jobject ctx, const char *action) {
 }
 
 static jobject events, paint;
-static int pressed;
+static int page, pressed;
 static int hours, minutes;
 static char date[40], clock_text[12], digits[8];
 static void detach_keys(void);
@@ -175,15 +179,22 @@ static void update(JNIEnv *e, jobject view) {
     if (view) VOID(view, "invalidate", "()V");
 }
 
+static void update_radio(JNIEnv *e, jobject view) {
+    if(view && !opening_map && (page==SPLIT || page==TUNER) && INT(view,"getHeight","()I")==480)
+        VOID(view,"invalidate","(IIII)V",page==SPLIT ? MAP_WIDTH+1 : 0,0,800,DOCK);
+    else update(e,view);
+}
+
 #include "sources.h"
+#include "lighting.h"
 
 void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject intent) {
     (void)receiver;
     jstring action = CALL(intent, "getAction", "()" STRING);
     if (!action) return;
     const char *name = J(GetStringUTFChars, action, 0);
-    int refresh=1;
-    if (!strcmp(name, "radio.widgetupdate")) {
+    int refresh=1, station=!strcmp(name,"radio.widgetupdate");
+    if (station) {
         int source=NONE, frequency=0;
         jstring mode = CALL(intent, "getStringExtra", "(" STRING ")" STRING, STR("radio_mode"));
         if (mode) {
@@ -208,7 +219,10 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
             while (number > maximum && !(number % 10)) number /= 10;
             if (number >= (source == FM ? 875 : 530) && number <= maximum) frequency = number;
         }
-        refresh=source_report(&audio,source,frequency);
+        // The widget can send a second identical report for the same
+        // station. Still process the first reply to a new request.
+        int repeat=is_active(&audio,source) && audio.frequency==frequency && !audio.failed;
+        refresh=source_report(&audio,source,frequency) && !repeat;
         if(refresh) {
             reset_tags();
             LOG("Station %s %d active %d", source == FM ? "FM" : "AM", frequency, audio.enabled);
@@ -225,7 +239,8 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
         LOG("AV disabled");
     } else refresh=audio_event(e,ctx,intent,name);
     J(ReleaseStringUTFChars, action, name);
-    if(refresh) update(e, panel);
+    if(refresh && station) update_radio(e,panel);
+    else if(refresh) update(e, panel);
 }
 
 void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
@@ -262,6 +277,7 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
                                       STR("android.permission.BLUETOOTH"))==0);
     init_panel(e);
     VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
+    listen_light(e,activity);
     listen_climate(e,activity);
     LOG("Home attached");
 }
@@ -273,6 +289,7 @@ static void lifecycle(JNIEnv *e, jobject activity, const char *name) {
 
 void ACT(onResume)(JNIEnv *e, jobject activity) {
     lifecycle(e, activity, "onResume");
+    opening_map=MAP_IDLE;
     read_clock(e);
     /* Returning from a menu with a map already in hand needs the widget,
      * not another navigation startup request. */
@@ -289,6 +306,9 @@ void ACT(onResume)(JNIEnv *e, jobject activity) {
 }
 
 void ACT(onPause)(JNIEnv *e, jobject activity) {
+    if(opening_map && panel)
+        J(CallBooleanMethod,panel,method(e,panel,"removeCallbacks","(" RUNNABLE ")Z"),panel);
+    if(opening_map==MAP_QUEUED) opening_map=MAP_IDLE;
     detach_keys();
     pressed = 0;
     broadcast(e, activity, "com.android.launcher2.WIDGET_DEACTIVATE");
@@ -297,6 +317,7 @@ void ACT(onPause)(JNIEnv *e, jobject activity) {
 
 void ACT(onDestroy)(JNIEnv *e, jobject activity) {
     detach_keys();
+    stop_light(e);
     stop_climate(e);
     cancel_timeout(e);
     if(timeout) { J(DeleteGlobalRef,timeout); timeout=0; }

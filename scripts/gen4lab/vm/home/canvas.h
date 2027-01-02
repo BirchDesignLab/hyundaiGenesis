@@ -3,7 +3,7 @@
 #define BITMAP "Landroid/graphics/Bitmap;"
 #define BOX "Landroid/graphics/Rect;"
 #define FACE "Landroid/graphics/Typeface;"
-static jobject landscape, trim, cabin, gallery, src, dst, sans, serif;
+static jobject trim, cabin, src, dst, sans, serif;
 static jmethodID draw_part, bounds, typeface, clip_id;
 static jfieldID top_id,bottom_id,left_id,right_id;
 /* Resolve Canvas methods once. No frame timer or per-frame bitmap allocation. */
@@ -61,10 +61,16 @@ static void text(JNIEnv *e, jobject c, const char *s, float x, float y, float si
 #define BOOK(s,x,y,sz,color) text(e,c,s,x,y,sz,color,1,0)
 #define RULE(x,y,w,h,color) rect(e,c,x,y,w,h,color)
 
-static void blit(JNIEnv *e, jobject c, jobject image, int u, int v, int w, int h, int x, int y) {
+static void stretch(JNIEnv *e, jobject c, jobject image, int u, int v, int w, int h,
+                    int x, int y, int width, int height) {
     J(CallVoidMethod, src, bounds, u,v,u+w,v+h);
-    J(CallVoidMethod, dst, bounds, x,y,x+w,y+h);
-    J(CallVoidMethod, c, draw_part, image, src, dst, 0);
+    J(CallVoidMethod, dst, bounds, x,y,x+width,y+height);
+    int dim=night && (image==trim || image==cabin);
+    if(dim) J(CallVoidMethod,paint,color_id,0xdfffffff);
+    J(CallVoidMethod, c, draw_part, image, src, dst, dim ? paint : 0);
+}
+static void blit(JNIEnv *e, jobject c, jobject image, int u, int v, int w, int h, int x, int y) {
+    stretch(e,c,image,u,v,w,h,x,y,w,h);
 }
 
 static jobject resource(JNIEnv *e, const char *type, const char *fn, const char *sig, const char *path) {
@@ -80,8 +86,9 @@ struct BitmapInfo { unsigned width,height,stride; int format; unsigned flags; };
 extern int AndroidBitmap_getInfo(JNIEnv *,jobject,struct BitmapInfo *);
 extern int AndroidBitmap_lockPixels(JNIEnv *,jobject,void **);
 extern int AndroidBitmap_unlockPixels(JNIEnv *,jobject);
+#include "sheet.h"
 
-static jobject sheet(JNIEnv *e, int fd, int w, int h, int opaque) {
+static jobject sheet(JNIEnv *e, const char *path, int w, int h, int opaque) {
     const char *config="Landroid/graphics/Bitmap$Config;";
     jclass cf=CLASS("android/graphics/Bitmap$Config");
     jobject format=J(GetStaticObjectField,cf,J(GetStaticFieldID,cf,opaque ? "RGB_565" : "ARGB_8888",config));
@@ -94,25 +101,17 @@ static jobject sheet(JNIEnv *e, int fd, int w, int h, int opaque) {
     if(!bmp || AndroidBitmap_getInfo(e,bmp,&info) ||
        info.width!=(unsigned)w || info.height!=(unsigned)h || info.stride!=row ||
        info.format!=(opaque ? 4 : 1) || AndroidBitmap_lockPixels(e,bmp,&pixels)) return 0;
-    int length=row*h;
-    int loaded=pixels && read(fd,pixels,length)==length;
+    int loaded=pixels && read_sheet(path,pixels,row*h);
     if(AndroidBitmap_unlockPixels(e,bmp) || !loaded) return 0;
     return J(NewGlobalRef,bmp);
 }
 
-static jobject image(JNIEnv *e, const char *name, const char *suffix) {
+static jobject image(JNIEnv *e, const char *name, const char *suffix, int w, int h) {
     char path[64];
-    int small=!strcmp(suffix,"Trim");
-    snprintf(path,sizeof(path),"/birch/%s%s.%s",name,suffix,*suffix ? "rgba" : "565");
-    int fd=open(path,0);
-    if(fd>=0) {
-        jobject bmp=sheet(e,fd,small ? 700 : 800,small ? 400 : 480,!*suffix);
-        close(fd);
-        if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
-        return bmp;
-    }
-    snprintf(path,sizeof(path),"/birch/%s%s.png",name,suffix);
-    return resource(e,"android/graphics/BitmapFactory","decodeFile","(" STRING ")" BITMAP,path);
+    snprintf(path,sizeof(path),"/birch/%s%s.gz",name,suffix);
+    jobject bmp=sheet(e,path,w,h,!*suffix || !strcmp(suffix,"Night"));
+    if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+    return bmp;
 }
 
 static void drop_image(JNIEnv *e, jobject *obj) {
@@ -123,11 +122,13 @@ static void drop_image(JNIEnv *e, jobject *obj) {
     }
 }
 
-struct Material { jobject art, icons, instruments; };
-static struct Material cache[3];
+struct Material { jobject art, night, icons, instruments; };
+enum { FINISH_COUNT=sizeof(finishes)/sizeof(*finishes) };
+static struct Material cache[FINISH_COUNT], current_material;
 static jobject warmer;
 static void discard(JNIEnv *e, struct Material item) {
     drop_image(e,&item.art);
+    drop_image(e,&item.night);
     drop_image(e,&item.icons);
     drop_image(e,&item.instruments);
 }
@@ -138,20 +139,20 @@ static void release_panel(JNIEnv *e) {
     warmer=0;
     if(connected) J(DeleteGlobalRef,connected);
     connected=0;
-    struct Material old[3];
-    for(int i=0;i<3;i++) { old[i]=cache[i]; cache[i]=(struct Material){0}; }
+    struct Material old[FINISH_COUNT];
+    for(int i=0;i<FINISH_COUNT;i++) { old[i]=cache[i]; cache[i]=(struct Material){0}; }
     pthread_mutex_unlock(&mutex);
-    landscape=trim=cabin=0;
-    for(int i=0;i<3;i++) discard(e,old[i]);
-    drop_image(e,&gallery);
+    current_material=(struct Material){0};
+    trim=cabin=0;
+    for(int i=0;i<FINISH_COUNT;i++) discard(e,old[i]);
     J(DeleteGlobalRef,src);
     J(DeleteGlobalRef,dst);
     J(DeleteGlobalRef,sans);
     J(DeleteGlobalRef,serif);
 }
 
-/* Only the first finish is loaded on the startup path. The other six
- * bitmaps cost at most 6.6 MiB. A racing tap may complete
+/* Only the first finish is loaded on the startup path. Night shares the
+ * instruments and trim with day. A racing tap may complete
  * its own decode. Never publish twice or after the activity is gone. */
 static struct Material material(JNIEnv *e, int i, jobject worker) {
     pthread_mutex_lock(&mutex);
@@ -160,10 +161,11 @@ static struct Material material(JNIEnv *e, int i, jobject worker) {
     pthread_mutex_unlock(&mutex);
     if(!current || item.art) return item;
     const char *name=finishes[i].name;
-    struct Material fresh={image(e,name,""),image(e,name,"Trim"),image(e,name,"Cabin")};
+    struct Material fresh={image(e,name,"",800,480),image(e,name,"Night",800,480),image(e,name,"Trim",512,344),
+                           image(e,name,"Cabin",720,480)};
     if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
     pthread_mutex_lock(&mutex);
-    if(fresh.art && fresh.icons && fresh.instruments && !cache[i].art &&
+    if(fresh.art && fresh.night && fresh.icons && fresh.instruments && !cache[i].art &&
        (!worker || J(IsSameObject,worker,warmer))) {
         cache[i]=fresh;
         fresh=(struct Material){0};
@@ -183,7 +185,7 @@ void Java_lab_Warm_run(JNIEnv *e, jobject worker) {
         jobject ctx=CALL(view,"getContext","()Landroid/content/Context;");
         VOID(ctx,"runOnUiThread","(" RUNNABLE ")V",callback);
     }
-    for(int i=0;i<3;i++) material(e,i,worker);
+    for(int i=0;i<FINISH_COUNT;i++) material(e,i,worker);
     LOG("Finishes warmed");
 }
 static void warm_materials(JNIEnv *e) {
@@ -199,7 +201,7 @@ static void warm_materials(JNIEnv *e) {
 static int load_material(JNIEnv *e, int i) {
     struct Material item=material(e,i,0);
     if(!item.art) { LOG("Incomplete artwork"); return 0; }
-    landscape=item.art;
+    current_material=item;
     trim=item.icons;
     cabin=item.instruments;
     LOG("Finish %s",finishes[i].name);
@@ -213,5 +215,4 @@ static void load_resources(JNIEnv *e) {
                     "/system/fonts/DroidSans.ttf");
     serif = resource(e,"android/graphics/Typeface","createFromFile","(" STRING ")" FACE,
                      "/system/fonts/DroidSerif-Regular.ttf");
-    gallery = image(e,"Gallery","");
 }

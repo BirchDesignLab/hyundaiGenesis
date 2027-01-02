@@ -141,6 +141,9 @@ class Bridge {
                 .callback("onReceive", "V", CONTEXT, INTENT).build(),
             new Bridge("lab.Cabin", "com.hkmc.hvac.HVACListener")
                 .callback("onDatcStatus", "V", type("com.hkmc.hvac.DatcStatus")).build(),
+            new Bridge("lab.Light", "com.hkmc.setup.VideoSetupListener")
+                .callback("onDimChanged", "V", "I")
+                .callback("onIlluminateStatusChanged", "V", "Z").build(),
             new Bridge("lab.Warm", "java.lang.Thread")
                 .callback("run", "V").build(),
             new Bridge("lab.Connected", "java.lang.Object")
@@ -148,9 +151,10 @@ class Bridge {
             new Bridge("lab.Timeout", "java.lang.Object")
                 .callback("run", "V").build(type("java.lang.Runnable")),
             new Bridge("lab.Panel", "android.view.View")
+                .callback("run", "V")
                 .callback("applyKey", "V", "I")
                 .callback("onDraw", "V", type("android.graphics.Canvas"))
-                .callback("onTouchEvent", "Z", type("android.view.MotionEvent")).build());
+                .callback("onTouchEvent", "Z", type("android.view.MotionEvent")).build(type("java.lang.Runnable")));
         DexFileFactory.writeDexFile("classes.dex", new ImmutableDexFile(Opcodes.forApi(10), classes));
         packageHome(Files.readAllBytes(Path.of("classes.dex")), Files.readAllBytes(Path.of("AndroidManifest.xml")));
     }
