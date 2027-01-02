@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_live
 import gen4_vm
 from firmware import axml_dump
-from gen4lab.vm import board, live, panel, preferences, response
+from gen4lab.vm import board, interaction, live, panel, preferences, response
 from gen4lab.vm.home import build
 
 
@@ -78,6 +78,18 @@ class HomeTests(unittest.TestCase):
         result = gen4_vm.observations(b"Birch Climate listener 1\nBirch Profile write failed\n", personal_home=True)
         self.assertTrue(result["birchClimateListener"] and result["birchProfileFailure"])
 
+    def test_birch_startup_survives_an_interleaved_uart_writer(self):
+        start = b"Birch Driver loaded finish=0\n"
+        split = b"Birch\0 micom packet 1\0Climate listener 1\0HVACService Birch\0other packet\0Home attached\0"
+        end = b"Birch Home resumed\n"
+        result = gen4_vm.observations(start + split + end, personal_home=True)
+        self.assertTrue(result["homeBound"] and result["birchClimateListener"])
+        for wrong in (split + end, start + split, end + split + start,
+                      start + b"Birch " + b"x" * 130 + b" Home attached " + end,
+                      start + b"Other Home attached " + end):
+            self.assertFalse(gen4_vm.observations(wrong, personal_home=True)["homeBound"])
+        self.assertFalse(gen4_vm.observations(start + split + end)["homeBound"])
+
     def test_birch_flags_missing_art_and_failed_app_handoffs(self):
         for line in (b"Birch Incomplete artwork", b"Birch Unavailable app com.example.Sound"):
             self.assertTrue(gen4_vm.observations(line, personal_home=True)["birchUiFailure"])
@@ -103,14 +115,44 @@ class HomeTests(unittest.TestCase):
         self.assertIn("--birch", cmd(["--birch", "--unattended", "--drive"]))
         self.assertIn("--drive", cmd(["--measure-home", "home", "grid"]))
         self.assertIn("--birch-reference", cmd(["--birch", "--measure-home", "home", "grid"]))
+        timed = cmd(["--birch", "--measure-controls"])
+        self.assertIn("--birch-reference", timed)
+        self.assertIn("--drive", timed)
         self.assertIn("--birch-demo", cmd(["--birch", "--birch-demo"]))
         self.assertIn("evening", cmd(["--birch", "--birch-profile", "evening"]))
         for extra in (["--birch", "--tour", "1"], ["--birch", "--start", "map"],
                       ["--birch-demo"], ["--birch-profile", "driver"], ["--birch", "--birch-profile", "../outside"],
                       ["--birch", "--birch-demo", "--measure-home", "home", "grid"],
+                      ["--measure-controls"], ["--birch", "--measure-controls", "--birch-profile", "mine"],
+                      ["--birch", "--measure-controls", "--birch-demo"],
+                      ["--birch", "--measure-controls", "--measure-home", "home", "grid"],
+                      ["--birch", "--measure-controls", "--unattended"],
                       ["--measure-home", "home", "grid", "--unattended"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 cmd(extra)
+
+    def test_control_timer_uses_confirmed_digits_and_selection(self):
+        raw = bytearray(panel.SIZE)
+        ref = interaction.target(raw, interaction.STATION)
+        raw[(338 * panel.WIDTH + 102) * 2] = 1  # FM button pressed
+        self.assertEqual(interaction.target(raw, interaction.STATION), ref)
+        raw[(108 * panel.WIDTH + 330) * 2] = 1
+        self.assertNotEqual(interaction.target(raw, interaction.STATION), ref)
+        stats = interaction.summaries({"samples": [
+            dict(target="FM", downMs=None, afterReleaseMs=100, totalMs=170),
+            dict(target="FM", downMs=31, afterReleaseMs=80, totalMs=150)]})
+        self.assertEqual(stats["FM"], dict(observedDown=1, downMs=31, afterReleaseMs=90, totalMs=160))
+
+    def test_interaction_failure_stops_guest_and_keeps_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            process = mock.Mock()
+            process.poll.return_value = 3
+            result = interaction.measure(folder, process)
+            self.assertFalse(result["complete"])
+            self.assertIn("guest stopped", result["error"])
+            self.assertTrue((folder / "stop").exists())
+            self.assertEqual(result, json.loads((folder / "interaction.json").read_text()))
 
     def test_exact_controls_ignore_clock_and_reject_blanks(self):
         with tempfile.TemporaryDirectory() as folder:

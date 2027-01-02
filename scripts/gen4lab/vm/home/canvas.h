@@ -1,5 +1,5 @@
-/* Android Canvas runs on the guest UI thread. Keep one finish resident
- * and reuse two Rects for all the icon blits. */
+/* Android Canvas runs on the guest UI thread. Decode each finish once.
+ * Bitmap references remain valid until the UI releases its resources. */
 #define BITMAP "Landroid/graphics/Bitmap;"
 #define BOX "Landroid/graphics/Rect;"
 #define FACE "Landroid/graphics/Typeface;"
@@ -63,6 +63,7 @@ static void blit(JNIEnv *e, jobject c, jobject image, int u, int v, int w, int h
 static jobject resource(JNIEnv *e, const char *type, const char *fn, const char *sig, const char *path) {
     jclass cls = CLASS(type);
     jobject value = J(CallStaticObjectMethod, cls, J(GetStaticMethodID,cls,fn,sig), STR(path));
+    if((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return 0; }
     return value ? J(NewGlobalRef, value) : 0;
 }
 
@@ -80,10 +81,24 @@ static void drop_image(JNIEnv *e, jobject *obj) {
     }
 }
 
+struct Material { jobject art, icons, instruments; };
+static struct Material cache[3];
+static jobject warmer;
+static void discard(JNIEnv *e, struct Material item) {
+    drop_image(e,&item.art);
+    drop_image(e,&item.icons);
+    drop_image(e,&item.instruments);
+}
+
 static void release_panel(JNIEnv *e) {
-    drop_image(e,&landscape);
-    drop_image(e,&trim);
-    drop_image(e,&cabin);
+    pthread_mutex_lock(&mutex);
+    if(warmer) J(DeleteGlobalRef,warmer);
+    warmer=0;
+    struct Material old[3];
+    for(int i=0;i<3;i++) { old[i]=cache[i]; cache[i]=(struct Material){0}; }
+    pthread_mutex_unlock(&mutex);
+    landscape=trim=cabin=0;
+    for(int i=0;i<3;i++) discard(e,old[i]);
     drop_image(e,&gallery);
     J(DeleteGlobalRef,src);
     J(DeleteGlobalRef,dst);
@@ -91,14 +106,49 @@ static void release_panel(JNIEnv *e) {
     J(DeleteGlobalRef,serif);
 }
 
-static void load_material(JNIEnv *e, const char *name) {
-    drop_image(e,&landscape);
-    drop_image(e,&trim);
-    drop_image(e,&cabin);
-    landscape = image(e,name,"");
-    trim = image(e,name,"Trim");
-    cabin = image(e,name,"Cabin");
-    LOG("Finish %s",name);
+/* Only the first finish is decoded on the startup path. The other six
+ * bitmaps cost at most 8.8 MiB at ARGB_8888. A racing tap may complete
+ * its own decode. Never publish twice or after the activity is gone. */
+static struct Material material(JNIEnv *e, int i, jobject worker) {
+    pthread_mutex_lock(&mutex);
+    struct Material item=cache[i];
+    int current=!worker || J(IsSameObject,worker,warmer);
+    pthread_mutex_unlock(&mutex);
+    if(!current || item.art) return item;
+    const char *name=finishes[i].name;
+    struct Material fresh={image(e,name,""),image(e,name,"Trim"),image(e,name,"Cabin")};
+    if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+    pthread_mutex_lock(&mutex);
+    if(fresh.art && fresh.icons && fresh.instruments && !cache[i].art &&
+       (!worker || J(IsSameObject,worker,warmer))) {
+        cache[i]=fresh;
+        fresh=(struct Material){0};
+    }
+    item=cache[i];
+    pthread_mutex_unlock(&mutex);
+    discard(e,fresh);
+    return item;
+}
+void Java_lab_Warm_run(JNIEnv *e, jobject worker) {
+    for(int i=0;i<3;i++) material(e,i,worker);
+    LOG("Finishes warmed");
+}
+static void warm_materials(JNIEnv *e) {
+    jobject worker=create(e,"lab/Warm");
+    VOID(worker,"setPriority","(I)V",3);
+    pthread_mutex_lock(&mutex);
+    warmer=J(NewGlobalRef,worker);
+    pthread_mutex_unlock(&mutex);
+    VOID(worker,"start","()V");
+}
+static int load_material(JNIEnv *e, int i) {
+    struct Material item=material(e,i,0);
+    if(!item.art) { LOG("Incomplete artwork"); return 0; }
+    landscape=item.art;
+    trim=item.icons;
+    cabin=item.instruments;
+    LOG("Finish %s",finishes[i].name);
+    return 1;
 }
 
 static void load_resources(JNIEnv *e) {

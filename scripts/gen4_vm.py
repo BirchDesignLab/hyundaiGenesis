@@ -32,6 +32,22 @@ def home_bound(log):
                for m in re.compile(r"\bfinishBindingItems\b").finditer(log, start))
 
 
+def birch_startup_message(log, message):
+    """Recognize a split startup line only inside Birch's own lifecycle."""
+    if "Birch " + message in log:
+        return True
+    # Like factory Home, the tag and message can be split by another UART
+    # writer. Require the exact message, a nearby tag, and ordered evidence
+    # from this same launch. Never infer attachment from a preview alone.
+    for match in re.finditer(r"\b" + re.escape(message) + r"\b", log):
+        start = match.start()
+        tag = log.rfind("Birch ", max(0, start - 128), start)
+        if (tag >= 0 and "Birch Driver loaded " in log[max(0, tag - 32768):tag]
+                and "Birch Home resumed" in log[match.end():match.end() + 32768]):
+            return True
+    return False
+
+
 def observations(raw, trip=None, personal_home=False):
     """Record positive observations only. Serial logging can interleave or drop messages."""
     log = stability.serial_text(raw)
@@ -132,13 +148,13 @@ def observations(raw, trip=None, personal_home=False):
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
         "stayHome": "LAB_STAY_HOME" in log,
-        "homeBound": "Birch Home attached" in log if personal_home else home_bound(log),
+        "homeBound": birch_startup_message(log, "Home attached") if personal_home else home_bound(log),
         "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
         "birchMapReceived": "Birch Preview received 396x395" in log,
         "birchUiFailure": "Birch Incomplete artwork" in log or "Birch Unavailable app " in log,
         "birchProfileFailure": bool(re.search(r"Birch Profile (read|write) failed", log)),
-        "birchClimateListener": "Birch Climate listener 1" in log,
+        "birchClimateListener": birch_startup_message(log, "Climate listener 1"),
         "birchFinishes": re.findall(r"Birch Finish (Forest|Walnut|Emerald|Copper|Jade|Glacier)\b", log),
         "birchHomeExits": len(re.findall(r"Process com\.android\.launcher \(pid \d+\) has died", log))
                           if personal_home else 0,

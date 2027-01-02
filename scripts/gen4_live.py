@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel, preferences, replay, response
+from gen4lab.vm import board, host, interaction, live, media, panel, preferences, replay, response
 
 
 def mounted(path):
@@ -37,7 +37,7 @@ def command(args, key):
         cmd.append("--unattended")
     if args.birch:
         cmd.append("--birch")
-        if args.measure_home:
+        if args.measure_home or args.measure_controls:
             cmd.append("--birch-reference")
         if args.birch_profile:
             cmd += ["--birch-profile", args.birch_profile]
@@ -97,7 +97,7 @@ class Window:
         self.tk, self.root, self.folder, self.process = tk, root, folder, process
         self.start = time.monotonic()
         self.pressed = self.raw = self.modified = None
-        self.motion = self.saved = 0
+        self.motion = self.saved = self.last_touch = 0
         self.ended = False
         self.drive = drive
         root.title("Genesis   /   E543 virtual head unit")
@@ -214,7 +214,7 @@ class Window:
         if self.ended or self.raw is None or (op == live.DOWN) != (self.pressed is None):
             return
         now = time.monotonic()
-        if op == live.MOVE and now - self.motion < 0.04:
+        if op == live.MOVE and now - self.motion < 0.018:
             return
         self.motion = now
         self.send(op, max(0, min(panel.WIDTH - 1, event.x)), max(0, min(panel.HEIGHT - 1, event.y)))
@@ -228,6 +228,7 @@ class Window:
             self.enqueue(live.button(op))
 
     def enqueue(self, packet):
+        self.last_touch = time.monotonic()
         with (self.folder / "touch").open("ab", buffering=0) as stream:
             stream.write(packet)
 
@@ -274,12 +275,16 @@ class Window:
             if stamp != self.modified:
                 raw = frame.read_bytes()
                 if self.raw is not None or raw != bytes(panel.SIZE):
-                    self.photo = self.tk.PhotoImage(data=panel.ppm(raw), format="PPM")
-                    self.screen.itemconfigure(self.display, image=self.photo)
-                    self.screen.configure(cursor="hand2")
-                    self.save_button.configure(state="normal")
-                    for b in self.buttons:
-                        b.configure(state="normal")
+                    pixels = panel.ppm(raw)
+                    if self.raw is None:
+                        self.photo = self.tk.PhotoImage(data=pixels, format="PPM")
+                        self.screen.itemconfigure(self.display, image=self.photo)
+                        self.screen.configure(cursor="hand2")
+                        self.save_button.configure(state="normal")
+                        for b in self.buttons:
+                            b.configure(state="normal")
+                    else:
+                        self.photo.configure(data=pixels, format="PPM")
                     self.raw = raw
                 self.modified = stamp
         except (FileNotFoundError, PermissionError):
@@ -297,7 +302,8 @@ class Window:
             self.status.configure(text=info)
         elif time.monotonic() - self.saved > 5:
             self.status.configure(text="Click to tap. Drag to swipe. Radio and AUX are simulated and silent.")
-        self.root.after(12 if self.raw is not None else 100, self.poll)
+        active = time.monotonic() - self.last_touch < .3
+        self.root.after(100 if self.raw is None else 5 if active else 12, self.poll)
 
 
 def parse_args(argv=None):
@@ -317,6 +323,8 @@ def parse_args(argv=None):
                         help="skip Tk, run the selected scenario and wait for its report and exit code")
     parser.add_argument("--measure-home", type=Path, nargs=2, metavar=("HOME", "GRID"),
                         help="time 11 parked menu round trips with private RGB565 reference frames")
+    parser.add_argument("--measure-controls", action="store_true",
+                        help="time twelve Birch actions, including FM, AM and changing finishes")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--trace-binder", action="store_true",
                         help="record guest Binder dispatch metadata in the private session logs")
@@ -329,11 +337,13 @@ def parse_args(argv=None):
         args.seconds = (3600, 1650, 2700, 4000, 5000)[args.tour or 0]
     if args.measure_home and (args.tour or args.unattended):
         parser.error("--measure-home runs its own parked test")
+    if args.measure_controls and (not args.birch or args.measure_home or args.unattended):
+        parser.error("--measure-controls needs its own parked --birch session")
     if args.birch and (args.start != "home" or args.tour):
         parser.error("--birch starts on Home and supports the short drive only")
-    if (args.birch_profile or args.birch_demo) and (not args.birch or args.measure_home):
-        parser.error("profiles and demo require --birch without --measure-home")
-    args.drive = args.drive or bool(args.tour or args.measure_home)
+    if (args.birch_profile or args.birch_demo) and (not args.birch or args.measure_home or args.measure_controls):
+        parser.error("profiles and demo require --birch without timing options")
+    args.drive = args.drive or bool(args.tour or args.measure_home or args.measure_controls)
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
     if (args.drive or args.unattended) and args.start != "home":
@@ -357,7 +367,7 @@ def main():
         except (ValueError, OSError) as exc:
             sys.exit(str(exc))
     cmd = command(args, key)
-    if not (args.unattended or args.measure_home):
+    if not (args.unattended or args.measure_home or args.measure_controls):
         import tkinter as tk
         root = tk.Tk()
     folder.mkdir(mode=0o700)
@@ -373,8 +383,9 @@ def main():
     try:
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
-        if args.measure_home:
-            timing = response.measure(folder, process, refs, args.birch)
+        if args.measure_home or args.measure_controls:
+            timing = (interaction.measure(folder, process) if args.measure_controls else
+                      response.measure(folder, process, refs, args.birch))
             print(json.dumps(timing, indent=2), flush=True)
             result = process.wait()
             return result or (0 if timing["complete"] and (folder / "report.json").is_file() else 3)

@@ -7,10 +7,16 @@
 #define BT_PLAY "android.bluetooth.intent.action.BLUETOOTH_A2DP_SINK_PLAY_STATUS_CHANGED"
 #define AVRCP "com.csr.bluetooth.intent."
 #define AVRCP_TIME AVRCP "action.BLUETOOTH_AVRCP_TIME_UPDATE"
+#define AUX_PKG "com.hkmc.av.app.AvAux.media"
 #define AVMUSIC "com.hkmc.av.app.avmusic"
 #define COMMAND AVMUSIC ".musicservicecommand"
-static int demo, input, now_track, demo_playing=1, requested;
-static struct AudioLink audio_link;
+#define MODE_EVENT "com.hkmc.intent.action.MODE_CHANGED"
+#define HFP_EVENT "android.bluetooth.intent.action.BLUETOOTH_HFP_AUDIO_CHANGED_NOTIFY"
+#define HFP_AUDIO "android.bluetooth.intent.action.BLUETOOTH_HFP_AUDIO_STATUS"
+#define USB_EJECT "com.hkmc.av.app.mediagate.ACTION_USB_EJECT"
+static int demo, input, now_track, demo_usb=1, demo_ready, demo_paused;
+static struct Receiver audio;
+static jobject timeout;
 static struct CabinStatus climate;
 static jobject manager, listener;
 static char title_text[160], performer[160];
@@ -62,28 +68,82 @@ void Java_lab_Cabin_onDatcStatus(JNIEnv *e, jobject self, jobject status) {
     if(view) VOID(view,"postInvalidate","()V");
 }
 
-static void request_source(JNIEnv *e, jobject ctx, int kind) {
-    if(kind==BT_AUDIO && (!audio_link.available || demo)) return;
-    jobject intent=intent_for(e,AVMUSIC,AVMUSIC ".utils.AvMusicReceiver",
-                              "com.hkmc.av.app.mediagate.action.MEDIA_START_ACTION");
-    int mode=kind==BT_AUDIO ? 256 : 322;
-    CALL(intent,"putExtra","(" STRING "I)" INTENT,STR("com.hkmc.av.app.mediagate.MODE_TYPE"),mode);
+#define RUNNABLE "Ljava/lang/Runnable;"
+static void cancel_timeout(JNIEnv *e) {
+    if(timeout && panel)
+        J(CallBooleanMethod,panel,method(e,panel,"removeCallbacks","(" RUNNABLE ")Z"),timeout);
+}
+static void deadline(JNIEnv *e) {
+    if(!timeout) timeout=J(NewGlobalRef,create(e,"lab/Timeout"));
+    else cancel_timeout(e);
+    J(CallBooleanMethod,panel,method(e,panel,"postDelayed","(" RUNNABLE "J)Z"),timeout,(jlong)2700);
+}
+void Java_lab_Timeout_run(JNIEnv *e, jobject self) {
+    if(!audio.pending || !J(IsSameObject,self,timeout)) return;
+    LOG("Source timeout %d",audio.pending);
+    source_timeout(&audio);
+    update(e,panel);
+}
+static void reset_tags(void) { title_text[0]=performer[0]=0; }
+
+static void request_source(JNIEnv *e, jobject ctx, int source) {
+    if(!begin_source(&audio,source,0)) return;
+    deadline(e);
+    if(demo) {
+        LOG("Preview source request %d",source);
+        if(source==USB && !demo_usb) return;
+        reset_tags();
+        receiver_mode(&audio,source);
+        receiver_power(&audio,1);
+        audio.playing=source==USB || (source==BT && !demo_paused);
+        return;
+    }
+    int mode=source==BT ? 256 : source==AUX ? 327 : 322;
+    jobject intent;
+    if(source==AUX)
+        intent=intent_for(e,AUX_PKG,AUX_PKG ".AuxBroadCastReceiver","com.hkmc.intent.action.MEDIA_AUX_SHORTCUT");
+    else {
+        intent=intent_for(e,AVMUSIC,AVMUSIC ".utils.AvMusicReceiver",
+                          "com.hkmc.av.app.mediagate.action.MEDIA_START_ACTION");
+        CALL(intent,"putExtra","(" STRING "I)" INTENT,STR("com.hkmc.av.app.mediagate.MODE_TYPE"),mode);
+    }
     CALL(intent,"putExtra","(" STRING "I)" INTENT,STR("android.ibox.mode.EXTRA_RUNNING_STATE"),2);
     VOID(ctx,"sendBroadcast","(" INTENT ")V",intent);
-    requested=kind+1;
     LOG("Media request %d",mode);
 }
+static void link_changed(JNIEnv *e, jobject ctx, int state) {
+    int had=audio.available;
+    int select=stereo_link(&audio,state);
+    if(had && !audio.available && audio.source==NONE) reset_tags();
+    LOG("Stereo link %d recover %d",state,select);
+    if(select) request_source(e,ctx,BT);
+}
+static void attention(JNIEnv *e, jobject ctx, int call, int projection) {
+    int select=interrupt_audio(&audio,call,projection);
+    LOG("Interruption call %d projection %d recover %d",call,projection,select);
+    if(select) request_source(e,ctx,BT);
+}
 
+static int input_source(int kind) {
+    return kind==AUX_AUDIO ? AUX : kind==USB_AUDIO ? USB : BT;
+}
+static int input_for(int source) {
+    return source==USB ? USB_AUDIO : source==AUX ? AUX_AUDIO : BT_AUDIO;
+}
+static int media_blocked(void) {
+    return audio.call || (audio.projection && input!=AUX_AUDIO);
+}
 static int transports(void) {
-    if(input==BT_AUDIO && demo) return 1;
-    return enabled && ((input==BT_AUDIO && audio_link.available && source==BT) ||
-                       (input==USB_AUDIO && source==USB));
+    if(suspended(&audio)) return 0;
+    return (input==BT_AUDIO && audio.available && is_active(&audio,BT)) ||
+           (input==USB_AUDIO && is_active(&audio,USB));
 }
 static void transport(JNIEnv *e, jobject ctx, int key) {
     if(!transports()) return;
-    if(demo && input==BT_AUDIO) {
-        if(key==PLAY) demo_playing=!demo_playing;
-        else { now_track=(now_track+(key==NEXT ? 1 : 2))%3; demo_playing=1; }
+    if(demo) {
+        if(key==PLAY) audio.playing=!audio.playing;
+        else { now_track=(now_track+(key==NEXT ? 1 : 2))%3; audio.playing=1; }
+        if(input==BT_AUDIO) demo_paused=!audio.playing;
         return;
     }
     jobject command=intent_for(e,0,0,key==PLAY ? COMMAND ".togglepause" :
@@ -115,48 +175,51 @@ static void read_metadata(JNIEnv *e, jobject intent, const char *key, char *dst)
 static int extra_int(JNIEnv *e,jobject msg,const char *key,int fallback) {
     return INT(msg,"getIntExtra","(" STRING "I)I",STR(key),fallback);
 }
-static void audio_event(JNIEnv *e,jobject ctx,jobject msg,const char *name) {
+static int boolean_extra(JNIEnv *e, jobject msg, const char *key, int fallback) {
+    return J(CallBooleanMethod,msg,method(e,msg,"getBooleanExtra","(" STRING "Z)Z"),STR(key),fallback);
+}
+static int audio_event(JNIEnv *e,jobject ctx,jobject msg,const char *name) {
     if(!strcmp(name,DIPO)) {
-        // The shared projection button also signals Android Auto.
-        // Only the Apple service's own connection event qualifies here.
-        if(J(CallBooleanMethod,msg,method(e,msg,"hasExtra","(" STRING ")Z"),STR("dipo_connected")))
-            projection=J(CallBooleanMethod,msg,method(e,msg,"getBooleanExtra","(" STRING "Z)Z"),
-                         STR("dipo_connected"),0) && !extra_int(e,msg,"dipo_error",0);
-        if(extra_int(e,msg,"dipo_error",0)) projection=0;
-        LOG("CarPlay link %d",projection);
+        int active=boolean_extra(e,msg,"dipo_connected",audio.projection);
+        attention(e,ctx,audio.call,active && !extra_int(e,msg,"dipo_error",0));
+    } else if(!strcmp(name,HFP_EVENT)) {
+        attention(e,ctx,boolean_extra(e,msg,HFP_AUDIO,audio.call),audio.projection);
+    } else if(!strcmp(name,MODE_EVENT)) {
+        int mode=extra_int(e,msg,"android.ibox.mode.EXTRA_MODE_TYPE",-1);
+        if(mode==-1) return 0;
+        int old=audio.source;
+        receiver_mode(&audio,mode_source(mode));
+        if(old!=audio.source) {
+            reset_tags();
+            if(audio.source==BT || audio.source==USB || audio.source==AUX) input=input_for(audio.source);
+        }
+        LOG("Receiver mode %d source %d",mode,audio.source);
+    } else if(!strcmp(name,USB_EJECT)) {
+        if(audio.source==USB) reset_tags();
+        clear_source(&audio,USB);
     } else if(!strcmp(name,BT_STATUS "_CHANGED")) {
-        int state=extra_int(e,msg,BT_STATUS,-1);
-        // This generation's sink reports 0 connected, 1 connecting,
-        // 2 disconnected, 3 disconnecting. HFP alone is not media.
-        if(state!=0 && state!=2 && state!=3) return;
-        if(connect_audio(&audio_link,state==0,enabled || projection || demo))
-            request_source(e,ctx,BT_AUDIO);
-        if(!audio_link.available && source==BT) {
-            title_text[0]=performer[0]=0;
-            source=NONE;
-        }
-        if(!audio_link.available && requested==BT_AUDIO+1) requested=0;
+        link_changed(e,ctx,extra_int(e,msg,BT_STATUS,-1));
     } else if(!strcmp(name,BT_PLAY)) {
-        audio_link.playing=audio_link.available &&
-            extra_int(e,msg,"android.bluetooth.intent.BLUETOOTH_A2DP_SINK_PLAY_STATUS",0)==1;
-        if(audio_link.playing) {
-            if(source!=BT) title_text[0]=performer[0]=0;
-            source=BT;
-            requested=0;
-        }
+        return accept_playback(&audio,extra_int(e,msg,"android.bluetooth.intent.BLUETOOTH_A2DP_SINK_PLAY_STATUS",0)==1);
     } else if(!strcmp(name,AVRCP_TIME) || !strcmp(name,AVRCP_TIME "_NOT_SUPPORTED")) {
-        if(!audio_link.available || source!=BT) return;
-        read_metadata(e,msg,AVRCP "BLUETOOTH_AVRCP_SONGTITLE",title_text);
-        read_metadata(e,msg,AVRCP "BLUETOOTH_AVRCP_ARTISTNAME",performer);
+        if(!audio.available || !is_active(&audio,BT)) return 0;
+        char track[160]={0}, artist[160]={0};
+        read_metadata(e,msg,AVRCP "BLUETOOTH_AVRCP_SONGTITLE",track);
+        read_metadata(e,msg,AVRCP "BLUETOOTH_AVRCP_ARTISTNAME",artist);
+        if(!track[0] && !artist[0]) return 0;
+        if(!strcmp(title_text,track) && !strcmp(performer,artist)) return 0;
+        snprintf(title_text,160,"%s",track);
+        snprintf(performer,160,"%s",artist);
     } else if(!strcmp(name,"audio.widgetupdate")) {
         int mode=extra_int(e,msg,"play_mode",-1);
-        if(mode==4 && !audio_link.available) return;
-        if(mode!=4 && mode!=1) return;
+        if(mode!=4 && mode!=1) return 0;
         int next=mode==4 ? BT : USB;
-        if(next!=source) title_text[0]=performer[0]=0;
-        source=next;
-        requested=0;
+        if(!source_report(&audio,next,0)) return 0;
+        int state=extra_int(e,msg,"state",-1);
+        if(state==0 || state==1) audio.playing=state;
+        reset_tags();
         read_metadata(e,msg,"filename",title_text);
         read_metadata(e,msg,"artist_name",performer);
     } else read_clock(e);
+    return 1;
 }

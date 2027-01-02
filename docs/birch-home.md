@@ -18,7 +18,7 @@ Rebuild after changing the manifest, Java bridge or artwork, including when comi
 | On the panel | What to try |
 |---|---|
 | **Home** | Tap a swatch for Forest at sunrise, Walnut at sunset or Emerald under the aurora. Tap the clock to swap analog and digital. The leaf and finish name cycle the scene on any Birch page. |
-| **Media** | Bluetooth audio comes first. Open Bluetooth settings, choose USB audio or AUX, or go straight to CarPlay. With an active music source, tap the record or center control to toggle playback. |
+| **Media** | Opens on the current music input or Bluetooth audio by default. Tap Bluetooth, USB or AUX once to request a change. Tap the record or center control to toggle playback on a supported source. CarPlay has its own connection screen. |
 | **Change the fourth button** | Hold **Media** or **CarPlay** for 700 ms and release. Choose **Dock shortcut**. The same choice lives under **Menu → Personalize**. Both destinations remain in **Menu → Apps**. |
 | **Radio** | Tap FM or AM to power on the virtual receiver. Drag the scale and release to tune, or use the arrows to step one channel. **Tuner** opens the original radio app. |
 | **Radio → Favorites** | Tap an empty slot to save the current frequency. Tap a station to recall it across bands. Hold a slot for 700 ms to replace it. The six slots are separate from factory presets. |
@@ -30,17 +30,54 @@ Rebuild after changing the manifest, Java bridge or artwork, including when comi
 
 **Profiles.** A new profile starts with Forest, the analog clock, Media and six blank slots. The default is `driver`. Add `--birch-profile evening` to keep separate choices. Names start with a lowercase letter and take up to 24 lowercase letters, digits and hyphens. Each change replaces a validated 12-byte record in `private/gen4/arm-lab/profiles/birch-NAME.bin`. The [VM host](../scripts/gen4lab/vm/preferences.py) supplies the record in the boot archive and listens for changes on a separate virtual serial port. The guest has no writable host folder. The record excludes device names, songs, active sources and climate readings. A malformed file stops startup and stays intact.
 
-**Preview.** Add `--birch-demo` for a silent player with sample titles and a cabin set to 72°F and 69°F. The two screens say **Preview**. This mode uses the separate `preview` profile unless you name one explicitly. Ordinary boots wait for real messages from the guest services.
+**Preview.** Add `--birch-demo` for a silent player with sample titles and a cabin set to 72°F and 69°F. Tap **Preview** at the top of Media, Radio or Apple CarPlay to [try an interruption](#try-an-interruption). This mode uses the separate `preview` profile unless you name one explicitly. Ordinary boots wait for real messages from the guest services.
 
 To exercise the map without a window, add `--unattended --seconds 195` to the drive command. The guest then starts on the split map. The runner checks both receipt and drawing of the preview. Interactive sessions can receive it while the clock is visible. The long `--tour` radio checks still require factory Home.
 
-## What we verified in Cabin
+## Try an interruption
+
+Start with `--birch --birch-demo`. The **Audio preview** controls feed the same [source selection logic](../scripts/gen4lab/vm/home/signals.h) as the Android callbacks. They simulate link and player events inside Birch. They do not pair a device, capture audio or place calls.
+
+1. Open **Media**, pause the track, then tap **Preview**. Turn on **Hands-free**, disconnect **Bluetooth**, then choose **Return**. Playback controls should be on hold.
+2. Open **Preview** again. Turn on **CarPlay**, reconnect **Bluetooth** and turn off **Hands-free**. The status should still show projection. Turn off **CarPlay** and return. Bluetooth should be selected again with the track still paused.
+3. Choose **USB**. In **Preview**, disconnect Bluetooth, reconnect it and tap **Late play event**. Check that USB remains active. Remove the drive and request USB again. After 2.7 seconds without confirmation Birch offers a retry. Reinsert the drive and try again.
+4. Select Bluetooth, disconnect it, then tune **Radio → FM**. Reconnect from **Preview** and send the late event again. FM should stay selected. Try several quick steps on the right arrow. Each step advances from the latest request until the receiver catches up.
+
+**What owns the audio.** The factory stack manages pairing, reconnecting the physical link, audio focus, call routing and navigation prompts. Birch listens for stereo Bluetooth (A2DP), hands-free audio, Apple projection, AV power, receiver mode and widget messages. When a previously selected stereo link returns, Birch requests the source once. It defers that request while hands-free audio or projection is active. Choosing another source or turning AV off cancels recovery. It never sends a play command on reconnection. A remote playback notification alone cannot take the screen away from FM, AM, USB or AUX. Actual phone behavior and audible resumption remain unverified.
+
+**One tap.** Opening Media preserves the active source. Its input buttons send a background request to the original receiver. In a normal E543 boot the AUX service confirmed the switch without leaving Birch, even after a USB request. **Factory AUX** is still available. With no music drive the USB request timed out and the previous source was retained. A pending dial uses the last reported station for that band if available, marked **Tuning** until the tuner responds. Only confirmed stations can be saved. [V]
+
+## Response on 2027-01-02
+
+We compared two parked, stock-card sessions on the same PC with the desktop viewer open. Each used the default Forest layout, a separate test profile, a settled reference pass and five rounds of twelve 70 ms taps. The table shows the time **after release** through the first matching panel pixels. [V]
+
+| Action | Samples per build | Cabin at `9b1176e` | Revised build |
+|---|---:|---:|---:|
+| Change between Forest and Emerald | 10 | 298 ms | 38 ms |
+| Navigate within Birch | 40 | 49 ms | 39 ms |
+| Confirm a change between FM and AM | 10 | 220 ms | 219 ms |
+
+The first visible press came at a median of 42 ms for Cabin and 43 ms for the revised build, measured from touch down among the 58 and 60 presses respectively that we saw before release. The revised launcher preloads the other two finishes after loading the chosen one, using up to 8.8 MiB more bitmap memory. A tap now selects cached images. Android can clip the initial dock highlight to one button. The desktop reader checks more frequently during input. These figures measure the combined changes on this VM. They exclude the desktop window's final repaint, audio output and real vehicle hardware.
+
+To repeat the sequence headlessly with temporary settings, run the following after the build. No saved profile or hand-selected reference frames are needed.
+
+```text
+python -I scripts/gen4_live.py "UPDATE" --stock --birch --measure-controls --seconds 275
+```
+
+Inspect the private session's `check-*.png`, `interaction.json` and `report.json`. The [test](../scripts/gen4lab/vm/interaction.py) checks Menu, Apps, Media, Climate, Home, Map, Radio, AM, FM, Home again, Emerald and Forest. It compares the selected dock and a fixed screen region, including the frequency digits for the two band changes. Map measures the layout only. A missing press sample stays null. The release and total times still include that trial. A completed test requires all 60 final matches.
+
+A separate headless rerun matched all 60 targets and saw 59 highlights before release. The medians after release were 39 ms for local navigation, 39 ms for finishes and 205 ms for band changes. Its startup, graphics and audio checks passed. The first attempt had flagged an incomplete startup check because a climate message split a serial log line. The parser now requires a nearby Birch tag and an ordered driver load and Home resume to recognize a split attachment message. [V]
+
+## Cabin at 9b1176e
+
+The following results predate the reconnection logic and new timing test.
 
 **Cold starts.** We saved Emerald, the digital clock, CarPlay, FM 98.7 and AM 1010 on edited roads. On a fresh stock-card boot we saw those choices and recalled both stations. We switched back to Forest, analog and Media, then opened that layout on another fresh boot. We tested moving, swapping, removing and canceling edits. On the fourth boot we recalled FM 104.3 from its new position in slot four. These sessions used a named test profile. [V]
 
 **Phone and media.** Hyundai covers CarPlay activation for the Genesis in [bulletin 16-BE-005, page 11](https://static.nhtsa.gov/odi/tsbs/2016/SB-10081106-0699.pdf#page=11). The E543 projection settings page specifically calls for a USB cable. Birch checks the CarPlay service's own connection and error reports before offering **Open CarPlay**. The shared projection button can also represent Android Auto. [R, V]
 
-The [source selector](../scripts/gen4lab/vm/home/sources.h) requests Bluetooth audio once on the first stereo connection (A2DP) if AV and projection are idle and the driver has not already picked a source. A calls-only link does not qualify. There is no automatic pairing or play command. The player listens for track and artist updates and sends previous, next and play/pause requests to the factory music service. We reached Bluetooth settings, AUX and projection settings. The USB service received our request with no music drive attached. Bluetooth playback, remote controls with a phone and an active iPhone projection session remain untested.
+Cabin requested Bluetooth audio once on the first stereo connection (A2DP) if AV and projection are idle and the driver has not already picked a source. A calls-only link does not qualify. There is no automatic pairing or play command. The player listens for track and artist updates and sends previous, next and play/pause requests to the factory music service. We reached Bluetooth settings, AUX and projection settings. The USB service received our request with no music drive attached. Bluetooth playback, remote controls with a phone and an active iPhone projection session remain untested.
 
 **Climate.** The factory service accepted the status listener. The VM supplied no valid temperature pair or blower level. Birch showed dashes and the factory view showed OFF. We checked the populated panel and transport transitions with simulated inputs. [V]
 
@@ -83,7 +120,7 @@ The same session showed FM 98.7, a seek to 100.1, AM 1010, AUX, AV off, all thre
 
 G45 binds to a specific launcher component and delivers a bitmap through Android Binder. Its foreground checks also name the launcher activity. [R] The [new app](../scripts/gen4lab/vm/home/) checks the navigation app UID, retains the latest bitmap and requests a redraw for new maps only when the split view is selected. A single Android View draws the preview at its native **396 × 395** size, the clock, radio dial and controls on an 800 × 480 Canvas. The desktop displays the ordinary VM framebuffer. [V]
 
-[Scenery.java](../scripts/gen4lab/vm/home/Scenery.java) draws the mountains, trees, reflections, dial, phone, record grooves, tonearm, quilted seats and menu instruments at build time. The guest loads the current landscape, its matching artwork and a small sheet of previews. It draws hands, date, text, tuning scale and touch feedback from live state. The clock updates on Android's minute tick. There is no continuous animation loop.
+[Scenery.java](../scripts/gen4lab/vm/home/Scenery.java) draws the mountains, trees, reflections, dial, phone, record grooves, tonearm, quilted seats and menu instruments at build time. The guest loads the active landscape, its matching artwork and a small sheet of previews first. A worker decodes the remaining finishes in the background. It draws hands, date, text, tuning scale and touch feedback from live state. The clock updates on Android's minute tick. There is no continuous animation loop.
 
 To inspect the artwork with just a JDK, create an empty directory for the output. Run the command below from the repository root, replacing `OUTPUT_DIRECTORY` with that directory. Open `Gallery.png` to compare the three landscapes or a file such as `EmeraldTrim.png` to inspect the dial or `WalnutCabin.png` to inspect the player, upholstery and menu artwork. This step needs no firmware.
 

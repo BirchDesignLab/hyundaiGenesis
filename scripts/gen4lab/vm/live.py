@@ -95,7 +95,7 @@ def serve(folder, port, guest, screen, drive=None):
     port.settimeout(0.25)
     acknowledge()  # The virtual input device is registered.
     pressed = False
-    last = refresh = 0
+    last = refresh = release_at = 0
     shown = bytes(panel.SIZE)
     with (folder / "touch").open("rb", buffering=0) as source:
         while guest.poll() is None and not stop.exists():
@@ -122,18 +122,21 @@ def serve(folder, port, guest, screen, drive=None):
                 else:
                     if (op == DOWN) == pressed:
                         raise ValueError("out of order touch")
+                    # Keep very short clicks legible to Android. Poll for
+                    # visible feedback during the minimum hold, not after it.
+                    if op == UP:
+                        delay = release_at - time.monotonic()
+                        if delay > 0:
+                            time.sleep(delay)
                     port.sendall(touch(op, x, y))
                     pressed = op != UP
                 acknowledge()
-                if op == DOWN:
-                    # Give Android time to register a short press before release.
-                    time.sleep(0.018)
-                    refresh = time.monotonic() + 0.005
-                elif not pressed:
-                    refresh = 0
                 last = time.monotonic()
+                if op == DOWN:
+                    release_at = last + .018
+                refresh = last + .004 if op == DOWN else 0
             elif time.monotonic() < refresh:
-                time.sleep(0.005 if time.monotonic() - last < 2 else 0.01)
+                time.sleep(.002 if time.monotonic() - last < .25 else .008)
             if time.monotonic() >= refresh:
                 frame = screen[:]
                 if frame != shown:
@@ -143,7 +146,7 @@ def serve(folder, port, guest, screen, drive=None):
                         publish(folder, frame)
                         shown = frame
                 now = time.monotonic()
-                refresh = now + (0.012 if now - last < 2 else 0.08)
+                refresh = now + (.004 if now - last < .25 else .012 if now - last < 2 else .08)
 
 
 def run(folder, args, drive=None, **options):

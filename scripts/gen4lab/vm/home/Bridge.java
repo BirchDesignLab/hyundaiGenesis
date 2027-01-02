@@ -76,8 +76,8 @@ class Bridge {
         return this;
     }
 
-    ImmutableClassDef build() {
-        return new ImmutableClassDef(name, PUBLIC, parent, List.of(), null, Set.of(), List.of(), methods);
+    ImmutableClassDef build(String... interfaces) {
+        return new ImmutableClassDef(name, PUBLIC, parent, List.of(interfaces), null, Set.of(), List.of(), methods);
     }
 
     private static String digest(byte[] data) throws Exception {
@@ -140,6 +140,10 @@ class Bridge {
                 .callback("onReceive", "V", CONTEXT, INTENT).build(),
             new Bridge("lab.Cabin", "com.hkmc.hvac.HVACListener")
                 .callback("onDatcStatus", "V", type("com.hkmc.hvac.DatcStatus")).build(),
+            new Bridge("lab.Warm", "java.lang.Thread")
+                .callback("run", "V").build(),
+            new Bridge("lab.Timeout", "java.lang.Object")
+                .callback("run", "V").build(type("java.lang.Runnable")),
             new Bridge("lab.Panel", "android.view.View")
                 .callback("onDraw", "V", type("android.graphics.Canvas"))
                 .callback("onTouchEvent", "Z", type("android.view.MotionEvent")).build());

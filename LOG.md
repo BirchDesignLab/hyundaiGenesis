@@ -2,6 +2,16 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-02 · Bluetooth recovery and tap response
+
+- Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4). Separated the phone connection, requested input, factory mode and confirmed playback in [Birch](docs/birch-home.md#try-an-interruption). Recover a lost stereo source once, defer through hands-free audio and projection, and respect the driver's source changes or AV off. The factory stack owns pairing and audio focus.
+- Added one-tap background source requests, a 2.7 s timeout, visible tuning progress and fast successive channel steps. FM 98.7 reached 99.3 after three quick taps. Verified factory AUX without leaving Birch, including immediately after a USB request. The empty USB case offered a retry. [V]
+- Added interactive phone and USB events to the silent preview. Dropped and restored the link during overlapping interruptions. A paused track stayed paused. A late phone event left FM selected and USB playback intact. AV off canceled recovery. No actual Bluetooth, phone calls, USB music, CarPlay or speaker output tested.
+- Compared 60 taps in each desktop VM build. Warm median time after release went from 298 to 38 ms for finish changes and 49 to 39 ms for local navigation. FM/AM confirmation was about the same at 220 and 219 ms. Preloading two finishes costs up to 8.8 MiB of extra bitmap memory. [V]
+- Both stock and edited 495 m trips reached 3/3 checkpoints, 64 fixes in Drive with none missed, 46.8 km/h and Park. Checked 98 screenshots against raw frames and a private six-scenario walkthrough in Chrome. Passed 185 Linux Python tests, 184 Windows Python tests with one skip, 12 Node tests and the five native/graphics smoke tests.
+- The first headless timing run matched all 60 targets but flagged an incomplete graphics probe. A climate message split the launcher tag from its startup message. The serial parser now checks for the exact message and nearby tag between a driver load and a Home resume. Verified against six saved logs and negative cases. A fresh headless run passed startup and 60/60 target checks. It saw 59 press highlights before release and had medians of 39 ms for local navigation, 39 ms for finish changes and 205 ms for band confirmation after release.
+- Next, measure long-session memory use and actual station changes under load. Physical Bluetooth reconnection, real interruption behavior and the intermittent factory failures remain open. No vehicle or card changes.
+
 ## 2027-01-01 · Birch Home · Cabin
 
 - Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) with [Cabin](docs/birch-home.md). Added two illustrated menus, Personalize, Sound, Display, Connections and System. Gave each finish a turntable, a pair of stitched seats and a matching set of instruments. A long press on the fourth button opens the Media or CarPlay choice.

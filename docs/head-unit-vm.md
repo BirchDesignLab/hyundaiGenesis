@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2027-01-01 · The desktop viewer starts on factory Home.** [Birch Home · Cabin](birch-home.md) adds a live map, saved radio favorites, Media, CarPlay setup, read-only Climate and a customizable dock. The [traced stock crash](#traced-stock-failure) remains unresolved. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
+**2027-01-02 · The desktop viewer starts on factory Home.** [Birch Home · Cabin](birch-home.md) adds a live map, saved radio favorites, Media, CarPlay setup, read-only Climate and a customizable dock. The [traced stock crash](#traced-stock-failure) remains unresolved. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -338,7 +338,7 @@ Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields 
 
 ## Open the live panel
 
-The examples below use factory Home. For the optional launcher, [build Birch](birch-home.md#try-it) and add `--birch` to either Home command. The default `driver` profile remembers choices on this PC. Add `--birch-profile NAME` to try a different profile or `--birch-demo` to preview the player and cabin readings. Tap **Map** for the preview. Unattended Birch drives start in that view. The [timing test](birch-home.md#measure-a-round-trip) uses separate reference frames for the Birch Menu and the factory grid.
+The examples below use factory Home. For the optional launcher, [build Birch](birch-home.md#try-it) and add `--birch` to either Home command. The default `driver` profile remembers choices on this PC. Add `--birch-profile NAME` to try a different profile or `--birch-demo` to [simulate audio interruptions](birch-home.md#try-an-interruption) and preview cabin readings. Use `--measure-controls` for a [parked test of twelve actions](birch-home.md#response-on-2027-01-02) with a temporary profile. Tap **Map** for the preview. Unattended Birch drives start in that view. The [timing test](birch-home.md#measure-a-round-trip) uses separate reference frames for the Birch Menu and the factory grid.
 
 First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python 3.10 or later with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
 

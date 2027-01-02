@@ -1,7 +1,7 @@
 /* Geometry shared by the ARM View and the host-side input tests.
  * Coordinates are physical pixels on the Gen4 panel. */
 enum Page { SCENIC, SPLIT, TUNER, PHONE, CABIN, MENU, FINISHES, FAVORITES, MEDIA_PAGE,
-            SOUND_PAGE, DISPLAY_PAGE, LINKS_PAGE, SYSTEM_PAGE, APPS, PAGE_COUNT };
+            SOUND_PAGE, DISPLAY_PAGE, LINKS_PAGE, SYSTEM_PAGE, APPS, SIMULATOR, PAGE_COUNT };
 enum Key {
     IDLE, HOME_KEY, MAP_KEY, RADIO_KEY, DOCK_KEY, CLIMATE_KEY, MENU_KEY,
     SELECT_FINISH, SOUND, DISPLAY, CONNECTIONS, SYSTEM, ALL_APPS,
@@ -11,7 +11,8 @@ enum Key {
     PIN_MEDIA, PIN_PHONE, PLAYING, BACK_KEY, STOCK_CLIMATE, MEDIA_KEY, PHONE_KEY,
     STOCK_SOUND, STOCK_DISPLAY, STOCK_LINKS, STOCK_SETUP, STOCK_APPS, STOCK_CLOCK, INFO,
     BT_SETTINGS, BLUETOOTH_KEY, USB_KEY, AUX_KEY, PREVIOUS, PLAY, NEXT, PLAYER,
-    EDIT_FAVORITES, CANCEL_EDIT, REMOVE_STATION
+    EDIT_FAVORITES, CANCEL_EDIT, REMOVE_STATION,
+    PREVIEW, LINK_TEST, CALL_TEST, PROJECTION_TEST, USB_TEST, LATE_TEST, RETURN_TEST
 };
 enum Input { BT_AUDIO, USB_AUDIO, AUX_AUDIO };
 static const int apps[]={MEDIA_KEY, PHONE_KEY, CLIMATE_KEY, FULL_MAP, STOCK_TUNER, STOCK_APPS};
@@ -73,6 +74,9 @@ static int target(int page, int x, int y, int on_air, int connected, int control
             break;
         case MENU:
             if (y>=71) return SELECT_FINISH + x*3/800 + (y>=230 ? 3 : 0);
+            break;
+        case SIMULATOR:
+            if(y>=94 && y<311) return LINK_TEST + x*3/800 + (y>=203 ? 3 : 0);
             break;
         case APPS:
             if (y>=71) return apps[x*3/800 + (y>=230 ? 3 : 0)];

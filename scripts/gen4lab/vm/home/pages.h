@@ -49,7 +49,8 @@ static void choice(JNIEnv *e, jobject c, const char *name, int x, int y, int w, 
 static void appearance(JNIEnv *e, jobject c) {
     for(int i=0;i<3;i++) {
         int x=133+i*267;
-        if(i==driver.finish || pressed==FOREST+i) RULE(x-123,76,246,102,finishes[i].metal);
+        if(pressed==FOREST+i) RULE(x-126,73,252,108,PAPER);
+        else if(i==driver.finish) RULE(x-123,76,246,102,finishes[i].metal);
         blit(e,c,gallery,i*240,14,240,96,x-120,79);
         BOOK(finishes[i].name,x,209,23,i==driver.finish ? GOLD : PAPER);
     }
@@ -64,21 +65,21 @@ static void appearance(JNIEnv *e, jobject c) {
 
 static void phone_page(JNIEnv *e, jobject c) {
     blit(e,c,trim,275,0,330,272,0,89);
-    text(e,c,projection ? "iPhone connected" : "Connect iPhone",340,124,37,PAPER,1,1);
-    if(projection) {
-        text(e,c,"Phone projection is ready.",342,174,22,SILVER,0,1);
+    text(e,c,audio.projection ? "iPhone connected" : "Connect iPhone",340,124,37,PAPER,1,1);
+    if(audio.projection) {
+        text(e,c,demo ? "Simulated connection" : "Phone projection is ready.",342,174,22,SILVER,0,1);
     } else {
         text(e,c,"Plug your iPhone into the USB port",342,166,22,SILVER,0,1);
         text(e,c,"in the center console.",342,195,22,SILVER,0,1);
     }
-    action_row(e,c,projection ? "Open CarPlay" : "CarPlay settings",340,223,426,66,
-               projection ? PROJECTION : CARPLAY_SETTINGS,1);
-    action_row(e,c,projection ? "CarPlay settings" : "Bluetooth audio",340,306,426,66,
-               projection ? CARPLAY_SETTINGS : MEDIA_KEY,0);
+    action_row(e,c,audio.projection ? demo ? "Audio preview" : "Open CarPlay" : "CarPlay settings",340,223,426,66,
+               audio.projection ? PROJECTION : CARPLAY_SETTINGS,1);
+    action_row(e,c,audio.projection ? "CarPlay settings" : "Bluetooth audio",340,306,426,66,
+               audio.projection ? CARPLAY_SETTINGS : MEDIA_KEY,0);
 }
 
 static void transport_buttons(JNIEnv *e,jobject c) {
-    int playing=demo && input==BT_AUDIO ? demo_playing : input==BT_AUDIO && audio_link.playing;
+    int playing=audio.playing;
     for(int i=0;i<3;i++) {
         int x=413+145*i, y=250;
         int active=pressed==PREVIOUS+i;
@@ -107,28 +108,62 @@ static void media_page(JNIEnv *e,jobject c) {
     int bt=input==BT_AUDIO, usb=input==USB_AUDIO;
     int play=transports();
     const char *name=bt ? "Bluetooth audio" : usb ? "USB audio" : "AUX";
-    if(play) {
+    int wanted=input_source(input);
+    if(media_blocked()) {
+        text(e,c,audio.call ? "Hands-free audio" : "Apple CarPlay",344,137,36,PAPER,1,1);
+        text(e,c,"Playback controls on hold",346,182,22,SILVER,0,1);
+        text(e,c,audio.call ? "Phone audio active" : "Projection connected",346,248,24,GOLD,0,1);
+    } else if(play) {
         text(e,c,name,346,108,20,GOLD,0,1);
         track_line(e,c,track_name(),344,156,426,36,PAPER,1);
-        const char *artist=demo && bt ? "Birch Studio" : performer[0] ? performer : "Connected";
+        const char *artist=demo ? "Birch Studio" : performer[0] ? performer : "Connected";
         track_line(e,c,artist,346,191,421,22,SILVER,0);
         transport_buttons(e,c);
     } else {
         text(e,c,name,344,140,38,PAPER,1,1);
-        const char *status=bt ? (audio_link.available ? "Phone connected" : "No phone connected") :
-            usb ? "Connect a USB music drive." : media_active() && source==AUX ?
+        int waiting=audio.pending==wanted;
+        int failed=audio.failed==wanted;
+        const char *status=waiting ? "Waiting for the receiver" :
+            failed ? (usb ? "No USB audio detected" : "Source did not respond") :
+            bt ? audio.available ? "Phone connected" : audio.connecting ? "Connecting to phone" :
+                audio.recover ? "Waiting for phone to reconnect" : "No phone connected" :
+            usb ? "Connect a USB music drive." : media_active() && audio.source==AUX ?
             "Auxiliary input active" : "Use the console audio jack.";
-        if(requested==input+1) status=usb ? "Connect a drive to play music." : "Waiting for Bluetooth audio";
         text(e,c,status,346,181,22,SILVER,0,1);
-        int settings=bt && !audio_link.available;
-        action_row(e,c,settings ? "Bluetooth settings" : bt ? "Use Bluetooth audio" :
-                   usb ? (requested==USB_AUDIO+1 ? "Try again" : "Open USB audio") : "Open AUX",
-                   344,218,421,65,settings ? BT_SETTINGS : PLAYER,1);
+        int settings=bt && !audio.available;
+        if(waiting || (demo && wanted==AUX && is_active(&audio,AUX)))
+            text(e,c,waiting ? "Switching source" : "Connected",346,256,23,GOLD,0,1);
+        else action_row(e,c,settings ? "Bluetooth settings" :
+                        wanted==AUX && (failed || is_active(&audio,AUX)) ? "Factory AUX" : failed ? "Try again" :
+                        bt ? "Use Bluetooth audio" : usb ? "Open USB audio" : "Open AUX",
+                        344,218,421,65,settings ? BT_SETTINGS : PLAYER,1);
     }
     choice(e,c,"Bluetooth",108,308,178,bt,BLUETOOTH_KEY);
     choice(e,c,"USB",304,308,177,usb,USB_KEY);
     choice(e,c,"AUX",496,308,177,input==AUX_AUDIO,AUX_KEY);
     choice(e,c,"CarPlay",692,308,178,0,PHONE_KEY);
+}
+
+/* Preview controls change only Birch's in-memory test inputs. */
+static void preview_page(JNIEnv *e, jobject c) {
+    const char *titles[]={"Bluetooth","Hands-free","CarPlay","USB drive","Late play event","Return"};
+    const char *values[]={audio.available ? "Connected" : "Disconnected",audio.call ? "On" : "Off",
+        audio.projection ? "Connected" : "Off",demo_usb ? "Inserted" : "Removed","Send","Back to panel"};
+    static const char *sources[]={"None","FM","AM","AUX","Bluetooth","USB"};
+    RULE(27,74,746,1,EDGE);
+    for(int i=0;i<6;i++) {
+        int x=133+267*(i%3), y=i<3 ? 145 : 254;
+        RULE(x-119,y-48,238,96,pressed==LINK_TEST+i ? 0x44fff2d4 : 0x17fff2d4);
+        LABEL(titles[i],x,y-8,22,PAPER);
+        LABEL(values[i],x,y+26,21,GOLD);
+    }
+    char status[100];
+    const char *why=audio.call ? "Hands-free audio" : audio.projection ? "Projection" :
+        audio.recover ? "Waiting for phone" : audio.pending ? "Switching" :
+        audio.failed ? "No response" : audio.playing ? "Playing" : "Ready";
+    snprintf(status,sizeof(status),"Simulated    /    %s    /    %s",
+             sources[audio.enabled ? audio.source : NONE],why);
+    LABEL(status,400,354,23,GOLD);
 }
 
 static void climate_page(JNIEnv *e,jobject c) {

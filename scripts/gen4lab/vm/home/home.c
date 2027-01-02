@@ -136,7 +136,7 @@ static void broadcast(JNIEnv *e, jobject ctx, const char *action) {
 }
 
 static jobject events, paint;
-static int source, frequency, enabled, pressed, projection;
+static int pressed;
 static int hours, minutes;
 static char date[40], clock_text[12], digits[8];
 static void init_panel(JNIEnv *e);
@@ -171,7 +171,9 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
     jstring action = CALL(intent, "getAction", "()" STRING);
     if (!action) return;
     const char *name = J(GetStringUTFChars, action, 0);
+    int refresh=1;
     if (!strcmp(name, "radio.widgetupdate")) {
+        int source=NONE, frequency=0;
         jstring mode = CALL(intent, "getStringExtra", "(" STRING ")" STRING, STR("radio_mode"));
         if (mode) {
             const char *band = J(GetStringUTFChars, mode, 0);
@@ -180,7 +182,6 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
         }
         /* The North American widget sends a formatted string for FM. AM
          * may be an integer. Normalize only plausible frequencies. */
-        frequency = 0;
         jobject extras = CALL(intent, "getExtras", "()Landroid/os/Bundle;");
         jobject value = extras ? CALL(extras, "get", "(" STRING ")Ljava/lang/Object;", STR("frq_total")) : 0;
         if (value) {
@@ -196,22 +197,24 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
             while (number > maximum && !(number % 10)) number /= 10;
             if (number >= (source == FM ? 875 : 530) && number <= maximum) frequency = number;
         }
-        if (source == FM || source == AM)
-            LOG("Station %s %d active %d", source == FM ? "FM" : "AM", frequency, enabled);
+        refresh=source_report(&audio,source,frequency);
+        if(refresh) {
+            reset_tags();
+            LOG("Station %s %d active %d", source == FM ? "FM" : "AM", frequency, audio.enabled);
+        }
     } else if (!strcmp(name, "aux.widgetupdate")) {
-        frequency = 0;
-        source = AUX;
-        LOG("Auxiliary input");
+        refresh=source_report(&audio,AUX,0);
+        if(refresh) { reset_tags(); LOG("Auxiliary input"); }
     } else if (!strcmp(name, "com.hkmc.intent.action.AV_ENABLED")) {
-        enabled = 1;
-        audio_link.startup_done=1;
+        receiver_power(&audio,1);
         LOG("AV enabled");
     } else if (!strcmp(name, "com.hkmc.intent.action.AV_DISABLED")) {
-        enabled = 0;
+        receiver_power(&audio,0);
+        reset_tags();
         LOG("AV disabled");
-    } else audio_event(e,ctx,intent,name);
+    } else refresh=audio_event(e,ctx,intent,name);
     J(ReleaseStringUTFChars, action, name);
-    update(e, panel);
+    if(refresh) update(e, panel);
 }
 
 void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
@@ -231,7 +234,7 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
     events = J(NewGlobalRef, create(e, "lab/Events"));
     jobject filter = create(e, "android/content/IntentFilter");
     const char *actions[] = {"radio.widgetupdate", "aux.widgetupdate", "audio.widgetupdate",
-        DIPO, BT_STATUS "_CHANGED", BT_PLAY, AVRCP_TIME, AVRCP_TIME "_NOT_SUPPORTED",
+        DIPO, HFP_EVENT, MODE_EVENT, USB_EJECT, BT_STATUS "_CHANGED", BT_PLAY, AVRCP_TIME, AVRCP_TIME "_NOT_SUPPORTED",
         "com.hkmc.intent.action.AV_ENABLED", "com.hkmc.intent.action.AV_DISABLED", "android.intent.action.TIME_TICK",
         "android.intent.action.TIMEZONE_CHANGED", "android.intent.action.TIME_SET"};
     for (unsigned i = 0; i < sizeof(actions) / sizeof(*actions); i++)
@@ -272,6 +275,10 @@ void ACT(onPause)(JNIEnv *e, jobject activity) {
 
 void ACT(onDestroy)(JNIEnv *e, jobject activity) {
     stop_climate(e);
+    cancel_timeout(e);
+    if(timeout) { J(DeleteGlobalRef,timeout); timeout=0; }
+    audio=(struct Receiver){0};
+    reset_tags();
     VOID(activity, "unregisterReceiver", "(Landroid/content/BroadcastReceiver;)V", events);
     swap_global(e, &panel, 0, 0);
     release_panel(e);

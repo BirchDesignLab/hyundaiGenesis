@@ -35,16 +35,107 @@ static void check_profile(void) {
     assert(edit_target(BANK,550,330,1)==REMOVE_STATION);
     assert(edit_target(FM_KEY,120,330,0)==CANCEL_EDIT);
 }
+static struct Receiver stereo(void) {
+    struct Receiver r={0};
+    assert(!stereo_link(&r,1) && r.connecting);
+    assert(!stereo_link(&r,-1));
+    assert(stereo_link(&r,0) && !r.connecting && r.available);
+    assert(!stereo_link(&r,0));
+    assert(begin_source(&r,BT,0));
+    assert(!begin_source(&r,BT,0));
+    assert(!accept_playback(&r,1)); /* A report from a phone is not a route. */
+    receiver_power(&r,1);
+    receiver_mode(&r,mode_source(256));
+    assert(is_active(&r,BT) && !r.playing);
+    assert(accept_playback(&r,1));
+    return r;
+}
+
 static void check_sources(void) {
-    struct AudioLink link={0};
-    assert(!connect_audio(&link,0,0));
-    assert(connect_audio(&link,1,0));
-    assert(!connect_audio(&link,1,0));
-    link.playing=1;
-    assert(!connect_audio(&link,0,0) && !link.playing);
-    assert(!connect_audio(&link,1,0));
-    link=(struct AudioLink){0};
-    assert(!connect_audio(&link,1,1) && !connect_audio(&link,1,0));
+    struct Receiver r=stereo();
+    assert(!stereo_link(&r,3) && !r.playing && !r.source);
+    assert(!stereo_link(&r,2) && r.recover);
+    assert(!accept_playback(&r,1));
+    assert(stereo_link(&r,0) && !stereo_link(&r,0));
+    assert(!r.playing && !r.recover);
+    assert(begin_source(&r,BT,0));
+    assert(!interrupt_audio(&r,1,0) && !r.pending && r.recover);
+    assert(!begin_source(&r,USB,0) && !begin_source(&r,FM,987));
+    assert(!interrupt_audio(&r,1,1));
+    assert(!interrupt_audio(&r,0,1) && !begin_source(&r,BT,0));
+    assert(interrupt_audio(&r,0,0) && !interrupt_audio(&r,0,0));
+
+    r=stereo();
+    assert(accept_playback(&r,0)); /* Paused before a call. */
+    assert(!interrupt_audio(&r,1,0) && suspended(&r));
+    assert(!accept_playback(&r,1));
+    assert(!interrupt_audio(&r,0,0) && !r.playing && is_active(&r,BT));
+    assert(!interrupt_audio(&r,1,0));
+    assert(!stereo_link(&r,2) && !stereo_link(&r,0));
+    assert(interrupt_audio(&r,0,0) && !r.playing);
+
+    r=stereo();
+    assert(!interrupt_audio(&r,0,1));
+    receiver_mode(&r,NONE);
+    assert(interrupt_audio(&r,0,0) && !interrupt_audio(&r,0,0));
+    r=stereo();
+    assert(!stereo_link(&r,2));
+    receiver_mode(&r,NONE);
+    assert(stereo_link(&r,0));
+    r=stereo();
+    assert(!stereo_link(&r,2));
+    receiver_power(&r,0);
+    assert(!stereo_link(&r,0));
+    r=(struct Receiver){0};
+    receiver_power(&r,1);
+    assert(!stereo_link(&r,0));
+    r=(struct Receiver){0};
+    assert(!interrupt_audio(&r,0,1) && !stereo_link(&r,0));
+    assert(interrupt_audio(&r,0,0));
+
+    const int modes[]={354,355,356,322,327};
+    const int choices[]={FM,FM,AM,USB,AUX};
+    const int values[]={987,1043,1010,0,0};
+    for(int i=0;i<5;i++) {
+        r=stereo();
+        assert(!stereo_link(&r,2));
+        assert(begin_source(&r,choices[i],values[i]));
+        assert(!stereo_link(&r,0));
+        assert(!accept_playback(&r,1));
+        assert(!source_report(&r,BT,0));
+        receiver_mode(&r,mode_source(modes[i]));
+        assert(source_report(&r,choices[i],values[i]));
+        assert(is_active(&r,choices[i]) && !r.pending);
+        assert(!source_report(&r,BT,0) && !accept_playback(&r,1));
+        assert(!stereo_link(&r,2) && !stereo_link(&r,0));
+        assert(is_active(&r,choices[i]));
+    }
+    r=stereo();
+    assert(begin_source(&r,USB,0) && !is_active(&r,USB));
+    source_timeout(&r);
+    assert(r.failed==USB && is_active(&r,BT));
+    assert(begin_source(&r,USB,0) && source_report(&r,USB,0));
+    r.playing=1;
+    assert(!stereo_link(&r,2) && r.playing);
+    assert(!stereo_link(&r,0) && r.playing);
+    receiver_mode(&r,USB);
+    assert(source_report(&r,USB,0) && r.playing);
+    clear_source(&r,USB);
+    assert(!r.source && !r.route && !r.failed && !r.playing);
+    assert(begin_source(&r,FM,987));
+    assert(!source_report(&r,AM,1010) && source_report(&r,FM,987));
+    assert(dial_preview(&r)==987);
+    assert(begin_source(&r,AM,-1) && !dial_preview(&r));
+    assert(source_report(&r,AM,1010));
+    assert(begin_source(&r,FM,-1) && dial_preview(&r)==987);
+    assert(r.source==AM && r.frequency==1010);
+    assert(source_report(&r,FM,987));
+    assert(begin_source(&r,FM,989) && step_from(&r)==989 && dial_preview(&r)==989);
+    assert(begin_source(&r,FM,991) && step_from(&r)==991);
+    assert(!source_report(&r,FM,989) && r.frequency==987);
+    assert(source_report(&r,FM,991) && r.frequency==991);
+    assert(!source_report(&r,FM,990) && !source_report(&r,FM,0));
+    assert(!source_report(&r,AM,531) && mode_source(999)==NONE);
     assert(!temperatures(0,0,0,0,0).driver);
     assert(!temperatures(70,69,255,1,0).passenger);
     assert(temperatures(72,69,3,1,1).driver==72);
@@ -82,6 +173,10 @@ int main(void) {
     assert(hit(PHONE,515,339,0,0)==MEDIA_KEY);
     assert(hit(PHONE,515,339,0,1)==CARPLAY_SETTINGS);
     assert(hit(CABIN,639,355,0,0)==STOCK_CLIMATE);
+    for(int i=0;i<6;i++) {
+        assert(hit(SIMULATOR,133+i%3*267,148+i/3*102,0,0)==LINK_TEST+i);
+        if(i<4) assert(hit(MEDIA_PAGE,100+i*200,339,0,0)==(i==3 ? PHONE_KEY : BLUETOOTH_KEY+i));
+    }
     assert(hit(MEDIA_PAGE,515,255,0,0)==BT_SETTINGS);
     assert(hit(MEDIA_PAGE,515,255,0,1)==PLAYER);
     assert(hit(FINISHES,345,335,0,0)==PIN_MEDIA);
