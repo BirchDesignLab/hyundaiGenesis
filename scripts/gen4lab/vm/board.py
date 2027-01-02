@@ -72,8 +72,29 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
+def home_files(listing, apk, library):
+    """A boot-local view of /system/app. All other apps point at the read-only mount."""
+    names = set()
+    for row in listing.splitlines():
+        if not row.strip() or row == "/0/000000/0/0//0/" or re.fullmatch(r"/\d+/040755/0/0/\.{1,2}//", row):
+            continue
+        match = re.fullmatch(r"/\d+/100644/0/0/([A-Za-z0-9_]+\.(?:apk|odex|expkg))/\d+/", row)
+        if not match or match[1] in names:
+            raise ValueError("unexpected E543 app entry")
+        names.add(match[1])
+    stock = {"Launcher2.apk", "Launcher2.odex"}
+    if (not stock <= names or len(names) != 118 or "Birch.apk" in names
+            or not apk.startswith(b"PK\x03\x04") or library[:6] != b"\x7fELF\x01\x01"
+            or library[16:20] != b"\x03\0\x28\0"):
+        raise ValueError("unexpected E543 apps or VM Home build")
+    return [("stockapps", b"", 0o40755), ("labapps", b"", 0o40755),
+            ("birch.so", library, 0o100755), ("labapps/Birch.apk", apk, 0o100644),
+            *((f"labapps/{name}", f"/stockapps/{name}".encode(), 0o120777)
+              for name in sorted(names - stock))]
+
+
 def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=None, touch=None, start="map",
-              drive=False, dalvik="factory", trace_binder=False):
+              drive=False, dalvik="factory", trace_binder=False, personal=None):
     """A second initramfs archive. No changes to the vendor init or /system."""
     if start not in ("home", "map") or (start == "home" and touch is None):
         raise ValueError("expected a live Home session or the map probe")
@@ -93,6 +114,14 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         files.append((f"labhw/{name}.so", f"/stockhw/{name}.so".encode(), 0o120777))
     files.append(("labhw/gralloc.virt.so", driver, 0o100755))
     config = (HERE / "init.virt.rc").read_text(encoding="ascii")
+    if personal is not None:
+        if start != "home" or gpu is None or not fstab:
+            raise ValueError("Birch requires the live Home board with Mesa and a card")
+        files.extend(home_files(*personal))
+        config = config.replace("    mount none /system/lib/hw",
+                                "    mount none /system/app /stockapps bind\n"
+                                "    mount none /labapps /system/app bind\n"
+                                "    mount none /system/lib/hw")
     if dalvik not in DALVIK:
         raise ValueError("unknown Dalvik configuration")
     if DALVIK[dalvik]:

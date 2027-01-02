@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2026-12-31 · The desktop viewer starts on factory Home.** The [Radio/Media tile](#radio-and-media-on-home) shows FM, AM or AUX beside the [moving G45 preview](#drive-on-factory-home). The [two-hour stock run](#two-hours-on-the-same-board) recorded an Android crash and recovery. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
+**2027-01-01 · The desktop viewer starts on factory Home.** [Birch Home](birch-home.md) adds a second launcher with the moving G45 preview, a tuner dial and a direct Climate shortcut. The [traced stock crash](#traced-stock-failure) remains unresolved. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -337,6 +337,8 @@ In the original Home-first pair the ordered requests matched, down to each start
 Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields `null`. A zero in these traces means the guest never fetched the skin bytes during the observed interval. The same sector number can appear on both disks. In that case, only a device that also read past the verified end of the smaller system image can be the virtual card. The runner still requires the version-sector control on that device. Conflicting evidence, out-of-bounds reads and malformed events remain inconclusive.
 
 ## Open the live panel
+
+The examples below use factory Home. For the optional launcher, [build Birch once](birch-home.md#try-it) and add `--birch` to either Home command. The [repeatable timing test](birch-home.md#measure-a-round-trip) works with both launchers.
 
 First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python 3.10 or later with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
 

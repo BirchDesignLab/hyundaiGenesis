@@ -32,7 +32,7 @@ def home_bound(log):
                for m in re.compile(r"\bfinishBindingItems\b").finditer(log, start))
 
 
-def observations(raw, trip=None):
+def observations(raw, trip=None, personal_home=False):
     """Record positive observations only. Serial logging can interleave or drop messages."""
     log = stability.serial_text(raw)
     history = stability.summarize(log)
@@ -132,7 +132,12 @@ def observations(raw, trip=None):
         "shellReadVersion": bool(probe and resources.NAV in probe.group(1)),
         "homeRequested": "LAB_HOME" in log,
         "stayHome": "LAB_STAY_HOME" in log,
-        "homeBound": home_bound(log),
+        "homeBound": "Birch Home attached" in log if personal_home else home_bound(log),
+        "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
+        "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
+        "birchFinishes": re.findall(r"Birch Finish (Copper|Jade|Glacier)\b", log),
+        "birchHomeExits": len(re.findall(r"Process com\.android\.launcher \(pid \d+\) has died", log))
+                          if personal_home else 0,
         "homePreview": bool(history["previews"]),
         "launcherRequested": "LAB_LAUNCH" in log,
         "launcherRetried": "LAB_REOPEN" in log,
@@ -245,6 +250,7 @@ def main():
     parser.add_argument("--home-first", action="store_true", help="try Android's Home intent before launching navigation")
     parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
+    parser.add_argument("--birch", action="store_true", help="use Birch Home on a disposable live board")
     parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
@@ -255,6 +261,8 @@ def main():
     parser.add_argument("--seconds", type=int, default=200, help="VM budget, 90 to 600 seconds (7200 live)")
     args = parser.parse_args()
     args.drive = args.drive or bool(args.tour)
+    if args.birch and (not args.live or args.start != "home" or args.tour):
+        parser.error("--birch requires a live Home session without --tour")
     if args.trace_binder and not args.live:
         parser.error("Binder tracing requires a live session")
     if args.dalvik != "factory" and (args.build_card or args.verify_card):
@@ -332,7 +340,7 @@ def main():
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
                                 clock_offset=clock_offset, drive=trip, dalvik=args.dalvik,
-                                trace_binder=args.trace_binder)
+                                trace_binder=args.trace_binder, personal_home=args.birch)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         if trip:
             trip.save_images()
@@ -340,7 +348,8 @@ def main():
         result = {"input": label, "mesaRequested": args.mesa, "timeLimitReached": expired,
                   "dalvikRequested": args.dalvik,
                   "budgetSeconds": args.seconds,
-                  "observed": observations(raw, trip)}
+                  "launcher": "birch" if args.birch else "factory",
+                  "observed": observations(raw, trip, args.birch)}
         observed = result["observed"]
         history = observed["stability"]
         if args.trace_binder:
@@ -375,6 +384,10 @@ def main():
             result["status"] = "navigation process exited"
         elif observed["nativeInitFailure"] or observed["graphicsTransportError"]:
             result["status"] = "initialization failed"
+        elif args.birch and observed["birchHomeExits"]:
+            result["status"] = "Birch Home exited"
+        elif args.birch and not observed["birchMapDrawn"]:
+            result["status"] = "Birch map drawing unconfirmed"
         elif args.mesa and not graphics_ready(observed, args.start):
             result["status"] = "incomplete graphics probe"
         elif ((args.start == "map" and not observed["activityCreated"]) or not observed["probeFinished"]

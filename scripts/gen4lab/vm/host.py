@@ -35,7 +35,7 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def peripherals(run, mesa, interactive=False, drive=False):
+def peripherals(run, mesa, interactive=False, drive=False, personal_home=False):
     # Only ABI dependencies from this exact system.img are used for linking.
     libraries = ["libdl.so", "libc.so", "liblog.so"]
     if mesa:
@@ -75,9 +75,24 @@ def peripherals(run, mesa, interactive=False, drive=False):
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-Wl,-soname,libGLES_lab.so", "-o", "libGLES_lab.so",
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
         gpu = (run / "libGLES_lab.so").read_bytes()
+    personal = None
+    if personal_home:
+        home = LAB / "home"
+        listing = subprocess.check_output(["debugfs", "-R", "ls -p /app", "system.img"], cwd=run, text=True)
+        # Only the portable JNI declarations are needed from the host JDK.
+        # The target uses ARM32 Bionic, not Windows' jni_md.h or host libc.
+        (run / "jni_md.h").write_text(
+            "#define JNIEXPORT\n#define JNIIMPORT\n#define JNICALL\n"
+            "typedef int jint; typedef long long jlong; typedef signed char jbyte;\n", encoding="ascii")
+        (run / "stdio.h").touch()
+        (run / "stdarg.h").write_text("typedef __builtin_va_list va_list;\n", encoding="ascii")
+        subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-I", home, "-Wl,-soname,birch.so",
+                        "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog"],
+                       env=env, cwd=run, check=True)
+        personal = listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes()
     return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
                 coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
-                spi=(run / "labspi").read_bytes(), gpu=gpu,
+                spi=(run / "labspi").read_bytes(), gpu=gpu, personal=personal,
                 touch=(run / "labtouch").read_bytes() if interactive else None)
 
 
@@ -194,9 +209,10 @@ def log_pipe(path, observe=None):
 
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
-         start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False):
+         start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False,
+         personal_home=False):
     device_tree(run)
-    devices = peripherals(run, mesa, session is not None, drive is not None)
+    devices = peripherals(run, mesa, session is not None, drive is not None, personal_home=personal_home)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],

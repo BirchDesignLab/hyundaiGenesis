@@ -183,13 +183,14 @@ Road 3, replacing the brain, is out: too involved. The goal is the factory softw
 
 What that would take is studied in `lean-e543-study-2026-12-03.md`. Short form: doable on a bench unit from a root shell; nothing enforces the app set; the unit re-makes its own boot snapshot after a cold boot; the app-signing certificates are the chip vendor's published development ones, so our own apps can be system apps; the heavy apps (voice, telematics) are wired in and need trying one by one. Not applicable to the car as it stands. [T][M]
 
-## Current work (2026-12-31)
+## Current work (2027-01-01)
 
 - Confirm the direct stock upgrade path with Hyundai or a matching documented installation. Keep firmware, navigation package and map versions separate in every result.
 - The [four palettes](head-unit-vm.md#four-palette-test) passed the stationary full-map G45 test. The [Home preview](head-unit-vm.md#home-screen-comparison) showed 3,970 exact Milk road color changes. The desktop viewer starts there by default and the factory clock advances. [V]
 - Android scheduled minute ticks through the virtual alarm device and both phone-state checks returned idle. One edited boot logged a separate CarPlay speech-volume exception before recovering all four levels. Sustained guidance and real phone audio remain untested. [V]
 - Use the factory image to test the readers across versions. The original card is outside the experiment.
-- Treat performance improvements as unmeasured until there is a repeatable baseline. Radio, climate display, navigation and the rear camera all need to keep working.
+- [Birch Home](birch-home.md) ran in E543 Android on the PC. It drew a moving G45 map beside FM, opened the factory Climate screen and returned from the original apps. Warm median waits for All Menus and Home were 370 and 331 ms, compared with 971 and 553 ms on factory Home. These are pixel measurements on one PC with a simulated tuner and GPS. The car's performance, audio, HVAC and camera behaviour remain untested. [V]
+- A [traced stock run](head-unit-vm.md#traced-stock-failure) recorded a Dalvik crash during a telematics GPS call and a later stall. The new launcher has only had short tests. The failure mechanism remains open. [V]
 
 ## Not known
 

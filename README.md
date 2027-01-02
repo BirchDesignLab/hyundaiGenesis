@@ -4,7 +4,17 @@
 
 The car has 100k miles and an owner who plans to drive it until the wheels fall off. The aim is to improve the factory infotainment and keep the radio, climate display, navigation and rear camera working.
 
-> **2027-01-01** · After a [56 km drive with FM](docs/head-unit-vm.md#long-drive-with-fm), a [two-hour stock test](docs/head-unit-vm.md#traced-stock-failure) caught Android crashing during a telematics GPS call. Home recovered, then stalled. Simulated GPS kept time throughout. The root cause is open. The car still runs E483.
+> **2027-01-01** · [Birch Home](docs/birch-home.md) runs inside E543 Android on the PC. Our Home screen shows the live factory map beside a radio dial. In a parked VM test, the median wait for All Menus after first use fell from **971 to 370 ms**. The car still runs E483.
+
+## Try Birch Home
+
+With the [virtual board](docs/head-unit-vm.md#repeat-locally) ready, [build the Home app once](docs/birch-home.md#try-it). Replace `UPDATE` with the local download folder.
+
+```text
+python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
+```
+
+Press **AV** for FM, tap **Copper** to change the finish, then choose **Start drive**. G45 follows a turn onto Leforge Road. Tap the map for full-screen navigation or use **Climate**, **Setup** and **All Menus** to open the original screens. Omit `--birch` to start factory Home on the next boot.
 
 ## Run the offline studio
 
@@ -77,6 +87,7 @@ Every way in found so far, and what is known on each side of the update. **E543*
 | **Recovery** | Three routes in; can reinstall Hyundai's signed package from USB or the card. A floor under a bad flash, not a way back to E483. | Unread. |
 | **Map card** | Hyundai supports full-size aftermarket 32 GB FAT32 cards. The stock download matches the catalog and all 680 payloads passed verification. | Factory navigation worked. A clone failed authentication on 2026-12-04. This left the E543 installer untested. |
 | **Navigation display** | [Factory Home](docs/head-unit-vm.md#home-screen-comparison) responds to taps, advances the clock and shows 3,970 exact Milk color changes in its default preview. [Full-screen G45](docs/head-unit-vm.md#four-palette-test) rendered all four edited palettes. | The factory card has two day skins and one night skin. The car's selection logic is unverified. |
+| **Custom Home** | [Birch](docs/birch-home.md) runs in a disposable VM boot with live G45, a tuner dial, three finishes and shortcuts to the original apps. Both edited-road trips reached all three checkpoints. | No installation or performance test on the car. |
 | **Radio/Media** | [Home and the factory apps](docs/head-unit-vm.md#radio-and-media-on-home) respond to AV power, FM/AM tuning, seek, scan, presets and a simulated AUX cable. The workbench is silent. | No radio or media changes on the car. |
 | **Position and vehicle state** | [G45 on the PC](docs/head-unit-vm.md#long-drive-with-fm) reached 40 checkpoints in order. Android reported Drive, 34 starts and stops, night and day, then Park. GPS and motion share the VM timer. | Simulated inputs only. No measurements from this car. |
 | **Android stability** | Restarts occurred with stock and edited cards. A [traced stock run](docs/head-unit-vm.md#traced-stock-failure) caught a Dalvik crash with `setLastGpsData` outstanding. The replacement server later stopped updating Home. | No endurance test on E483. |
@@ -86,9 +97,9 @@ The factory card image preserves the original navigation data. It cannot restore
 
 ## The plan
 
-Keep the factory unit, radio, climate display, navigation and rear camera. The goals are responsiveness, light customization and CarPlay if practical. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. We have no measured speedup.
+Keep the factory unit, radio, climate display, navigation and rear camera. The goals are responsiveness, light customization and CarPlay if practical. The [earlier software study](docs/lean-e543-study-2026-12-03.md) contains hypotheses about performance. [Four VM boots](docs/birch-home.md#measure-a-round-trip) showed shorter warm waits for All Menus and for the Home controls to reappear. First use still took over two seconds. The car's timing is unknown.
 
-The PC workbench covers a stationary map, a short drive and radio controls. The intermittent Android restart remains unexplained. Real lighting inputs, audio, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
+The PC workbench covers a [56 km drive with FM](docs/head-unit-vm.md#long-drive-with-fm) on factory Home and short drives with Birch. The [intermittent Android crash](docs/head-unit-vm.md#traced-stock-failure) remains unexplained. Real lighting inputs, audio, HVAC signals, rear camera behaviour, route guidance and the physical installation remain open. Teardown and bench purchases are out of scope. An installation would require a separate decision. We have no verified path back to E483.
 
 ## How we got here
 
@@ -132,6 +143,8 @@ timeline
     2027-01-01 : Both stock Dalvik runs completed and revealed drift in simulated GPS time
                : GPS kept time through a 56 km drive with FM on and Binder tracing enabled
                : Tracing caught a stock Android crash during a GPS call and a later Home stall
+               : Birch Home displayed live G45 and FM on two simulated drives in E543 Android
+               : Four boots measured shorter warm waits for All Menus and Home with Birch
 ```
 
 Session by session, newest first: **[LOG.md](LOG.md)**.
@@ -162,7 +175,7 @@ All offline, pure Python where possible, read-only on their inputs. Paths are ar
 | [`scripts/gen4.py`](scripts/gen4.py) and [`gen4lab/`](scripts/gen4lab/) | Build the studio, compile isolated test skins, verify experiments and [check the E543 package and G45 startup path](docs/compatibility.md#reproduce-the-read-only-checks). |
 | [`scripts/gen4_emu.py`](scripts/gen4_emu.py) | [Run the system renderer on the PC](docs/renderer-emulation.md#repeat-locally) and compare its in-memory style objects with a studio experiment. Requires PyGhidra. |
 | [`scripts/gen4_vm.py`](scripts/gen4_vm.py) | [Boot E543 Android](docs/head-unit-vm.md#repeat-locally) on an isolated ARM virtual board, launch navigation and measure disk reads with stock and edited media. |
-| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel) or the full map. Use `--drive` for a short trip or `--tour 4 --unattended --trace-binder` for a [long drive with FM](docs/head-unit-vm.md#long-drive-with-fm) and a private replay. |
+| [`scripts/gen4_live.py`](scripts/gen4_live.py) | [Open factory Home](docs/head-unit-vm.md#open-the-live-panel), [Birch Home](docs/birch-home.md) or the full map. Use `--measure-home` for timing, `--drive` for a short trip, or `--tour 4 --unattended --trace-binder` for a [long drive with FM](docs/head-unit-vm.md#long-drive-with-fm) on factory Home and a private replay. |
 | [`scripts/gen4_compare_panels.py`](scripts/gen4_compare_panels.py) | Compare private VM captures against a studio recipe with an offline slider. Use `--home` for the launcher preview or `--drive` for [eight stages of a drive](docs/head-unit-vm.md#repeat-and-inspect-a-drive). |
 | [`scripts/card/`](scripts/card) | `image-card.sh`: read-only image of an SD card with its CID registers. `write-clone.sh`: writes an image to a *spare* card, refusing the original by CID. `fat_ls.py`: list and read a FAT32 image without root or mounting. |
 | [`scripts/firmware/`](scripts/firmware) | Download verification, update unpacking, firmware analysis, nav skin and texture parsers, and an offline junction artwork viewer. |

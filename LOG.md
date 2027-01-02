@@ -2,6 +2,14 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-01 · Our own Home screen in E543 Android
+
+- Started from the merge of PR #3 at `06bb0d2`. The owner wants less lag and uses the radio, map, climate display and camera. The VM already had a working factory launcher, G45 and simulated radio. Built [Birch Home](docs/birch-home.md) to test that daily workflow. The optional app runs in the ARM guest for one boot. It uses the existing local JDK, Ghidra libraries and ARM compiler.
+- With edited roads and FM 98.7, G45 followed the 495 m route in day and night. Across 85 desktop samples, the map changed through 53 distinct pictures and the radio panel stayed identical. Tested three finishes, seek to 100.1, AM 1010, AUX, AV off, full map, All Menus, Climate and Setup. A second drive kept Jade and 100.1 through app changes. Both drives reached all three checkpoints without skipping a GPS fix.
+- Timed 11 round trips per boot, in order Birch, factory, factory, Birch. The four stock-card runs used the same 3,220 card requests with one change of ordering. Excluding first use, the median press-to-grid time was 370 ms with Birch and 971 ms with factory Home. Home shortcuts reappeared in 331 and 553 ms respectively. First openings took 2.26–3.08 seconds. These are VM framebuffer timings. [V]
+- Verified all 124 new PNGs against their raw frames. Checked a private clickable replay in Chrome. Passed 175 Linux Python tests, 174 Windows Python tests with one Linux-only skip, 12 Node tests and the controller, tuner, alarm and Mesa smoke tests. No new downloads, vehicle access or original card access.
+- Next, measure the wait for a **fresh** moving map after a return and repeat the long drive with Birch. The parked test times only the controls. The stock crash remains open. The tuner is silent, the Climate app shows OFF without live cabin signals, and camera behaviour and E483 installation remain untested.
+
 ## 2027-01-01 · A traced stock crash and a later Home stall
 
 - Pushed `a7ba7df` and `38d4853` to PR #3 and verified its open head. Repeated the [mostly parked stock test](docs/head-unit-vm.md#traced-stock-failure) on `38d4853` with factory Dalvik, the corrected GPS clock, AV off and Binder tracing. The run reached 7,200 VM seconds and failed. All 7,145 GPS intervals were one second.

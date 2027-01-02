@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel, replay
+from gen4lab.vm import board, host, live, media, panel, replay, response
 
 
 def mounted(path):
@@ -35,6 +35,8 @@ def command(args, key):
         cmd.append("--desktop-readback")
     if args.unattended:
         cmd.append("--unattended")
+    if args.birch:
+        cmd.append("--birch")
     if args.drive:
         cmd.append("--drive")
     if args.tour:
@@ -118,7 +120,7 @@ class Window:
                                              font=("Segoe UI", 17))
         self.screen.create_rectangle(220, 242, 580, 248, fill="#263b49", outline="")
         self.progress = self.screen.create_rectangle(220, 242, 220, 248, fill="#90dcd3", outline="")
-        self.screen.create_text(400, 279, text="The factory display will appear as Android starts.",
+        self.screen.create_text(400, 279, text="The display will appear as Android starts.",
                                 fill="#b5c7d3", font=("Segoe UI", 10))
         self.display = self.screen.create_image(0, 0, anchor="nw")
         self.screen.bind("<ButtonPress-1>", lambda e: self.pointer(live.DOWN, e))
@@ -297,13 +299,16 @@ def parse_args(argv=None):
     parser.add_argument("update", type=Path, help="stock E543 download directory")
     parser.add_argument("--reference", type=Path, help="independent copy of the release .ver")
     parser.add_argument("--start", choices=("home", "map"), default="home",
-                        help="stay on factory Home (default) or open the full G45 map")
+                        help="stay on Home (default) or open the full G45 map")
+    parser.add_argument("--birch", action="store_true", help="use the optional Birch launcher in this VM boot")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")
     parser.add_argument("--seconds", type=int, help="90–7200 excluding verification, default 3600 or tour budget")
     parser.add_argument("--unattended", action="store_true",
                         help="skip Tk, run the selected scenario and wait for its report and exit code")
+    parser.add_argument("--measure-home", type=Path, nargs=2, metavar=("HOME", "GRID"),
+                        help="time 11 parked All Menus round trips with private RGB565 reference frames")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--trace-binder", action="store_true",
                         help="record guest Binder dispatch metadata in the private session logs")
@@ -314,11 +319,15 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.seconds is None:
         args.seconds = (3600, 1650, 2700, 4000, 5000)[args.tour or 0]
-    args.drive = args.drive or bool(args.tour)
+    if args.measure_home and (args.tour or args.unattended):
+        parser.error("--measure-home runs its own parked test")
+    if args.birch and (args.start != "home" or args.tour):
+        parser.error("--birch starts on Home and supports the short drive only")
+    args.drive = args.drive or bool(args.tour or args.measure_home)
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
     if (args.drive or args.unattended) and args.start != "home":
-        parser.error("--drive and --unattended start on factory Home")
+        parser.error("--drive and --unattended start on Home")
     return args
 
 
@@ -328,9 +337,16 @@ def main():
     key = secrets.token_hex(8)
     folder = live.directory(runs, key)
     if not runs.is_dir():
-        parser.error("set up the lab and build the virtual card first")
+        sys.exit("set up the lab and build the virtual card first")
+    if args.birch and not all((host.LAB / "home" / f).is_file() for f in ("Birch.apk", "jni.h")):
+        sys.exit("build the private app first using scripts/gen4lab/vm/home/build.py")
+    if args.measure_home:
+        try:
+            refs = response.references(args.measure_home, runs)
+        except (ValueError, OSError) as exc:
+            sys.exit(str(exc))
     cmd = command(args, key)
-    if not args.unattended:
+    if not (args.unattended or args.measure_home):
         import tkinter as tk
         root = tk.Tk()
     folder.mkdir(mode=0o700)
@@ -346,6 +362,11 @@ def main():
     try:
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
+        if args.measure_home:
+            timing = response.measure(folder, process, refs)
+            print(json.dumps(timing, indent=2), flush=True)
+            result = process.wait()
+            return result or (0 if timing["complete"] and (folder / "report.json").is_file() else 3)
         if args.unattended:
             result = process.wait()
             report = folder / "report.json"
@@ -362,6 +383,8 @@ def main():
                 return result or 3
             return result
         label = "Edited roads" if args.recipe else "Stock card"
+        if args.birch:
+            label = "Birch Home / " + label
         if args.dalvik != "factory":
             label += " / " + args.dalvik
         Window(tk, root, folder, process, label, args.drive)
