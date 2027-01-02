@@ -77,7 +77,7 @@ static Pixel original[PIXELS], background[PIXELS];
 /* The software allocator clears simplefb during its first open. Reinstate
  * the opening tile only on an untouched black panel, before the first UI. */
 static int opening_art(Pixel *target) {
-    if(!artwork("/birch/arrival.565",target)) return 0;
+    if(!artwork("/birch/arrival.gz",target)) return 0;
     struct EarlyClock clock;
     start_clock(target,&clock);
     int fd=open("/dev/birch/start",0);
@@ -106,7 +106,7 @@ static int arrival_post(void *screen,const void *handle) {
             state=-1;
         }
     } else presented=1;
-    if(state>0 && !loaded) loaded=artwork("/birch/notice.565",background);
+    if(state>0 && !loaded) loaded=artwork("/birch/notice.gz",background);
     if(state && loaded) {
         memcpy(original,pixels,BYTES);
         style_notice(pixels,background);
@@ -124,7 +124,7 @@ static int arrival_post(void *screen,const void *handle) {
 static int open_device(const Module *module, const char *name, Device **out) {
     (void)module;
     if (!ready()) return -19;
-    int themed=!strcmp(name,"fb0") && !stock_post && !access("/birch/notice.565",4);
+    int themed=!strcmp(name,"fb0") && !stock_post && !access("/birch/notice.gz",4);
     // Do disk reads before the allocator clears the previous display.
     int arrival=themed && opening_art(background);
     int result = generic->methods->open(generic, name, out);

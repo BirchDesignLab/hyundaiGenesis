@@ -7,6 +7,13 @@ static void action_row(JNIEnv *e,jobject c,const char *name,int x,int y,int w,in
     arrow(e,c,x+w-31,y+h/2,1,9,accent ? GOLD : SILVER);
 }
 
+// Reuse the active landscape for the tiny screens, including both icons.
+static void wallpaper(JNIEnv *e,jobject c,int phone,int x,int y,int w,int h) {
+    int left=driver.finish==WALNUT-FOREST ? 427 : 471;
+    stretch(e,c,night ? current_material.night : current_material.art,
+            phone ? left : 0,0,phone ? 186 : 800,phone ? 390 : 480,x,y,w,h);
+}
+
 static void menu(JNIEnv *e, jobject c) {
     const char *main_names[]={"Personalize","Sound","Display","Connections","System","Apps"};
     const char *app_names[]={"Media","CarPlay","Climate","Navigation","Tuner","All Menus"};
@@ -17,7 +24,9 @@ static void menu(JNIEnv *e, jobject c) {
         int key=page==MENU ? SELECT_FINISH+i : apps[i];
         if(pressed==key) RULE(x-129,y-60,258,149,0x23ffedd2);
         if(i%3) RULE(x-133,y-28,1,98,EDGE);
+        if(key==PHONE_KEY) wallpaper(e,c,1,x-23,y-52,46,100);
         blit(e,c,cabin,i*120,page==MENU ? 240 : 360,120,120,x-60,y-60);
+        if(key==DISPLAY) wallpaper(e,c,0,x-50,y-30,100,60);
         LABEL(page==MENU ? main_names[i] : app_names[i],x,y+79,22,pressed==key ? GOLD : PAPER);
     }
 }
@@ -33,6 +42,7 @@ static void settings_page(JNIEnv *e, jobject c) {
     const char *captions[]={"Audio","Appearance","Devices","Genesis DH"};
     RULE(29,70,742,1,EDGE);
     blit(e,c,cabin,(group+1)*120,240,120,120,99,121);
+    if(page==DISPLAY_PAGE) wallpaper(e,c,0,109,151,100,60);
     BOOK(captions[group],159,291,28,PAPER);
     for(int i=0;i<3;i++)
         action_row(e,c,labels[group][i],302,90+i*100,465,82,rows[group][i],i==0);
@@ -47,11 +57,16 @@ static void choice(JNIEnv *e, jobject c, const char *name, int x, int y, int w, 
 }
 
 static void appearance(JNIEnv *e, jobject c) {
-    for(int i=0;i<3;i++) {
-        int x=133+i*267;
-        if(pressed==FOREST+i) RULE(x-126,73,252,108,PAPER);
-        else if(i==driver.finish) RULE(x-123,76,246,102,finishes[i].metal);
-        blit(e,c,gallery,i*240,14,240,96,x-120,79);
+    const char *mode=display_light.mode==AUTOMATIC ? night ? "Auto  /  Night" : "Auto  /  Day" :
+                     night ? "Night" : "Daylight";
+    LABEL(observer ? mode : "Day",359,41,18,GOLD);
+    for(int i=0;i<FINISH_COUNT;i++) {
+        int x=210+i*380;
+        struct Material sample=material(e,i,0);
+        if(pressed==FOREST+i) RULE(x-182,73,364,108,PAPER);
+        else if(i==driver.finish) RULE(x-179,76,358,102,finishes[i].metal);
+        if(sample.art)
+            stretch(e,c,night ? sample.night : sample.art,48,77,748,204,x-176,79,352,96);
         BOOK(finishes[i].name,x,209,23,i==driver.finish ? GOLD : PAPER);
     }
     RULE(31,223,738,1,EDGE);
@@ -64,7 +79,10 @@ static void appearance(JNIEnv *e, jobject c) {
 }
 
 static void phone_page(JNIEnv *e, jobject c) {
-    blit(e,c,trim,275,0,330,272,0,89);
+    wallpaper(e,c,1,106,106,98,202);
+    // The badge shares the empty space to the right of the phone.
+    blit(e,c,trim,272,0,144,224,90,89);
+    blit(e,c,trim,272,224,240,48,90,313);
     text(e,c,audio.projection ? "iPhone connected" : "Connect iPhone",340,124,37,PAPER,1,1);
     if(audio.projection) {
         text(e,c,demo ? "Simulated connection" : "Phone projection is ready.",342,174,22,SILVER,0,1);
@@ -78,28 +96,16 @@ static void phone_page(JNIEnv *e, jobject c) {
                audio.projection ? CARPLAY_SETTINGS : MEDIA_KEY,0);
 }
 
-static void transport_buttons(JNIEnv *e,jobject c) {
-    int playing=audio.playing;
+static void transport_buttons(JNIEnv *e,jobject c,int center,int y,int step) {
     for(int i=0;i<3;i++) {
-        int x=413+145*i, y=250;
+        int x=center+step*(i-1);
         int active=pressed==PREVIOUS+i;
         if(i==1 || active) {
             dot(e,c,x,y,35,active ? PAPER : GOLD);
             dot(e,c,x,y,33,GLASS(255));
         }
-        unsigned ink=i==1 || active ? GOLD : PAPER;
-        if(i==1 && playing) {
-            RULE(x-9,y-12,6,24,ink);
-            RULE(x+3,y-12,6,24,ink);
-        } else {
-            int d=i==0 ? -1 : 1;
-            int offset=i==1 ? 3 : 0;
-            for(int j=-11;j<=11;j++) {
-                int h=12-(j+11)/2;
-                RULE(x+d*(j+offset),y-h,1,2*h+1,ink);
-            }
-            if(i!=1) RULE(x+d*13-2,y-12,4,25,ink);
-        }
+        int symbol=i==0 ? 0 : i==2 ? 3 : audio.playing ? 2 : 1;
+        blit(e,c,trim,362+36*symbol,304,36,40,x-18,y-20);
     }
 }
 
@@ -118,7 +124,7 @@ static void media_page(JNIEnv *e,jobject c) {
         track_line(e,c,track_name(),344,156,426,36,PAPER,1);
         const char *artist=demo ? "Birch Studio" : performer[0] ? performer : "Connected";
         track_line(e,c,artist,346,191,421,22,SILVER,0);
-        transport_buttons(e,c);
+        transport_buttons(e,c,558,250,145);
     } else {
         text(e,c,name,344,140,38,PAPER,1,1);
         int waiting=audio.pending==wanted;
@@ -171,7 +177,7 @@ static void climate_page(JNIEnv *e,jobject c) {
     struct CabinStatus live=climate;
     pthread_mutex_unlock(&mutex);
     if(demo) live=temperatures(72,69,3,1,1);
-    blit(e,c,cabin,304,0,496,240,152,69);
+    blit(e,c,cabin,304,0,416,240,192,69);
     for(int side=0;side<2;side++) {
         int x=side ? 689 : 111;
         int temp=side ? live.passenger : live.driver;

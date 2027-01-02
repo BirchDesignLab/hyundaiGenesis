@@ -4,6 +4,7 @@
 #include "controls.h"
 #include "driver.h"
 #include "signals.h"
+#include "interaction.h"
 extern int __android_log_print(int, const char *, const char *, ...);
 extern int access(const char *, int);
 extern int open(const char *, int, ...);
@@ -114,15 +115,17 @@ jboolean Java_lab_Preview_onTransact(JNIEnv *e, jobject self, jint code, jobject
             map = CALL(reader, "createFromParcel", "(Landroid/os/Parcel;)Ljava/lang/Object;", data);
             if (!map || (*e)->ExceptionCheck(e)) return JNI_FALSE;
         }
-        if (map && (INT(map,"getWidth","()I")!=396 || INT(map,"getHeight","()I")!=395))
+        if (map && (INT(map,"getWidth","()I")!=MAP_WIDTH || INT(map,"getHeight","()I")!=DOCK))
             return JNI_FALSE;
         pthread_mutex_lock(&mutex);
-        int visible = map_visible, first = map && !preview_logged;
+        int first = map && !preview_logged;
         if (first) preview_logged = 1;
+        if (preview) J(DeleteGlobalRef,preview);
+        preview = map ? J(NewGlobalRef,map) : 0;
+        jobject view = map_visible && panel ? J(NewLocalRef,panel) : 0;
         pthread_mutex_unlock(&mutex);
         if (first) LOG("Preview received 396x395");
-        jobject view = swap_global(e, &preview, map, visible ? &panel : 0);
-        if (view) VOID(view, "postInvalidate", "()V");
+        if (view) VOID(view, "postInvalidate", "(IIII)V",0,0,MAP_WIDTH,DOCK);
     }
     /* State, boot and motion notifications have no bitmap payload. */
     VOID(reply, "writeNoException", "()V");
@@ -176,6 +179,7 @@ static void update(JNIEnv *e, jobject view) {
 }
 
 #include "sources.h"
+#include "lighting.h"
 
 void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject intent) {
     (void)receiver;
@@ -262,6 +266,7 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
                                       STR("android.permission.BLUETOOTH"))==0);
     init_panel(e);
     VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
+    listen_light(e,activity);
     listen_climate(e,activity);
     LOG("Home attached");
 }
@@ -297,6 +302,7 @@ void ACT(onPause)(JNIEnv *e, jobject activity) {
 
 void ACT(onDestroy)(JNIEnv *e, jobject activity) {
     detach_keys();
+    stop_light(e);
     stop_climate(e);
     cancel_timeout(e);
     if(timeout) { J(DeleteGlobalRef,timeout); timeout=0; }

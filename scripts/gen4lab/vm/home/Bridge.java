@@ -141,6 +141,9 @@ class Bridge {
                 .callback("onReceive", "V", CONTEXT, INTENT).build(),
             new Bridge("lab.Cabin", "com.hkmc.hvac.HVACListener")
                 .callback("onDatcStatus", "V", type("com.hkmc.hvac.DatcStatus")).build(),
+            new Bridge("lab.Light", "com.hkmc.setup.VideoSetupListener")
+                .callback("onDimChanged", "V", "I")
+                .callback("onIlluminateStatusChanged", "V", "Z").build(),
             new Bridge("lab.Warm", "java.lang.Thread")
                 .callback("run", "V").build(),
             new Bridge("lab.Connected", "java.lang.Object")

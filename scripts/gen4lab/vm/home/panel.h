@@ -1,28 +1,32 @@
 /* Birch Home. The landscape, watch case and icons are rendered once by
  * Scenery.java. Android draws all text, hands, state and touch feedback. */
 
-enum { PAPER = 0xfffffbef, SILVER = 0xffe1e5dc, EDGE = 0x47fff2cb };
+static struct Illumination display_light;
+static int night;
+#define PAPER (night ? 0xffddd9cd : 0xfffffbef)
+#define SILVER (night ? 0xffbcc1ba : 0xffe1e5dc)
+#define EDGE (night ? 0x38fff2cb : 0x47fff2cb)
 static const struct Finish {
     const char *name;
-    unsigned metal, glass;
+    unsigned metal, glass, lamp, shade;
 } finishes[] = {
-    {"Forest",  0xfff1cd8e, 0xff071d16},
-    {"Walnut",  0xffffc088, 0xff231212},
-    {"Emerald", 0xff90e9c5, 0xff031b1d}
+    {"Forest",  0xfff1cd8e, 0xff071d16, 0xffd6bf93, 0xff071418},
+    {"Walnut",  0xffffc088, 0xff231212, 0xffeaaa76, 0xff1b1010}
 };
 #include "canvas.h"
 static struct Driver driver;
 static struct Edit draft;
 static int profile_ready, profile_fd=-1, profile_error;
-#include "interaction.h"
 static int page, drag, drag_band, notice, rotary, interactive;
+static int strip_source;
 static struct Trail trail;
 static unsigned glide, hint_time;
 static int glide_from, glide_to, hint;
 static struct Level level={10,0};
 enum { LEVEL_HINT=1, SOURCE_HINT, LINK_HINT, QUIETER_HINT, MUTE_HINT, LOUDER_HINT };
-#define GOLD (finishes[driver.finish].metal)
-#define GLASS(a) ((finishes[driver.finish].glass & 0x00ffffff) | ((unsigned)(a)<<24))
+#define FINISH (finishes[driver.finish])
+#define GOLD (night ? FINISH.lamp : FINISH.metal)
+#define GLASS(a) (((night ? FINISH.shade : FINISH.glass) & 0x00ffffff) | ((unsigned)(a)<<24))
 
 static void read_driver(void) {
     if(profile_ready) return;
@@ -98,7 +102,7 @@ static void init_panel(JNIEnv *e) {
 static void arrow(JNIEnv *,jobject,int,int,int,int,unsigned);
 static void header(JNIEnv *e, jobject c) {
     if(page==SCENIC) {
-        blit(e,c,trim,612,0,88,64,18,1);
+        blit(e,c,trim,416,0,88,64,18,1);
         LABEL("G E N E S I S",189,41,23,PAPER);
     } else if(page!=SPLIT) {
         const char *titles[PAGE_COUNT]={"","","Radio","Apple CarPlay","Climate","Menu",
@@ -115,19 +119,17 @@ static void header(JNIEnv *e, jobject c) {
         }
     }
     if(pressed==NEXT_FINISH) RULE(447,4,167,57,GLASS(178));
-    blit(e,c,trim,480,272,64,64,448,1);
+    blit(e,c,trim,448,272,32,32,464,17);
     LABEL(finishes[driver.finish].name,554,41,21,PAPER);
     RULE(626,19,1,28,0x78ffffff);
     if(page==SCENIC) {
-        const unsigned swatch[]={0xff356e48,0xffb76c3f,0xff0ba783};
-        for(int i=0;i<3;i++) {
-            int x=658+i*56;
+        for(int i=0;i<FINISH_COUNT;i++) {
+            int x=673+i*81;
             if(driver.finish==i || pressed==FOREST+i) {
-                dot(e,c,x,33,15,PAPER);
-                dot(e,c,x,33,13,GLASS(255));
+                dot(e,c,x,33,21,pressed==FOREST+i ? PAPER : GOLD);
+                dot(e,c,x,33,19,GLASS(255));
             }
-            dot(e,c,x,33,pressed==FOREST+i ? 13 : 10,swatch[i]);
-            dot(e,c,x-2,30,5,0x2affffff);
+            blit(e,c,trim,420+i*38,72,36,36,x-18,15);
         }
     } else LABEL(clock_text,710,43,26,PAPER);
 }
@@ -143,8 +145,8 @@ static void dock(JNIEnv *e, jobject c, int only) {
             RULE(x-65,396,130,84,pressed==HOME_KEY+i ? 0x30ffedd2 : 0x0ffff1d0);
             RULE(x-41,395,82,3,GOLD);
         }
-        int note=i==3 && !driver.carplay;
-        blit(e,c,note ? cabin : trim,note ? 736 : i*64,lit ? 336 : 272,64,57,x-32,393);
+        int icon=i==3 && !driver.carplay ? 6 : i;
+        blit(e,c,trim,32*(icon+(lit ? 7 : 0)),272,32,32,x-16,409);
         LABEL(names[i],x,466,20,lit ? GOLD : SILVER);
     }
 }
@@ -245,7 +247,7 @@ static void now_playing(JNIEnv *e, jobject c) {
         BOOK(value,611,353,51,PAPER);
         LABEL(audio.source==FM ? "MHz" : "kHz",711,344,21,PAPER);
     } else {
-        blit(e,c,cabin,736,336,64,58,416,304);
+        blit(e,c,trim,416,272,32,32,432,320);
         int active=media_active();
         const char *label=active ? audio.source==AUX ? "AUX" : audio.source==USB ? "USB audio" : "Bluetooth audio" :
                           audio.projection ? "Apple CarPlay" : "Bluetooth audio";
@@ -277,6 +279,7 @@ static void split_view(JNIEnv *e, jobject c, int height) {
 }
 
 #include "pages.h"
+#include "map_audio.h"
 
 static void radio_bar(JNIEnv *e, jobject c) {
     int shown=radio_band(audio.pending) ? audio.pending : on_air() ? audio.source : NONE;
@@ -427,7 +430,12 @@ static void details(JNIEnv *e,jobject c) {
 
 void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     methods(e,c);
-    if (!landscape || !trim || !gallery || !cabin) {
+    pthread_mutex_lock(&mutex);
+    display_light=lighting;
+    pthread_mutex_unlock(&mutex);
+    night=dark(display_light);
+    jobject landscape=night ? current_material.night : current_material.art;
+    if (!landscape || !trim || !cabin) {
         LOG("Incomplete artwork");
         VOID(c,"drawColor","(I)V",GLASS(255));
         LABEL("Rebuild Birch Home",400,245,28,PAPER);
@@ -437,25 +445,35 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     if (height!=480) VOID(c,"translate","(FF)V",0.0,(float)(height-480));
     // A new gesture can merge with a scheduled redraw. Trust the Canvas
     // clip, never a remembered assumption about which region is dirty.
-    int top=0;
-    if(height==480 && J(CallBooleanMethod,c,clip_id,src)) top=J(GetIntField,src,top_id);
+    // blit() reuses the source Rect. Read all four edges before it changes.
+    int top=0,l=0,r=800,bottom=480;
+    if(height==480 && J(CallBooleanMethod,c,clip_id,src)) {
+        top=J(GetIntField,src,top_id);
+        l=J(GetIntField,src,left_id);
+        r=J(GetIntField,src,right_id);
+        bottom=J(GetIntField,src,bottom_id);
+    }
     blit(e,c,landscape,0,0,800,480,0,0);
+    if(page==SPLIT && r<=MAP_WIDTH && bottom<=DOCK && !profile_error) {
+        static int clipped;
+        split_view(e,c,height);
+        if(!clipped) { LOG("Map redraw clipped 396x395"); clipped=1; }
+        return;
+    }
     if(top>=DOCK) {
-        int l=J(GetIntField,src,left_id),r=J(GetIntField,src,right_id);
         int slot=pressed-HOME_KEY;
         dock(e,c,slot>=0 && slot<6 && l>=slot*800/6 && r<=(slot+1)*800/6 ? slot : -1);
         return;
     }
     if (page!=SCENIC && page!=SPLIT) RULE(0,0,800,DOCK,GLASS(page==TUNER ? 218 : 202));
-    if (height==480 && top>=390 && J(GetIntField,src,bottom_id)<=DOCK &&
-        (page!=SPLIT || J(GetIntField,src,left_id)>=397)) {
+    if (height==480 && top>=390 && bottom<=DOCK && page!=SPLIT) {
         motion(e,view,c);
         return;
     }
     if (height==480) header(e,c);
     switch(page) {
         case SCENIC: watch(e,c); now_playing(e,c); break;
-        case SPLIT: split_view(e,c,height); now_playing(e,c); break;
+        case SPLIT: split_view(e,c,height); map_audio(e,c); break;
         case MENU: case APPS: menu(e,c); break;
         case SOUND_PAGE: case DISPLAY_PAGE: case LINKS_PAGE: case SYSTEM_PAGE: settings_page(e,c); break;
         case CABIN: climate_page(e,c); break;
@@ -475,6 +493,11 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
         LABEL("Unable to save preferences",400,44,24,PAPER);
     }
     dock(e,c,-1);
+    static int last_light=-1;
+    if(height==480 && !l && !top && r==800 && bottom==480 && last_light!=night) {
+        LOG("Light drawn %s",night ? "night" : "day");
+        last_light=night;
+    }
     static int first=1;
     if(first) { first=0; LOG("Startup drawn %u",uptime()); }
 }
@@ -589,7 +612,9 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
             else open_media(e,ctx);
             break;
         case PLAYING:
-            if(on_air()) show_page(TUNER);
+            if(page==SPLIT && suspended(&audio)) {
+                if(audio.projection && !audio.call) show_page(PHONE);
+            } else if(on_air()) show_page(TUNER);
             else if(audio.projection && !media_active()) show_page(PHONE);
             else open_media(e,ctx);
             break;
@@ -627,14 +652,17 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
             }
             if(hit==RETURN_TEST) back_page();
             break;
-        case PREVIOUS: case PLAY: case NEXT: transport(e,ctx,hit); break;
+        case PREVIOUS: case PLAY: case NEXT:
+            if(page==SPLIT) input=input_for(audio.source);
+            transport(e,ctx,hit);
+            break;
         case BACK_KEY: back_page(); break;
         case SELECT_FINISH: show_page(FINISHES); break;
         case SOUND: case DISPLAY: case CONNECTIONS: case SYSTEM: case ALL_APPS:
             show_page(SOUND_PAGE+hit-SOUND);
             break;
-        case NEXT_FINISH: case FOREST: case WALNUT: case EMERALD: {
-            int next=hit==NEXT_FINISH ? (driver.finish+1)%3 : hit-FOREST;
+        case NEXT_FINISH: case FOREST: case WALNUT: {
+            int next=hit==NEXT_FINISH ? (driver.finish+1)%FINISH_COUNT : hit-FOREST;
             if(next!=driver.finish && load_material(e,next)) {
                 driver.finish=next;
                 save_driver();
@@ -651,6 +679,12 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
             save_driver();
             break;
         case FULL_MAP: open_app(e,ctx,NAV,NAV ".NaviApp",0); break;
+        case MAP_FM: case MAP_AM:
+            tune(e,ctx,hit==MAP_FM ? FM : AM,-1);
+            break;
+        case MAP_SEEK_BACK: case MAP_SEEK_FORWARD:
+            tune(e,ctx,audio.source,seek_value(audio.source==FM,step_from(&audio),hit==MAP_SEEK_FORWARD));
+            break;
         case STOCK_TUNER: open_app(e,ctx,RADIO,RADIO ".RadioMainActivity",0); break;
         case FM_KEY: case AM_KEY:
             show_page(TUNER);
@@ -696,6 +730,10 @@ jboolean Java_lab_Panel_onTouchEvent(JNIEnv *e, jobject view, jobject motion) {
     int usable=on_air() && !audio.call &&
         (!audio.pending || (audio.pending==audio.source && audio.goal>0));
     int hit=target(page,x,y,usable,page==PHONE ? audio.projection : audio.available,transports(),input);
+    if(page==SPLIT && x>=MAP_WIDTH && y>=AUDIO_TOP && y<DOCK) {
+        if(action==0) strip_source=audio.source;
+        hit=strip_source==audio.source ? strip_key(strip_mode(&audio),x,y) : IDLE;
+    }
     if(demo && (page==MEDIA_PAGE || page==TUNER || page==PHONE) && x>=295 && x<430 && y<66) hit=PREVIEW;
     if(page==MEDIA_PAGE && (hit==PLAYER || hit==BT_SETTINGS) &&
        (media_blocked() || audio.pending==input_source(input) ||

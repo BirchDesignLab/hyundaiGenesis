@@ -395,8 +395,7 @@ def main():
     folder = live.directory(runs, key)
     if not runs.is_dir():
         sys.exit("set up the lab and build the virtual card first")
-    required = ["Birch.apk", "jni.h", *(name+".png" for name in board.ART)]
-    required.extend(theme+".565" for theme in board.THEMES)
+    required = ["Birch.apk", "jni.h", *(name+".gz" for name in board.ART)]
     if args.birch and not all((host.LAB / "home" / f).is_file() for f in required):
         sys.exit("build the private app first using scripts/gen4lab/vm/home/build.py")
     if args.measure_home:
@@ -422,7 +421,7 @@ def main():
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
         if args.measure_home or args.measure_controls:
-            timing = (interaction.measure(folder, process, host.LAB / "home/ForestMedia.565") if args.measure_controls else
+            timing = (interaction.measure(folder, process, host.LAB / "home/ForestMedia.gz") if args.measure_controls else
                       response.measure(folder, process, refs, args.birch))
             print(json.dumps(timing, indent=2), flush=True)
             result = process.wait()

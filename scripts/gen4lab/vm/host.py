@@ -41,7 +41,7 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
     if mesa:
         libraries.append("libandroid.so")
     if profile:
-        libraries.append("libjnigraphics.so")
+        libraries.extend(("libjnigraphics.so", "libz.so"))
     for name in libraries:
         subprocess.run(["debugfs", "-R", f"dump /lib/{name} {name}", "system.img"],
                        cwd=run, check=True)
@@ -55,8 +55,9 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
         "-mfloat-abi=softfp", "-march=armv7-a", "-mfpu=vfpv3-d16", "-O2", "-nostdlib",
         "-ffreestanding", "-Wl,--hash-style=sysv,--no-undefined",
     ]
+    art = ["-DBIRCH_ART", "-lz"] if profile else []
     subprocess.run([*cc, "-fPIC", "-shared", "-Wl,-soname,gralloc.virt.so",
-                    "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog"],
+                    "-o", "gralloc.virt.so", board.HERE / "gralloc.c", "-L.", "-ldl", "-lc", "-llog", *art],
                    env=env, cwd=run, check=True)
     services = [("labcan", "can_sink.c"), ("labboot", "coldboot.c"),
                 ("labalarm", "alarm.c"), ("labspi", "spi_sink.c")]
@@ -67,7 +68,7 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
         if name == "labboot" and drive:
             flags.append("-DLAB_DRIVE")
         subprocess.run([*cc, *flags, "-fno-pie", "-no-pie", "-Wl,-dynamic-linker,/system/bin/linker,-rpath-link,.",
-                        "-o", name, board.HERE / source, "-L.", "-lc"],
+                        "-o", name, board.HERE / source, "-L.", "-lc", *(art if name == "labtouch" else [])],
                        env=env, cwd=run, check=True)
     gpu = None
     if mesa:
@@ -90,11 +91,10 @@ def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=F
         (run / "stdarg.h").write_text("typedef __builtin_va_list va_list;\n", encoding="ascii")
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-I", home, "-Wl,-soname,birch.so",
                         "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog", "-landroid",
-                        "-ljnigraphics"],
+                        "-ljnigraphics", "-lz"],
                        env=env, cwd=run, check=True)
-        artwork = {name: (home / (name+".png")).read_bytes() for name in board.ART}
         personal = (listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes(),
-                    artwork, split, profile.current, demo, home)
+                    split, profile.current, demo, home)
     return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
                 coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
                 spi=(run / "labspi").read_bytes(), gpu=gpu, personal=personal,

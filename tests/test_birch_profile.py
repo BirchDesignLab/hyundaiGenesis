@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from gen4lab.vm import preferences
 
 
-# Emerald, digital, CarPlay. FM 98.7, AM 1010, then four empty slots.
-SAVED = b"BH\x01\x02\x01\x01\x39\xb0" + bytes(4)
+# Walnut, digital, CarPlay. FM 98.7, AM 1010, then four empty slots.
+SAVED = b"BH\x01\x01\x01\x01\x39\xb0" + bytes(4)
 
 
 class ProfileTests(unittest.TestCase):
@@ -35,6 +35,16 @@ class ProfileTests(unittest.TestCase):
         profile.receive(SAVED)
         self.assertEqual(profile.current, preferences.DEFAULT)
         self.assertFalse(list(self.lab.iterdir()))
+
+    def test_retired_finish_falls_back_without_rewriting_saved_choices(self):
+        path = preferences.Profile(self.lab, "driver").path
+        old = SAVED[:3] + b"\x02" + SAVED[4:]
+        path.write_bytes(old)
+        profile = preferences.Profile(self.lab, "driver")
+        self.assertEqual(profile.current, SAVED[:3] + b"\0" + SAVED[4:])
+        self.assertEqual(path.read_bytes(), old)
+        profile.receive(SAVED)
+        self.assertEqual(path.read_bytes(), SAVED)
 
     def test_invalid_packets_and_interrupted_writes_preserve_last_record(self):
         profile = preferences.Profile(self.lab, "driver")

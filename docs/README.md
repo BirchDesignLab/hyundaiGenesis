@@ -1,6 +1,6 @@
 # Genesis documentation
 
-The [project overview](../README.md) covers the 2016 Genesis sedan with the 8-inch Mobis Standard Gen4. **E483** is the software in the car. **E543** is the downloaded release used on the PC. [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) adds Birch Home to the virtual board. The factory launcher remains the default.
+The [project overview](../README.md) covers the 2016 Genesis sedan with the 8-inch Mobis Standard Gen4. **E483** is the software in the car. **E543** is the downloaded release used on the PC. [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) added Birch Home to the virtual board. The factory launcher remains the default.
 
 ## Start here
 
@@ -9,8 +9,9 @@ The [project overview](../README.md) covers the 2016 Genesis sedan with the 8-in
 | What does the owner want to preserve or change? | [Owner’s notes](what-we-know.md) · [Project rules](../CLAUDE.md) |
 | What runs in the car? | [Hardware and software](the-unit.md#identity-2026-12-03) · [What remains unknown](the-unit.md#not-known) · [Update compatibility](compatibility.md) |
 | How do I run the system on a PC? | [Set up the E543 board](head-unit-vm.md#repeat-locally) · [Open the live panel](head-unit-vm.md#open-the-live-panel) · [Build Birch Home](birch-home.md#try-it) |
-| What can I do in Birch? | [Choose a page during startup](birch-home.md#first-touch) · [Use the knob and wheel](birch-home.md#keys-and-motion) · [Try a call or source change](birch-home.md#try-an-interruption) |
-| How fast is it? | [Paired boot results](birch-home.md#cold-start) · [Artwork size and pixel checks](birch-home.md#smaller-artwork) · [Repeat the test](birch-home.md#repeat-the-comparison) |
+| What does Birch look like? | [Render both finishes with a JDK](../README.md#see-both-finishes) · [Compare day and night](birch-home.md#day-and-night) |
+| What can I do in Birch? | [Choose a page during startup](birch-home.md#first-touch) · [Control audio on Map](birch-home.md#map-and-audio) · [Use the knob and wheel](birch-home.md#keys-and-motion) · [Try a call or source change](birch-home.md#try-an-interruption) |
+| How fast is it? | [Current controls](birch-home.md#control-timings) · [Boot schedules](birch-home.md#cold-start) · [Artwork size](birch-home.md#smaller-artwork) · [Repeat the test](birch-home.md#repeat-the-comparison) |
 | How do the map tools fit together? | [Offline studio](studio.md) · [Roads, names and areas](map-features.md) · [ARM renderer](renderer-emulation.md) · [Four palettes in G45](head-unit-vm.md#four-palette-test) |
 | What has been tested over time? | [Factory Home drive](head-unit-vm.md#long-drive-with-fm) · [Android restart and stall](head-unit-vm.md#traced-stock-failure) · [Session log](../LOG.md) |
 

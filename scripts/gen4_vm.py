@@ -76,6 +76,11 @@ def observations(raw, trip=None, personal_home=False, demo=False):
     volumes = ("Telephony", "TTS", "Navi", "Ring")
     failures = list(re.finditer(r"IMicomAudioService\$Stub\$Proxy\.getCarPlay(\w+)Volume\(", log))
     after_failure = log[failures[-1].end():] if failures else ""
+    # A volume or lamp update can put two priorities and two NUL-separated
+    # tags on the UART before either message. Accept the extra tag only
+    # with that framing. A sensor change alone is no evidence of a redraw.
+    draws = re.findall(rb"(?:\bBirch[ \x00]|\x04[\x02-\x07]Birch\x00[\w.]{1,40}\x00)"
+                       rb"Light drawn (day|night)\b", raw)
     return {
         "zygote": "Zygote Accepting command socket connections" in log,
         "screen": "LabDisplay 800x480 RGB565" in log,
@@ -170,6 +175,9 @@ def observations(raw, trip=None, personal_home=False, demo=False):
         "stayHome": "LAB_STAY_HOME" in log,
         "homeBound": birch_startup_message(log, "Home attached") if personal_home else home_bound(log),
         "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
+        "birchMapClipped": "Birch Map redraw clipped 396x395" in log,
+        "birchLightListener": birch_startup_message(log, "Light listener 1"),
+        "birchLightDraws": [mode.decode("ascii") for mode in draws],
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
         "birchMapReceived": "Birch Preview received 396x395" in log,
         "birchStartup": arrival(log, demo) if personal_home else None,
@@ -424,6 +432,9 @@ def main():
                     history, args.seconds, expired, result["inputBytes"])
                 if trip:
                     result["homeWarnings"].extend(vehicle.warnings(history["drive"]))
+                    if args.birch and (not observed["birchLightListener"] or
+                                       observed["birchLightDraws"] != ["day", "night", "day"]):
+                        result["homeWarnings"].append("Birch day/night redraws unconfirmed")
             result["readbackHost"] = "windows" if args.desktop_readback else "linux"
             if clock_offset is not None:
                 result["rtcOffsetSeconds"] = round(clock_offset, 2)

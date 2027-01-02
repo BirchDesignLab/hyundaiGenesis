@@ -106,7 +106,7 @@ static void tick_until_input(int port) {
     }
 }
 static void welcome(void) {
-    if(!artwork("/birch/arrival.565",arrival)) return;
+    if(!artwork("/birch/arrival.gz",arrival)) return;
     channel=socket(1,2,0);
     if(channel<0 || bind(channel,&sender,KEYS_LEN)) {
         NOTE("LAB_PANEL_UNAVAILABLE");

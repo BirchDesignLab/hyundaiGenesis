@@ -5,11 +5,28 @@ from pathlib import Path
 import shutil
 from struct import pack
 import subprocess
+import sys
 import tempfile
 
 
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE.parents[3] / "private/gen4/arm-lab/home"
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(HERE.parents[2]))
+from gen4lab.vm import board, preferences
+
+
+def artwork_sizes(folder):
+    """Check every boot selection before replacing any working artwork."""
+    sizes = {}
+    for i, theme in enumerate(board.THEMES):
+        for j, shortcut in enumerate(("Media", "CarPlay")):
+            packet = bytearray(preferences.DEFAULT)
+            packet[3], packet[5] = i, j
+            files = board.startup_art(folder, bytes(packet))
+            sizes[theme, shortcut] = sum(len(data) for _, data, _ in files)
+    return sizes
 
 
 def manifest():
@@ -103,14 +120,18 @@ def build(jdk, ghidra):
         java = jdk / "bin" / ("java.exe" if os.name == "nt" else "java")
         (Path(temp) / "AndroidManifest.xml").write_bytes(manifest())
         subprocess.run([java, "-Djava.awt.headless=true", HERE / "Scenery.java", "."], cwd=temp, check=True)
+        sizes = artwork_sizes(Path(temp))
         subprocess.run([java, "-cp", os.pathsep.join(jars), HERE / "Bridge.java"], cwd=temp, check=True)
         pkg = Path(temp) / "Birch.apk"
         shutil.copyfile(jdk / "include/jni.h", OUTPUT / "jni.h")
-        for ext in ("*.png", "*.565", "*.rgba", "*.alpha"):
+        for ext in ("*.gz", "*.alpha"):
             for image in Path(temp).glob(ext):
                 image.replace(OUTPUT / image.name)
         pkg.replace(OUTPUT / pkg.name)
     print("VM Home declarations and instrument art:", OUTPUT)
+    print(f"Decoded Android artwork holds {sum(board.ART.values()):,} bytes of pixels.")
+    for (theme, shortcut), size in sizes.items():
+        print(f"{theme} / {shortcut} packs {size:,} bytes of artwork.")
 
 
 if __name__ == "__main__":

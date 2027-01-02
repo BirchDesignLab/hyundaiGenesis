@@ -5,14 +5,15 @@ enum Page { SCENIC, SPLIT, TUNER, PHONE, CABIN, MENU, FINISHES, FAVORITES, MEDIA
 enum Key {
     IDLE, HOME_KEY, MAP_KEY, RADIO_KEY, DOCK_KEY, CLIMATE_KEY, MENU_KEY,
     SELECT_FINISH, SOUND, DISPLAY, CONNECTIONS, SYSTEM, ALL_APPS,
-    FOREST, WALNUT, EMERALD, ANALOG, DIGITAL, NEXT_FINISH, SWAP_CLOCK,
+    FOREST, WALNUT, ANALOG, DIGITAL, NEXT_FINISH, SWAP_CLOCK,
     FULL_MAP, STOCK_TUNER, FM_KEY, AM_KEY, SCALE, LOWER, HIGHER,
     CARPLAY_SETTINGS, PROJECTION, BANK, SLOT1, SLOT2, SLOT3, SLOT4, SLOT5, SLOT6,
     PIN_MEDIA, PIN_PHONE, PLAYING, BACK_KEY, STOCK_CLIMATE, MEDIA_KEY, PHONE_KEY,
     STOCK_SOUND, STOCK_DISPLAY, STOCK_LINKS, STOCK_SETUP, STOCK_APPS, STOCK_CLOCK, INFO,
     BT_SETTINGS, BLUETOOTH_KEY, USB_KEY, AUX_KEY, PREVIOUS, PLAY, NEXT, PLAYER,
     EDIT_FAVORITES, CANCEL_EDIT, REMOVE_STATION,
-    PREVIEW, LINK_TEST, CALL_TEST, PROJECTION_TEST, USB_TEST, LATE_TEST, RETURN_TEST
+    PREVIEW, LINK_TEST, CALL_TEST, PROJECTION_TEST, USB_TEST, LATE_TEST, RETURN_TEST,
+    MAP_FM, MAP_AM, MAP_SEEK_BACK, MAP_SEEK_FORWARD
 };
 enum Input { BT_AUDIO, USB_AUDIO, AUX_AUDIO };
 static const int apps[]={MEDIA_KEY, PHONE_KEY, CLIMATE_KEY, FULL_MAP, STOCK_TUNER, STOCK_APPS};
@@ -28,24 +29,24 @@ static int submenu(int p) {
 static int bank_destination(int page) {
     return page==FAVORITES ? TUNER : FAVORITES;
 }
-enum { DOCK = 395, TUNE_LEFT = 63, TUNE_RIGHT = 737 };
+enum { DOCK = 395, MAP_WIDTH = 396, AUDIO_TOP = 307, TUNE_LEFT = 63, TUNE_RIGHT = 737 };
 static int radio_key(int x) {
     return x<185 ? FM_KEY : x<365 ? AM_KEY : x<580 ? BANK : STOCK_TUNER;
 }
 static int target(int page, int x, int y, int on_air, int connected, int controls, int input) {
     if (x < 0 || x >= 800 || y < 0 || y >= 480) return IDLE;
     if (y >= DOCK) return HOME_KEY + x*6/800;
-    if (page == SPLIT && x < 396) return FULL_MAP;
+    if (page == SPLIT && x < MAP_WIDTH) return FULL_MAP;
     if (submenu(page) && y<69 && x<79) return BACK_KEY;
     if (y < 68 && x >= 449 && x < 624) return NEXT_FINISH;
-    if (page==SCENIC && y<68 && x>=630) return FOREST+(x-630)*3/170;
+    if (page==SCENIC && y<68 && x>=630) return x<715 ? FOREST : WALNUT;
     switch(page) {
         case SCENIC:
             if (x < 334 && y >= 65) return SWAP_CLOCK;
             if (x >= 385 && y >= 265) return PLAYING;
             break;
         case SPLIT:
-            if (y >= 259) return PLAYING;
+            if (y >= 166 && y < AUDIO_TOP) return PLAYING;
             break;
         case FAVORITES:
             if(y<68 && x>=324 && x<440) return EDIT_FAVORITES;
@@ -85,7 +86,7 @@ static int target(int page, int x, int y, int on_air, int connected, int control
             if(x>=300 && y>=81 && y<381) return rows[page-SOUND_PAGE][(y-81)/100];
             break;
         case FINISHES:
-            if (y>=75 && y<227) return FOREST + x*3/800;
+            if (y>=75 && y<227) return x<400 ? FOREST : WALNUT;
             if (y>=231 && y<305 && x>=220) return x<500 ? ANALOG : DIGITAL;
             if (y>=307 && y<385 && x>=220) return x<500 ? PIN_MEDIA : PIN_PHONE;
             break;

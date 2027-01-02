@@ -5,7 +5,7 @@ import java.awt.geom.*;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.Random;
-import javax.imageio.ImageIO;
+import java.util.zip.GZIPOutputStream;
 import static java.lang.Math.*;
 
 class Scenery {
@@ -13,18 +13,22 @@ class Scenery {
     record Light(String name, int sky, int horizon, int mist, int stone, int trees,
                  int shadow, int lake, int metal, int sunX, int sunY) {}
     static final Light[] LIGHTS = {
-        new Light("Forest", 0x183238,0xffdd97,0xf5cc85,0x3c5549,0x123a31,0x061914,0x367267,0xf1cd8e,556,151),
-        new Light("Walnut", 0x482e36,0xffbc7a,0xffaa66,0x874635,0x4e2720,0x211414,0xaf6240,0xffc088,494,174),
-        new Light("Emerald",0x061729,0x73cdba,0x99e7cf,0x164950,0x073c36,0x041819,0x115e54,0x90e9c5,620,110)
+        new Light("Forest", 0x143437,0xffde9e,0xf6d49a,0x395c50,0x0c3e30,0x051a14,0x29695e,0xf1cd8e,556,146),
+        new Light("Walnut", 0x492237,0xffb373,0xff9a57,0x89402c,0x532421,0x221210,0x9d4d2c,0xffc088,512,162)
+    };
+    static final Light[] MOONLIGHT = {
+        new Light("Forest",0x030819,0x436585,0x577795,0x172f44,0x0a282a,0x040f12,0x102b37,0xd6bf93,571,116),
+        new Light("Walnut",0x0a0819,0x88504a,0x984b32,0x422430,0x28131a,0x130b0d,0x482128,0xeaaa76,532,126)
     };
 
     final Light light;
-    final boolean night;
+    final boolean night, walnut;
     final Random random;
     final int seed;
-    Scenery(int index) {
-        light = LIGHTS[index];
-        night = index == 2;
+    Scenery(int index, boolean night) {
+        light = (night ? MOONLIGHT : LIGHTS)[index];
+        this.night = night;
+        walnut = index == 1;
         seed = 73 + index*327;
         random = new Random(seed);
     }
@@ -71,19 +75,145 @@ class Scenery {
         int c = mix(light.sky, light.horizon, pow(unit(y/214),1.4));
         double d = hypot(x-light.sunX,y-light.sunY);
         if (night) {
-            // A folded curtain of light above the mountains.
-            double h = 167 - 53*cos(.011*x) + 23*sin(.024*x) + 14*noise(x/39,seed);
-            double dy = (y-h)/44;
-            double ray = .66+.24*detail(x/10+y*.022,seed+1);
-            c = mix(c,0x42ffad, exp(-abs(dy)*(dy<0 ? 1.3 : 5))*ray*.62);
-            c = mix(c,0xcee7dc, exp(-d/39)*.65);
+            int glow=walnut ? 0xffac6d : 0xabc8ee;
+            double cloud=detail(x/103+seed,y/24+x*.012+noise(x/88,y/55));
+            c=mix(c,glow,exp(-d/46)*.51);
+            c=mix(c,light.mist,unit(cloud)*.16);
+            if(d<24) {
+                double rock=detail(x/7,y/7)+.38*detail(x/2,y/2);
+                int moon=mix(walnut ? 0xffd196 : 0xe4eaf4,glow,.14+.3*rock);
+                double curve=sqrt(max(0,23*23-pow(y-light.sunY,2)));
+                moon=mix(moon,c,unit((light.sunX-x+.41*curve)*.4)*.86);
+                c=mix(c,moon,24-d);
+            }
+            return c;
         } else {
             double cloud = detail(x/117+seed,y/12+11+.00007*(x-440)*(x-440));
             c = mix(c,light.mist, .18*cloud+.033);
             c = mix(c,light.horizon, .68*exp(-d/136));
             c = mix(c,0xfff5c6, .95*exp(-d/41));
         }
-        return mix(c,night ? 0xfff5d7 : 0xfffbd6, (night ? 17 : 23)-d);
+        return mix(c,walnut ? 0xffedbf : 0xfffbd6, (walnut ? 26 : 23)-d);
+    }
+
+    void stars(Graphics2D g) {
+        Random sky=new Random(seed+42);
+        for(int i=0;i<820;i++) {
+            double x=sky.nextDouble()*W, y=sky.nextDouble()*196;
+            // A denser band above the western end of the lake.
+            if(i>580) x=345+y*.94+sky.nextGaussian()*38;
+            double d=hypot(x-light.sunX,y-light.sunY);
+            if(d<30) continue;
+            double r=.42+1.8*pow(sky.nextDouble(),7);
+            float a=(float)(unit((d-26)/88)*unit((218-y)/110)*(.33+r*.28));
+            g.setColor(new Color(1f,.95f,.87f,a));
+            g.fill(new Ellipse2D.Double(x,y,r,r));
+            if(r>2.12) {
+                g.setColor(new Color(1f,.94f,.86f,.4f*a));
+                segment(g,.65,x-2,y+1,x+4,y+1);
+                segment(g,.65,x+1,y-2,x+1,y+4);
+            }
+        }
+    }
+    void flock(Graphics2D g) {
+        g.setColor(new Color(0x9b291e15,true));
+        for(int i=0;i<5;i++) {
+            double x=(walnut ? 621 : 428)+i*13, y=120+abs(2-i)*6+4*sin(i*4);
+            double r=i==2 ? 6 : 4;
+            g.setStroke(new BasicStroke(1.05f));
+            g.draw(new QuadCurve2D.Double(x-r,y-r*.52,x-2,y-r*.51,x,y));
+            g.draw(new QuadCurve2D.Double(x,y,x+1,y-r*.36,x+r,y-r*.47));
+        }
+    }
+
+    void lamp(Graphics2D g,double x,double y,float radius) {
+        g.setPaint(new RadialGradientPaint((float)x,(float)y,radius,
+            new float[]{0,.15f,1},new Color[]{new Color(0xffedc2),new Color(0xa0ed8920,true),
+                new Color(0xff852a,true)}));
+        g.fill(new Ellipse2D.Double(x-radius,y-radius,2*radius,2*radius));
+        g.setColor(new Color(0xffe5a4));
+        g.fill(new Ellipse2D.Double(x-1,y-1,2,2));
+    }
+    // Small timber lodge and dock at the edge of the near shore.
+    void lodge(Graphics2D g) {
+        g=(Graphics2D)g.create();
+        g.translate(399,280);
+        int beam=light.shadow, wall=night ? 0x1c2223 : 0x533920;
+        int gold=night ? 0xffb450 : 0xdfb479;
+        shape(g,beam,-112,-19,-72,-20,-35,-11,-7,-4,31,0,-49,5,-126,8);
+        for(int i=0;i<24;i++) {
+            double x=-102+i*2.8;
+            pine(g,x,1,7+(24-i)*(.9+1.7*random.nextDouble()),beam);
+        }
+        g.setColor(new Color(beam));
+        g.fillRect(-32,-3,101,2);
+        for(int i=0;i<7;i++) g.fillRect(i*10,-1,1,5);
+        g.fillRect(-22,-30,5,19);
+        g.fillRect(-37,-17,61,15);
+        shape(g,wall,-35,-19,-26,-28,9,-28,23,-17,23,-4,-35,-4);
+        for(int i=0;i<8;i++) {
+            g.setColor(new Color(mix(wall,beam,.52)));
+            segment(g,.7,-35,-4-i*1.7,22,-4-i*1.7);
+        }
+        shape(g,beam,-41,-16,-29,-30,11,-30,-2,-16);
+        shape(g,beam,-6,-15,10,-32,27,-15,23,-15,10,-28,-2,-15);
+        g.setColor(new Color(gold));
+        segment(g,1,-28,-30,10,-30,26,-15);
+        for(int i=0;i<3;i++) g.fillRect(3+i*5,-17,4,11);
+        shape(g,gold,3,-19,10,-26,17,-19);
+        for(int i=0;i<4;i++) g.fillRect(-30+7*i,-14,4,5);
+        g.setColor(new Color(beam));
+        segment(g,1,-32,-12,-3,-12);
+        segment(g,1,2,-13,18,-13);
+        segment(g,1,62,-1,62,-8);
+        segment(g,1,15,-6,29,-2,54,-2);
+        if(!night) {
+            g.setColor(new Color(0x8b7252));
+            segment(g,.9,-33,-22,3,-22);
+        }
+        if(night) {
+            lamp(g,10,-13,17);
+            lamp(g,62,-5,6);
+        }
+        for(int i=0;i<48;i++) {
+            double x=11+hash(5,i)*11;
+            g.setColor(new Color(0xffaf50|(int)(160*exp(-i/19.))<<24,true));
+            segment(g,1,x,6+i*.74,x+hash(i,0)*15,6+i*.74);
+        }
+        g.dispose();
+    }
+    // Lay the masonry into the distant shore before reflecting it in water.
+    void viaduct(Graphics2D g) {
+        int ink=mix(light.trees,light.shadow,.52);
+        g.setColor(new Color(ink));
+        g.fillRect(315,215,420,7);
+        for(int i=0;i<10;i++) {
+            int x=315+i*42;
+            Path2D arch=new Path2D.Double();
+            arch.moveTo(x,256);
+            arch.lineTo(x,221);
+            arch.lineTo(x+42,221);
+            arch.lineTo(x+42,256);
+            arch.lineTo(x+39,256);
+            arch.curveTo(x+39,213,x+3,213,x+3,256);
+            arch.closePath();
+            g.fill(arch);
+            g.setColor(new Color(night ? 0x8f482f : 0xc2774b));
+            g.setStroke(new BasicStroke(1));
+            g.draw(new CubicCurve2D.Double(x+40,256,x+40,211,x+2,211,x+2,256));
+            g.setColor(new Color(ink));
+        }
+        g.setColor(new Color(night ? 0xe49657 : 0xffb764));
+        segment(g,1,316,216,733,216);
+        for(int x=357;x<=693;x+=42) {
+            g.setColor(new Color(ink));
+            segment(g,1,x,208,x,215);
+            if(night) lamp(g,x,208,9);
+        }
+        // Tuck the near end into a wooded abutment.
+        shape(g,ink,226,240,279,205,312,209,348,257,226,257);
+        for(int i=0;i<22;i++)
+            pine(g,265+i*3,222+i,13+30*random.nextDouble(),ink);
     }
 
     // Draw the branching edge of a tree with separate, tapering boughs.
@@ -138,7 +268,8 @@ class Scenery {
                         double u = x+dh*.6*signum(x-light.sunX);
                         double face = detail(u/18+layer*110,dh/72);
                         double glint=unit((face-.17)*1.2) * exp(-dh/19);
-                        c=mix(c,night ? 0xc5f7ff : 0xfff2cc,glint*(.81-.19*layer));
+                        int snow=walnut ? (night ? 0xbf7862 : 0xffcc8f) : (night ? 0xadc6ec : 0xfff9ed);
+                        c=mix(c,snow,glint*(.92-.20*layer)*(night ? .63 : 1));
                     }
                     double fog = .22+.17*detail(x/115,seed+layer+r*.016);
                     canvas.setRGB(j,r,mix(c,light.mist,unit(dh/42)*fog*(1-.47*fall)));
@@ -150,7 +281,7 @@ class Scenery {
     }
 
     void lake(BufferedImage image) {
-        int glint = night ? 0xc2fdec : 0xffefa9;
+        int glint = night ? (walnut ? 0xe99859 : 0xbad5ff) : 0xffefa9;
         for(int i=0;i<W*2;i++) {
             double x=i*.5;
             for (int j=SHORE*2;j<DOCK*2;j++) {
@@ -181,23 +312,36 @@ class Scenery {
             }
         }
     }
+    // Both the finish samples and the dock are cut from the same material.
+    static int material(boolean wood,double x,double y) {
+        if(wood) {
+            double curl=detail(x/134,y/43);
+            double ring=y*.49+curl*5+2*noise(x/62,y/12)+sin(x/42.);
+            double body=.46+.24*curl+.12*sin(ring)+.07*sin(ring*3.3)+.12*noise(x/33,y);
+            return mix(0x170906,0x93471f,body);
+        }
+        double hide=noise(x/2.2,y/1.7)-noise((x+1)/2.2,(y+1)/1.7);
+        return mix(0x031711,0x255538,.36+.24*hide+.12*noise(x/21,y/12));
+    }
+
     BufferedImage landscape() {
         BufferedImage hi = new BufferedImage(W*2,H*2,BufferedImage.TYPE_INT_RGB);
         Graphics2D g = graphics(hi);
         g.scale(2,2);
         for(int y=0;y<SHORE*2;y++)
             for(int x=0;x<W*2;x++) hi.setRGB(x,y,sky(x*.5,y*.5));
-        if (night) for(int i=0;i<250;i++) {
-            g.setColor(new Color(1f,1f,1f,random.nextFloat()*.8f));
-            double r=.34+random.nextDouble()*1.24;
-            g.fill(new Ellipse2D.Double(random.nextDouble()*W,random.nextDouble()*155,r,r));
-        }
+        // Use an independent sequence for stars. The ridges, forest and
+        // shore are in precisely the same place when the lights change.
+        if(night) stars(g);
+        else flock(g);
         ridges(hi,g);
+        if(walnut) viaduct(g);
         lake(hi);
         shore(g,true,0,433,284,mix(light.trees,light.mist,.065));
         shore(g,false,0,180,269,light.trees);
         shore(g,true,1,366,315,mix(light.trees,light.shadow,.32));
         shore(g,false,1,151,304,mix(light.trees,light.shadow,.66));
+        if(!walnut) lodge(g);
         shore(g,true,2,304,388,light.shadow);
         shore(g,false,2,79,372,light.shadow);
         for(int n=0;n<83;n++) {
@@ -217,12 +361,14 @@ class Scenery {
             int c=img.getRGB(x,y);
             c=mix(c,light.shadow,.85*pow(unit(1-y/113.),1.2));
             c=mix(c,light.shadow,.52*pow(unit(1-x/382.),1.2));
-            c=mix(c,light.shadow,.96*pow(unit((y-255.)/138.),.82));
+            c=mix(c,light.shadow,.96*pow(unit((y-260.)/133.),.69));
+            if(x>400) c=mix(c,light.shadow,.44*unit((y-280.)/37)*unit((x-400.)/96));
             if(y>=DOCK) {
                 double t=(double)(y-DOCK)/(H-DOCK);
-                c=mix(light.shadow,0x0a0a0a,.24+.48*t);
-                c=grain(c,(int)(12*exp(-t*11)));
-                if (y==DOCK) c=mix(c,light.metal,.31+.11*sin(x*.017));
+                c=material(walnut,x,y-DOCK);
+                c=mix(c,0x050608,night ? .63 : .23+.36*t);
+                if (y==DOCK) c=mix(c,light.metal,.41+.18*sin(x*.017));
+                if (y==DOCK+1) c=0x090705;
             }
             // Triangular dither before Android's RGB565 quantization.
             int d=(int)round((random.nextDouble()-random.nextDouble())*(y<DOCK ? 5 : 3));
@@ -276,15 +422,23 @@ class Scenery {
             if (r>118) color=0x100e0a;
             else if (r>116.3) color=mix(metal,0xffecba,.38);
             else if (r>114.4) color=mix(metal,0x171410,.66);
-            else if (r>110) color=metal;
+            else if (r>110) {
+                double cut=cos(144*a);
+                color=mix(metal,cut>0 ? 0xfff7d7 : 0x1a1108,.6*abs(cut));
+            }
             else if (r>109) color=mix(gold,0xfff5e6,.35);
             else if (r>107) color=dark;
             else {
                 double sun=.36+.41*abs(cos(a+1.3))+.13*noise(a*132,seed)+.085*sin(464*a);
-                int enamel=mix(light.trees,night?0x30b18a:light.mist,.12);
-                color=mix(mix(dark,0x000302,.66),enamel,sun*unit((109-r)/23)*.68);
-                if(r<76) color=mix(color,dark,.10+.055*sin(r*3.1));
-                if(abs(r-76)<.42 || abs(r-103)<.42) color=mix(color,gold,.35);
+                int enamel=walnut ? material(true,x+50,y+17) : 0x226b4c;
+                color=mix(mix(dark,0x000302,.70),enamel,sun*unit((109-r)/23)*.84);
+                if(r<76) {
+                    // Engine-turned waves in the enamel, cross-cut veneer in the walnut dial.
+                    double wave=sin(1.8*r+2.2*cos(24*a+.06*r));
+                    if(walnut) color=mix(color,enamel,.38);
+                    else color=grain(color,(int)(wave*5*unit(r/36)));
+                }
+                if(abs(r-76)<.42 || abs(r-103)<.42) color=mix(color,gold,.55);
             }
             img.setRGB(i,j,0xff000000|grain(color,(int)(random.nextGaussian()*2)));
         }
@@ -293,6 +447,7 @@ class Scenery {
         g.translate(136,136);
         for (int i=0;i<60;i++) {
             if(i%5==0) {
+                paint(g,new Ellipse2D.Double(-1.3,-106,2.6,2.6),0xfff3be);
                 for(int s : i==0 ? new int[]{-1,1} : new int[]{0}) {
                     double x=s*3.3;
                     shape(g,0x100d08,x-2,-99,x+3,-99,x+2,-81,x-1,-81);
@@ -305,14 +460,26 @@ class Scenery {
             }
             g.rotate(PI/30);
         }
+        if(walnut) {
+            caption(g,"XII",0,-58,15,gold,true);
+            caption(g,"III",65,5,15,gold,true);
+            caption(g,"VI",0,70,15,gold,true);
+            caption(g,"IX",-65,5,15,gold,true);
+        } else {
+            // The inner chapter ring follows the five-minute indices.
+            for(int i=0;i<12;i++) {
+                shape(g,gold,-2,-73,2,-73,0,-69);
+                g.rotate(PI/6);
+            }
+        }
         g.translate(0,-38);
         g.scale(.68,.68);
         wings(g,gold);
         g.dispose();
     }
 
-    void phone(Graphics2D g, BufferedImage scene) {
-        // The phone and its lead share the landscape of the selected finish.
+    void phone(Graphics2D g) {
+        // A transparent window lets the same frame show both landscapes.
         g=(Graphics2D)g.create(275,0,330,272);
         g.translate(155,119);
         g.setColor(new Color(light.metal));
@@ -328,10 +495,9 @@ class Scenery {
         g.fillRoundRect(-57,-110,114,218,35,35);
         g.setColor(new Color(0x080b0c));
         g.fillRoundRect(-54,-107,108,212,31,31);
-        Shape bounds=g.getClip();
-        g.clip(new RoundRectangle2D.Double(-49,-102,98,202,24,24));
-        g.drawImage(scene,-49,-102,49,100,light.sunX-93,0,light.sunX+93,390,null);
-        g.setClip(bounds);
+        g.setComposite(AlphaComposite.Clear);
+        g.fillRoundRect(-49,-102,98,202,24,24);
+        g.setComposite(AlphaComposite.SrcOver);
         g.fillRoundRect(-17,-97,34,8,9,9);
         g.setColor(Color.WHITE);
         segment(g,2.4,-15,94,15,94);
@@ -527,7 +693,7 @@ class Scenery {
     // Upholstery is drawn in layers. The side bolsters cast the darkest
     // shadows. Perforations and twin topstitching follow the insert clips.
     void leather(Graphics2D g, Shape s, int y, int height, boolean quilt) {
-        int hide=mix(light.stone,night?0x726657:0xb4713e,night?.38:.71);
+        int hide=mix(light.stone,0xb4713e,.71);
         int seam=mix(hide,0x120a08,.68), highlight=mix(hide,0xffdcaf,.41);
         wash(g,s,0,y,0,height,highlight,hide,mix(hide,seam,.32),hide,seam);
         Shape clip=g.getClip();
@@ -552,7 +718,7 @@ class Scenery {
         g.draw(s);
     }
     void seat(Graphics2D g) {
-        int tan=mix(light.stone,night?0x938679:0xd38a52,night?.38:.68);
+        int tan=mix(light.stone,0xd38a52,.68);
         int dark=mix(tan,0x130d0b,.8);
         for(int x:new int[]{-18,13})
             wash(g,new Rectangle(x,26,6,22),x,0,6,0,0x443526,0xf6f6eb,0x534332);
@@ -630,7 +796,7 @@ class Scenery {
 
     // Matched miniatures for the Menu and Apps pages. Reuse actual
     // instrument artwork for the watch, seats, record and phone.
-    void miniature(Graphics2D page, BufferedImage scene, BufferedImage trim, BufferedImage atlas, int index) {
+    void miniature(Graphics2D page, BufferedImage trim, BufferedImage atlas, int index) {
         Graphics2D g=tile(page,(index%6)*120,240+index/6*120,120,120);
         g.translate(60,60);
         halo(g,light.metal,60);
@@ -660,7 +826,7 @@ class Scenery {
             case 2 -> {
                 shine(g,new RoundRectangle2D.Double(-56,-36,112,72,9,9),accent);
                 paint(g,new RoundRectangle2D.Double(-54,-34,108,68,7,7),0x080808);
-                g.drawImage(scene,-50,-30,50,30,0,0,W,H,null);
+                // The display page and Menu insert the current wallpaper.
             }
             case 3 -> {
                 shine(g,disc(46),accent);
@@ -740,7 +906,7 @@ class Scenery {
         g.scale(2,2);
         record(g,scene);
         cabin(g);
-        for(int i=0;i<12;i++) miniature(g,scene,trim,hi,i);
+        for(int i=0;i<12;i++) miniature(g,trim,hi,i);
         for(int i=0;i<2;i++) {
             Graphics2D note=tile(g,736,272+i*64,64,64);
             note.translate(32,32);
@@ -763,12 +929,12 @@ class Scenery {
         return result;
     }
 
-    BufferedImage instruments(BufferedImage scene) {
+    BufferedImage instruments() {
         BufferedImage hi=new BufferedImage(W*2,H*2,BufferedImage.TYPE_INT_ARGB);
         clock(hi);
         Graphics2D g=graphics(hi);
         g.scale(2,2);
-        phone(g,scene);
+        phone(g);
         Graphics2D wing=(Graphics2D)g.create();
         wing.translate(656,32);
         wings(wing,light.metal);
@@ -786,6 +952,74 @@ class Scenery {
         g.dispose();
         // The badge ends at x=700 and the last dock row at y=400.
         return reduce(hi).getSubimage(0,0,700,400);
+    }
+
+    // Work at the original coordinates until the miniatures have sampled
+    // their full-size instruments. Pack the final pixels without rescaling
+    // or a second alpha conversion. The badge fits to the right of the phone.
+    static void copy(BufferedImage src, int x, int y, int w, int h, BufferedImage dst, int u, int v) {
+        dst.setRGB(u,v,w,h,src.getRGB(x,y,w,h,null,0,w),0,w);
+    }
+
+    BufferedImage trimSheet(BufferedImage trim, BufferedImage cabin) {
+        var sheet=new BufferedImage(512,344,BufferedImage.TYPE_INT_ARGB);
+        copy(trim,0,0,272,272,sheet,0,0);
+        copy(trim,365,0,240,272,sheet,272,0);
+        copy(trim,612,0,88,64,sheet,416,0);
+        // Normal and selected dock icons, Media, then the finish leaf.
+        for(int row=0;row<2;row++) {
+            for(int i=0;i<6;i++)
+                copy(trim,i*64+16,288+row*64,32,32,sheet,32*(row*7+i),272);
+            copy(cabin,752,288+row*64,32,32,sheet,32*(row*7+6),272);
+        }
+        copy(trim,496,288,32,32,sheet,448,272);
+        for(int i=0;i<2;i++) for(int y=0;y<36;y++) for(int x=0;x<36;x++) {
+            double d=hypot(x-17.5,y-17.5);
+            int c=material(i==1,x*1.6,y*1.4);
+            c=mix(c,i==1 ? 0xd17535 : 0x3b9958,.32);
+            c=mix(c,0xfff3cf,(1-y/35.)*.18+.36*exp(-hypot(x-10,y-5)/6));
+            if(d>14.4) c=mix(c,light.metal,.6+.33*cos(atan2(y-18,x-18)*2-1));
+            sheet.setRGB(420+i*38+x,72+y,(int)(unit(16.5-d)*255)<<24|c);
+        }
+        // Stretch this narrow vertical wash over the lower half of the
+        // panorama on Map. It ends above the phone cable in the atlas.
+        for(int y=0;y<212;y++) {
+            int alpha=(int)round(231*(.5-.5*cos(PI*unit((y-27.)/105))));
+            for(int x=504;x<512;x++) sheet.setRGB(x,y,alpha<<24|light.shadow);
+        }
+        // The tuning comb and transport symbols share a single 40px row.
+        // Only the pointer and selected state change while the user tunes.
+        var g=graphics(sheet);
+        for(int i=0;i<=50;i++) {
+            int x=5+i*7, h=i%5==0 ? 21 : i%5==2 ? 11 : 7;
+            g.setColor(new Color((i%5==0 ? 0xba000000 : 0x70000000)|light.metal,true));
+            segment(g,i%5==0 ? 1.8 : 1,x,332-h,x,332);
+        }
+        g.setColor(new Color(0x50fff2cb,true));
+        segment(g,1,4,336,356,336);
+        for(int i=0;i<4;i++) {
+            int x=380+36*i, y=324, d=i==0 ? -1 : 1;
+            int ink=i==0||i==3 ? 0xfffbef : light.metal;
+            g.setColor(new Color(ink));
+            if(i==2) {
+                g.fillRect(x-9,y-12,6,24);
+                g.fillRect(x+3,y-12,6,24);
+            } else {
+                if(i==1) x+=3;
+                shape(g,ink,x-11*d,y-12,x+11*d,y,x-11*d,y+12);
+                if(i!=1) g.fillRect(x+12*d-2,y-12,4,24);
+            }
+        }
+        g.dispose();
+        return sheet;
+    }
+
+    static BufferedImage cabinSheet(BufferedImage cabin) {
+        var sheet=new BufferedImage(720,480,BufferedImage.TYPE_INT_ARGB);
+        copy(cabin,0,0,304,240,sheet,0,0);
+        copy(cabin,344,0,416,240,sheet,304,0);
+        copy(cabin,0,240,720,240,sheet,0,240);
+        return sheet;
     }
 
     static void caption(Graphics2D g, String s, int x, int y, int size, int ink, boolean book) {
@@ -896,7 +1130,9 @@ class Scenery {
             else if(format==Format.LANDSCAPE) data.putShort(panelColor(p,x,y));
             else data.putShort((short)((p>>8&0xf800)|(p>>5&0x7e0)|(p>>3&31)));
         }
-        java.nio.file.Files.write(path,data.array());
+        try(var stream=new GZIPOutputStream(java.nio.file.Files.newOutputStream(path))) {
+            stream.write(data.array());
+        }
     }
 
     static void clockDigits(Path out) throws Exception {
@@ -911,28 +1147,67 @@ class Scenery {
         java.nio.file.Files.write(out.resolve("Clock.alpha"),alpha);
     }
 
+    // An offline material study from the same source art. Nothing from
+    // this sheet is included in the application or in the guest archive.
+    static void preview(Path out) throws Exception {
+        var sheet=new BufferedImage(W*2+4,H*2+4,BufferedImage.TYPE_INT_RGB);
+        for(int i=0;i<LIGHTS.length;i++) {
+            var day=new Scenery(i,false);
+            var dawn=day.landscape();
+            var trim=day.instruments();
+            for(int j=0;j<2;j++) {
+                var scene=j==0 ? day : new Scenery(i,true);
+                var g=graphics(sheet);
+                g.translate(j*(W+4),i*(H+4));
+                g.drawImage(j==0 ? dawn : scene.landscape(),0,0,null);
+                if(j==1) g.setComposite(AlphaComposite.SrcOver.derive(223/255f));
+                g.drawImage(trim,34,57,306,329,0,0,272,272,null);
+                g.setColor(new Color(0xfffbe8));
+                segment(g,7,119,156,170,193);
+                segment(g,4,170,193,251,146);
+                int gold=scene.light.metal;
+                g.setColor(new Color(gold));
+                g.fillOval(164,187,12,12);
+                caption(g,scene.light.name,170,353,32,0xfffbef,true);
+                caption(g,j==0 ? "D A Y" : "N I G H T",170,378,15,gold,false);
+                for(int k=0;k<6;k++) {
+                    var icon=(Graphics2D)g.create();
+                    icon.translate((2*k+1)*W/12,437);
+                    icon.scale(1.25,1.25);
+                    symbol(icon,k);
+                    icon.dispose();
+                }
+                g.dispose();
+            }
+        }
+        java.nio.file.Files.createDirectories(out.toAbsolutePath().getParent());
+        try(var file=java.nio.file.Files.newOutputStream(out)) {
+            javax.imageio.ImageIO.write(sheet,"png",file);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if(args.length==2 && args[0].equals("--preview")) {
+            preview(Path.of(args[1]));
+            return;
+        }
+        if(args.length!=1 || args[0].startsWith("--"))
+            throw new IllegalArgumentException("Expected an output directory or --preview FILE.png");
         Path out=Path.of(args[0]);
         clockDigits(out);
-        BufferedImage gallery=new BufferedImage(720,132,BufferedImage.TYPE_INT_RGB);
-        Graphics2D g=graphics(gallery);
         for(int index=0;index<LIGHTS.length;index++) {
-            var scene=new Scenery(index);
+            var scene=new Scenery(index,false);
             var image=scene.landscape();
-            var trim=scene.instruments(image);
-            ImageIO.write(trim,"png",out.resolve(scene.light.name+"Trim.png").toFile());
+            var trim=scene.instruments();
             var cabin=scene.details(image,trim);
             String name=scene.light.name;
-            ImageIO.write(cabin,"png",out.resolve(name+"Cabin.png").toFile());
-            pixels(out.resolve(name+".565"),image,Format.LANDSCAPE);
-            pixels(out.resolve(name+"Trim.rgba"),trim,Format.RGBA);
-            pixels(out.resolve(name+"Cabin.rgba"),cabin,Format.RGBA);
-            pixels(out.resolve(name+"Media.565"),scene.arrival(image,false),Format.EARLY);
-            pixels(out.resolve(name+"CarPlay.565"),scene.arrival(image,true),Format.EARLY);
-            pixels(out.resolve(name+"Notice.565"),scene.notice(image),Format.EARLY);
-            g.drawImage(image,index*240,0,(index+1)*240,132,80,0,W,DOCK,null);
+            pixels(out.resolve(name+".gz"),image,Format.LANDSCAPE);
+            pixels(out.resolve(name+"Night.gz"),new Scenery(index,true).landscape(),Format.LANDSCAPE);
+            pixels(out.resolve(name+"Trim.gz"),scene.trimSheet(trim,cabin),Format.RGBA);
+            pixels(out.resolve(name+"Cabin.gz"),cabinSheet(cabin),Format.RGBA);
+            pixels(out.resolve(name+"Media.gz"),scene.arrival(image,false),Format.EARLY);
+            pixels(out.resolve(name+"CarPlay.gz"),scene.arrival(image,true),Format.EARLY);
+            pixels(out.resolve(name+"Notice.gz"),scene.notice(image),Format.EARLY);
         }
-        g.dispose();
-        ImageIO.write(gallery,"png",out.resolve("Gallery.png").toFile());
     }
 }

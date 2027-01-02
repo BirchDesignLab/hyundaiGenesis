@@ -34,11 +34,14 @@ class BoardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.png(bytes(panel.SIZE - 1))
         pixels = struct.pack("<HHH", 0xf800, 0x07e0, 0x001f)
-        image = panel.png(pixels + bytes(panel.SIZE - len(pixels)))
+        frame = pixels + bytes(panel.SIZE - 2 * len(pixels)) + pixels[::-1]
+        image = panel.png(frame)
         self.assertEqual(struct.unpack_from(">II", image, 16), (800, 480))
         data = zlib.decompress(image[image.index(b"IDAT") + 4:])
         self.assertEqual(len(data), 480 * (800 * 3 + 1))
         self.assertEqual(data[:10], b"\x00\xff\x00\x00\x00\xff\x00\x00\x00\xff")
+        rgb = panel.ppm(frame).split(b"\n", 3)[3]
+        self.assertEqual(data, b"".join(b"\0" + rgb[i:i+2400] for i in range(0, len(rgb), 2400)))
 
     def test_screen_reserves_ram_and_uses_the_panel_geometry(self):
         dts = "/dts-v1/;\n/ { memory@40000000 {}; psci {}; };"

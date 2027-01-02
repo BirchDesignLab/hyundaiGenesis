@@ -1,4 +1,5 @@
 """Parked tap-to-pixel checks in a fresh Birch session. No driver profile."""
+import gzip
 import json
 from statistics import median
 import time
@@ -23,8 +24,8 @@ STEPS = (
     ("AM", 273, 338, STATION),
     ("FM", 102, 338, STATION),
     ("Return", 66, 438, SCENE),
-    ("Emerald", 770, 32, SCENE),
-    ("Forest", 658, 32, SCENE),
+    ("Walnut", 754, 32, SCENE),
+    ("Forest", 673, 32, SCENE),
 )
 
 
@@ -148,7 +149,7 @@ def exercise(folder, report, rounds):
             raw = sample(folder, stream, step, None)
             (folder / ("check-" + name + ".png")).write_bytes(panel.png(raw))
             refs[name] = target(raw, area)
-        if refs["FM"] == refs["AM"] or refs["Forest"] == refs["Emerald"]:
+        if refs["FM"] == refs["AM"] or refs["Forest"] == refs["Walnut"]:
             raise RuntimeError("missing distinct radio or finish references")
         if target(opening, BODY) != refs["Menu"]:
             raise RuntimeError("opening page did not match the Menu selected during startup")
@@ -192,8 +193,11 @@ def measure(folder, process, welcome=None):
                 if not frame:
                     time.sleep(.02)
                     continue
-                if welcome is None or not opening_frame(frame, welcome.read_bytes()):
+                if welcome is None:
                     raise RuntimeError("opening frame unavailable")
+                with gzip.open(welcome) as image:
+                    if not opening_frame(frame, image.read(panel.SIZE + 1)):
+                        raise RuntimeError("opening frame unavailable")
                 report["openingKeyMs"] = select_menu(folder, frame)
             log = folder / "telemetry.jsonl"
             if log.exists() and '"ready": true' in log.read_text(encoding="ascii"):

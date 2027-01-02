@@ -80,3 +80,7 @@ The owner downloaded the U.S. update again and has a 32 GB microSD with an SD ad
 ### Success criteria
 
 > ultralean, ultralightweight, ultrastylized, and as fast as we can get it are my bar for success. anything short of that is a failure
+
+### Finishes and lighting
+
+> forest and walnut are great. emerald can go in the garbage. if we want to keep 3 we need something new and fitting. if we're only going with 2 then we need to crank up the stylization on the 2. also be cognizant there's essentially a light/dark mode. the map changes but i think everything else at least slightly adjusts as well
