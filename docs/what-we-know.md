@@ -62,3 +62,5 @@ The owner downloaded the U.S. update again and has a 32 GB microSD with an SD ad
 > faster, more personal, and more enjoyable is the minimum viable solution/product here.
 
 > the brown and green fit the leather, wood, stone, glass, nature, quiet luxury thing i'm into. i do like the ability to switch themes on a tap.
+
+> then i want that level of polish applied everywhere. let's tackle the rest of the menus, media, climate, and carplay. if carplay requires usb, let's make bluetooth audio the default and let me swap the carplay button for media. i want it to remember that along with my theme, clock and favorites between starts.

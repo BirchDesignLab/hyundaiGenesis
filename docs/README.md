@@ -30,7 +30,7 @@ Green: current. Grey: partly superseded.
 | [compatibility.md](compatibility.md) | Assess the E483 to E543 update on a replacement card and distinguish G45 startup from rendering edited skins. | **Current** |
 | [renderer-emulation.md](renderer-emulation.md) | Run the E543 system skin reader on the PC and inspect the actual road colours returned from memory. | **Current** |
 | [head-unit-vm.md](head-unit-vm.md) | Open the interactive E543 panel, navigate the factory menus and compare four G45 palettes. | **Current** |
-| [birch-home.md](birch-home.md) | Try Scenic, tune FM/AM, choose a finish and clock, follow G45 and time the new Menu. Includes the earlier factory grid comparison. | **Current** |
+| [birch-home.md](birch-home.md) | Try Cabin, pin Media or CarPlay, edit saved stations, preview the player and climate display, follow G45 and time Menu. Includes the earlier factory grid comparison. | **Current** |
 | [map-features.md](map-features.md) | Decode roads, street names and areas, trace feature lookups and measure road contrast. | **Current** |
 | [the-unit.md](the-unit.md) | Living page on the car's head unit: identity, every way in, the decision, what is not known. | **Current** |
 | [../LOG.md](../LOG.md) | Every session, newest first: done, learned, next. | **Current** |

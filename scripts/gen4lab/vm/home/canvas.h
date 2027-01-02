@@ -3,7 +3,7 @@
 #define BITMAP "Landroid/graphics/Bitmap;"
 #define BOX "Landroid/graphics/Rect;"
 #define FACE "Landroid/graphics/Typeface;"
-static jobject landscape, trim, gallery, src, dst, sans, serif;
+static jobject landscape, trim, cabin, gallery, src, dst, sans, serif;
 static jmethodID draw_part, bounds, typeface;
 /* Resolve Canvas methods once. No frame timer or per-frame bitmap allocation. */
 static jmethodID color_id, line_id, width_id, rect_id, circle_id, size_id, text_id, measure_id;
@@ -38,8 +38,6 @@ static void dot(JNIEnv *e, jobject c, float x, float y, float r, unsigned color)
     J(CallVoidMethod, paint, color_id, color);
     J(CallVoidMethod, c, circle_id, x, y, r, paint);
 }
-
-
 static void text(JNIEnv *e, jobject c, const char *s, float x, float y, float size,
                  unsigned color, int book, int left) {
     jobject prev = J(CallObjectMethod, paint, typeface, book ? serif : sans);
@@ -85,6 +83,7 @@ static void drop_image(JNIEnv *e, jobject *obj) {
 static void release_panel(JNIEnv *e) {
     drop_image(e,&landscape);
     drop_image(e,&trim);
+    drop_image(e,&cabin);
     drop_image(e,&gallery);
     J(DeleteGlobalRef,src);
     J(DeleteGlobalRef,dst);
@@ -95,8 +94,10 @@ static void release_panel(JNIEnv *e) {
 static void load_material(JNIEnv *e, const char *name) {
     drop_image(e,&landscape);
     drop_image(e,&trim);
+    drop_image(e,&cabin);
     landscape = image(e,name,"");
     trim = image(e,name,"Trim");
+    cabin = image(e,name,"Cabin");
     LOG("Finish %s",name);
 }
 

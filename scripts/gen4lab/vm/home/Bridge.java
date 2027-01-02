@@ -29,16 +29,21 @@ import static org.jf.dexlib2.Opcode.*;
 
 class Bridge {
     private static final int PUBLIC = 1, STATIC = 8, NATIVE = 256, CONSTRUCTOR = 65536;
-    private static final String CONTEXT = "Landroid/content/Context;";
-    private static final String INTENT = "Landroid/content/Intent;";
-    private static final String PARCEL = "Landroid/os/Parcel;";
+    // Declare object types by their Java names throughout the bridge.
+    private static String type(String javaName) {
+        return "L" + javaName.replace('.', '/') + ";";
+    }
+
+    private static final String CONTEXT = type("android.content.Context");
+    private static final String INTENT = type("android.content.Intent");
+    private static final String PARCEL = type("android.os.Parcel");
     private final String name, parent;
     private final List<ImmutableMethod> methods = new ArrayList<>();
 
     Bridge(String name, String parent) {
-        this.name = "L" + name + ";";
-        this.parent = "Landroid/" + parent + ";";
-        List<String> args = parent.equals("view/View") ? List.of(CONTEXT) : List.of();
+        this.name = type(name);
+        this.parent = type(parent);
+        List<String> args = parent.equals("android.view.View") ? List.of(CONTEXT) : List.of();
         int count = 1 + args.size();
         // Constructor just forwards this and, for a View, the Context.
         var base = new ImmutableMethodReference(this.parent, "<init>", args, "V");
@@ -56,8 +61,8 @@ class Bridge {
 
     Bridge load() {
         // The library lives only in the temporary QEMU boot archive.
-        var load = new ImmutableMethodReference("Ljava/lang/System;", "load",
-                                               List.of("Ljava/lang/String;"), "V");
+        var load = new ImmutableMethodReference(type("java.lang.System"), "load",
+                                               List.of(type("java.lang.String")), "V");
         var body = new ImmutableMethodImplementation(1, List.of(
             new ImmutableInstruction21c(CONST_STRING, 0, new ImmutableStringReference("/birch.so")),
             new ImmutableInstruction3rc(INVOKE_STATIC_RANGE, 0, 1, load),
@@ -122,20 +127,22 @@ class Bridge {
 
     public static void main(String[] args) throws Exception {
         var classes = List.of(
-            new Bridge("com/android/launcher2/Launcher", "app/Activity").load()
-                .callback("onCreate", "V", "Landroid/os/Bundle;")
+            new Bridge("com.android.launcher2.Launcher", "android.app.Activity").load()
+                .callback("onCreate", "V", type("android.os.Bundle"))
                 .callback("onNewIntent", "V", INTENT).callback("onBackPressed", "V")
                 .callback("onResume", "V").callback("onPause", "V")
                 .callback("onDestroy", "V").build(),
-            new Bridge("com/android/launcher2/service/MyService", "app/Service").load()
-                .callback("onBind", "Landroid/os/IBinder;", INTENT).build(),
-            new Bridge("lab/Preview", "os/Binder")
+            new Bridge("com.android.launcher2.service.MyService", "android.app.Service").load()
+                .callback("onBind", type("android.os.IBinder"), INTENT).build(),
+            new Bridge("lab.Preview", "android.os.Binder")
                 .callback("onTransact", "Z", "I", PARCEL, PARCEL, "I").build(),
-            new Bridge("lab/Events", "content/BroadcastReceiver")
+            new Bridge("lab.Events", "android.content.BroadcastReceiver")
                 .callback("onReceive", "V", CONTEXT, INTENT).build(),
-            new Bridge("lab/Panel", "view/View")
-                .callback("onDraw", "V", "Landroid/graphics/Canvas;")
-                .callback("onTouchEvent", "Z", "Landroid/view/MotionEvent;").build());
+            new Bridge("lab.Cabin", "com.hkmc.hvac.HVACListener")
+                .callback("onDatcStatus", "V", type("com.hkmc.hvac.DatcStatus")).build(),
+            new Bridge("lab.Panel", "android.view.View")
+                .callback("onDraw", "V", type("android.graphics.Canvas"))
+                .callback("onTouchEvent", "Z", type("android.view.MotionEvent")).build());
         DexFileFactory.writeDexFile("classes.dex", new ImmutableDexFile(Opcodes.forApi(10), classes));
         packageHome(Files.readAllBytes(Path.of("classes.dex")), Files.readAllBytes(Path.of("AndroidManifest.xml")));
     }

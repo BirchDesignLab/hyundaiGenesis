@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_live
 import gen4_vm
 from firmware import axml_dump
-from gen4lab.vm import board, live, panel, response
+from gen4lab.vm import board, live, panel, preferences, response
 from gen4lab.vm.home import build
 
 
@@ -26,7 +26,9 @@ class HomeTests(unittest.TestCase):
         manifest = list(axml_dump.nodes(build.manifest()))
         self.assertEqual(manifest[0][2]["package"], "com.android.launcher")
         self.assertNotIn("sharedUserId", manifest[0][2])
-        self.assertFalse(any("permission" in tag for _, tag, _ in manifest))
+        self.assertEqual([a["name"] for _, tag, a in manifest if "permission" in tag],
+                         ["com.hkmc.permission.AUTOMOTIVE_STATE"])
+        self.assertEqual([a["name"] for _, tag, a in manifest if tag == "uses-library"], ["com.windriver"])
         self.assertEqual([a["name"] for _, tag, a in manifest if tag in {"activity", "service"}],
                          ["com.android.launcher2.Launcher", "com.android.launcher2.service.MyService"])
         self.assertIn("android.intent.category.HOME", [a.get("name") for _, _, a in manifest])
@@ -40,6 +42,8 @@ class HomeTests(unittest.TestCase):
         images["Gallery"] = png + struct.pack(">II", 720, 132)
         files = board.home_files(listing, apk, SO, images)
         self.assertNotIn("birch/split", [f[0] for f in files])
+        self.assertNotIn("birch/demo", [f[0] for f in files])
+        self.assertIn(("birch/profile", preferences.DEFAULT, 0o100444), files)
         links = {path: value for path, value, mode in files if mode == 0o120777}
         self.assertEqual(len(links), 116)
         self.assertEqual(links["labapps/T1.apk"], b"/stockapps/T1.apk")
@@ -50,6 +54,8 @@ class HomeTests(unittest.TestCase):
         archive = board.additions(*args, personal=(listing, apk, SO, images, True), **options)
         self.assertIn(b"birch/split", archive)
         self.assertIn(b"birch/ForestTrim.png", archive)
+        self.assertIn(b"birch/EmeraldCabin.png", archive)
+        self.assertIn(b"/dev/vport0p7", archive)
         self.assertIn(b"labapps/Birch.apk", archive)
         self.assertLess(archive.index(b"/system/app /stockapps bind"), archive.index(b"/labapps /system/app bind"))
         for bad in (listing.replace("T1.", "../T1."), listing.replace("T1.", "T2."),
@@ -67,6 +73,10 @@ class HomeTests(unittest.TestCase):
         self.assertFalse(result["birchMapDrawn"])
         self.assertEqual(result["birchFinishes"], ["Forest", "Emerald"])
         self.assertFalse(result["birchUiFailure"])
+        self.assertFalse(result["birchClimateListener"])
+        self.assertFalse(result["birchProfileFailure"])
+        result = gen4_vm.observations(b"Birch Climate listener 1\nBirch Profile write failed\n", personal_home=True)
+        self.assertTrue(result["birchClimateListener"] and result["birchProfileFailure"])
 
     def test_birch_flags_missing_art_and_failed_app_handoffs(self):
         for line in (b"Birch Incomplete artwork", b"Birch Unavailable app com.example.Sound"):
@@ -92,7 +102,12 @@ class HomeTests(unittest.TestCase):
         self.assertNotIn("--birch", cmd([]))
         self.assertIn("--birch", cmd(["--birch", "--unattended", "--drive"]))
         self.assertIn("--drive", cmd(["--measure-home", "home", "grid"]))
+        self.assertIn("--birch-reference", cmd(["--birch", "--measure-home", "home", "grid"]))
+        self.assertIn("--birch-demo", cmd(["--birch", "--birch-demo"]))
+        self.assertIn("evening", cmd(["--birch", "--birch-profile", "evening"]))
         for extra in (["--birch", "--tour", "1"], ["--birch", "--start", "map"],
+                      ["--birch-demo"], ["--birch-profile", "driver"], ["--birch", "--birch-profile", "../outside"],
+                      ["--birch", "--birch-demo", "--measure-home", "home", "grid"],
                       ["--measure-home", "home", "grid", "--unattended"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 cmd(extra)

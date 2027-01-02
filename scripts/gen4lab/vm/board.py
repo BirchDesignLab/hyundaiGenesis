@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import struct
 
+from . import preferences
+
 
 HERE = Path(__file__).resolve().parent
 DALVIK = {"factory": "", "interpreter": "dalvik.vm.execution-mode int:fast",
@@ -72,10 +74,11 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-ART = ("Forest", "Walnut", "Emerald", "ForestTrim", "WalnutTrim", "EmeraldTrim", "Gallery")
+ART = tuple(theme + suffix for theme in ("Forest", "Walnut", "Emerald")
+            for suffix in ("", "Trim", "Cabin")) + ("Gallery",)
 
 
-def home_files(listing, apk, library, images, split=False):
+def home_files(listing, apk, library, images, split=False, profile=preferences.DEFAULT, demo=False):
     """A boot-local view of /system/app. All other apps point at the read-only mount."""
     names = set()
     for row in listing.splitlines():
@@ -98,6 +101,9 @@ def home_files(listing, apk, library, images, split=False):
                 or len(data) > 1600000):
             raise ValueError(f"invalid Birch artwork for {name}")
     art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART]
+    art.append(("birch/profile", preferences.checked(profile), 0o100444))
+    if demo:
+        art.append(("birch/demo", b"", 0o100444))
     if split:
         art.append(("birch/split", b"", 0o100644))
     return [("stockapps", b"", 0o40755), ("labapps", b"", 0o40755), ("birch", b"", 0o40755), *art,
@@ -131,6 +137,9 @@ def additions(driver, sink, coldboot, alarm, spi, fstab=None, home=False, gpu=No
         if start != "home" or gpu is None or not fstab:
             raise ValueError("Birch requires the live Home board with Mesa and a card")
         files.extend(home_files(*personal))
+        # Output-only lab device. The host accepts exactly a fixed set of
+        # finish, clock, dock and station values. No filesystem passthrough.
+        config = config.replace("on boot\n", "on boot\n    chmod 0222 /dev/vport0p7\n")
         config = config.replace("    mount none /system/lib/hw",
                                 "    mount none /system/app /stockapps bind\n"
                                 "    mount none /labapps /system/app bind\n"

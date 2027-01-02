@@ -1,6 +1,6 @@
-# Birch Home · Scenic
+# Birch Home · Cabin
 
-The eight-inch screen has room for a landscape when parked and a full-size G45 preview on the road. Birch draws both inside Android 2.3.4 on the [PC workbench](head-unit-vm.md). The same bottom row stays under your fingers on every Birch page. Map, Radio, CarPlay and Climate are one tap from Home.
+Birch runs inside Android 2.3.4 on the [PC workbench](head-unit-vm.md). Put Media or CarPlay beside Map, Radio and Climate. Choose a finish, clock and six favorite stations. Start the VM again and those choices come back, even if you switch between stock and edited roads.
 
 **Scope.** The car runs E483. This experiment uses a disposable copy of the E543 environment, with a virtual tuner, panel and GPS. No vehicle installation path, hardware speedup or safety conclusion follows from these results.
 
@@ -13,21 +13,44 @@ python -I scripts/gen4lab/vm/home/build.py --jdk "JDK_DIRECTORY" --ghidra "GHIDR
 python -I scripts/gen4_live.py "UPDATE" --stock --birch --drive
 ```
 
-Rebuild after changing the manifest, Java bridge or artwork, including when coming from the first Birch build. The first command puts the APK, JNI header and seven generated images in `private/gen4/arm-lab/home/`. The VM compiles the ARM code every boot. Omit `--birch` for factory Home. To use edited roads, replace `--stock` with `--recipe private/gen4/experiments/EXPERIMENT/recipe.json`.
+Rebuild after changing the manifest, Java bridge or artwork, including when coming from Scenic. The first command puts the APK, JNI header and ten generated images in `private/gen4/arm-lab/home/`. The VM compiles the ARM code every boot. Omit `--birch` for factory Home. To use edited roads, replace `--stock` with `--recipe private/gen4/experiments/EXPERIMENT/recipe.json`.
 
 | On the panel | What to try |
 |---|---|
 | **Home** | Tap a swatch for Forest at sunrise, Walnut at sunset or Emerald under the aurora. Tap the clock to swap analog and digital. The leaf and finish name cycle the scene on any Birch page. |
+| **Media** | Bluetooth audio comes first. Open Bluetooth settings, choose USB audio or AUX, or go straight to CarPlay. With an active music source, tap the record or center control to toggle playback. |
+| **Change the fourth button** | Hold **Media** or **CarPlay** for 700 ms and release. Choose **Dock shortcut**. The same choice lives under **Menu → Personalize**. Both destinations remain in **Menu → Apps**. |
 | **Radio** | Tap FM or AM to power on the virtual receiver. Drag the scale and release to tune, or use the arrows to step one channel. **Tuner** opens the original radio app. |
-| **Radio → Favorites** | Tap an empty slot to save the current frequency. Tap a saved station to recall it across bands. Hold for at least 700 ms to replace it. The six slots, finish and clock choice last for the session. Factory presets are separate. |
+| **Radio → Favorites** | Tap an empty slot to save the current frequency. Tap a station to recall it across bands. Hold a slot for 700 ms to replace it. The six slots are separate from factory presets. |
+| **Favorites → Edit** | Tap a station, then a destination to move or swap it. **Remove** clears the selected station. Choose **Done** to keep the changes or **Cancel** to discard them. |
 | **Map** | Wait for G45, then use **Start drive** on the desktop. The map follows the [turn onto Leforge Road](head-unit-vm.md#drive-on-factory-home). Tap the map itself for full-screen navigation. **Lights** changes G45 in Automatic mode independently of the Birch finish. |
-| **CarPlay** | The disconnected page illustrates a wired connection. **CarPlay settings** opens the factory Phone Projection Settings page. The VM showed the enable switch on. We left it unchanged. |
-| **Climate** | Opens the original cabin display. The simulated car supplies no live temperatures or fan speed. The screen shows OFF. |
-| **Menu** | **Appearance** previews all finishes and sets the clock. Sound, Display, Connections, Setup and All Menus open the corresponding factory screens. Use the house on those screens to return. |
+| **CarPlay** | Follow the USB instructions or choose **Bluetooth audio**. **CarPlay settings** opens the original Phone Projection Settings screen. |
+| **Climate** | Check the driver and passenger temperatures, fan, AUTO and A/C when data is available. **Factory view** opens the original climate display. Birch only reads status. |
+| **Menu** | Personalize, Sound, Display, Connections, System and Apps share the same controls. Go to **Apps → All Menus** for the original grid. The factory apps handle deeper settings. Use the house on those screens to return. |
+
+**Profiles.** A new profile starts with Forest, the analog clock, Media and six blank slots. The default is `driver`. Add `--birch-profile evening` to keep separate choices. Names start with a lowercase letter and take up to 24 lowercase letters, digits and hyphens. Each change replaces a validated 12-byte record in `private/gen4/arm-lab/profiles/birch-NAME.bin`. The [VM host](../scripts/gen4lab/vm/preferences.py) supplies the record in the boot archive and listens for changes on a separate virtual serial port. The guest has no writable host folder. The record excludes device names, songs, active sources and climate readings. A malformed file stops startup and stays intact.
+
+**Preview.** Add `--birch-demo` for a silent player with sample titles and a cabin set to 72°F and 69°F. The two screens say **Preview**. This mode uses the separate `preview` profile unless you name one explicitly. Ordinary boots wait for real messages from the guest services.
 
 To exercise the map without a window, add `--unattended --seconds 195` to the drive command. The guest then starts on the split map. The runner checks both receipt and drawing of the preview. Interactive sessions can receive it while the clock is visible. The long `--tour` radio checks still require factory Home.
 
-## What we verified on 2027-01-01
+## What we verified in Cabin
+
+**Cold starts.** We saved Emerald, the digital clock, CarPlay, FM 98.7 and AM 1010 on edited roads. On a fresh stock-card boot we saw those choices and recalled both stations. We switched back to Forest, analog and Media, then opened that layout on another fresh boot. We tested moving, swapping, removing and canceling edits. On the fourth boot we recalled FM 104.3 from its new position in slot four. These sessions used a named test profile. [V]
+
+**Phone and media.** Hyundai covers CarPlay activation for the Genesis in [bulletin 16-BE-005, page 11](https://static.nhtsa.gov/odi/tsbs/2016/SB-10081106-0699.pdf#page=11). The E543 projection settings page specifically calls for a USB cable. Birch checks the CarPlay service's own connection and error reports before offering **Open CarPlay**. The shared projection button can also represent Android Auto. [R, V]
+
+The [source selector](../scripts/gen4lab/vm/home/sources.h) requests Bluetooth audio once on the first stereo connection (A2DP) if AV and projection are idle and the driver has not already picked a source. A calls-only link does not qualify. There is no automatic pairing or play command. The player listens for track and artist updates and sends previous, next and play/pause requests to the factory music service. We reached Bluetooth settings, AUX and projection settings. The USB service received our request with no music drive attached. Bluetooth playback, remote controls with a phone and an active iPhone projection session remain untested.
+
+**Climate.** The factory service accepted the status listener. The VM supplied no valid temperature pair or blower level. Birch showed dashes and the factory view showed OFF. We checked the populated panel and transport transitions with simulated inputs. [V]
+
+**Display and drive.** Across four boots, all 268 captured PNGs matched their raw panel frames. A local walkthrough passed 188 views at two widths. The stock and edited 495 m trips each reached three checkpoints, delivered 64 fixes in Drive without a skipped slot, peaked at 46.8 km/h and returned to Park. Neither launcher exited. The stock-card trip still failed the audio check. Before any taps the factory CarPlay service threw a null pointer exception while reading navigation volume. All four volume reports arrived after it restarted. This intermittent failure remains open. [V]
+
+**Menu.** In a parked stock-card boot with factory Dalvik, Forest, analog, Media and AV off, the first trip took 200.6 ms to open Menu and 203.9 ms back to Home. Warm medians over ten more round trips were **124 ms in and 123 ms back**. All 22 checks matched the target pixels. The [timing method](#measure-a-round-trip) includes a 70 ms press. One run per design cannot establish a speed difference from Scenic. [V]
+
+## Scenic at 9ac5c3b
+
+The following tests used the previous design and session-only favorites.
 
 **Menu.** A parked stock-card boot with factory Dalvik, Forest and AV off took 159 ms to show all six Menu actions on the first tap and 126 ms to return Home. The next ten round trips had medians of **120 ms in and 125 ms back**. Each includes a 70 ms press. This is a new page inside Birch. Opening the factory All Menus app is a separate action, so the [earlier comparison](#first-birch-build) answers a different question. [V]
 
@@ -60,9 +83,9 @@ The same session showed FM 98.7, a seek to 100.1, AM 1010, AUX, AV off, all thre
 
 G45 binds to a specific launcher component and delivers a bitmap through Android Binder. Its foreground checks also name the launcher activity. [R] The [new app](../scripts/gen4lab/vm/home/) checks the navigation app UID, retains the latest bitmap and requests a redraw for new maps only when the split view is selected. A single Android View draws the preview at its native **396 × 395** size, the clock, radio dial and controls on an 800 × 480 Canvas. The desktop displays the ordinary VM framebuffer. [V]
 
-[Scenery.java](../scripts/gen4lab/vm/home/Scenery.java) draws the mountains, trees, reflections, dial, phone and line icons at build time. The guest loads the current landscape, its matching artwork and a small sheet of previews. It draws hands, date, text, tuning scale and touch feedback from live state. The clock updates on Android's minute tick. There is no continuous animation loop.
+[Scenery.java](../scripts/gen4lab/vm/home/Scenery.java) draws the mountains, trees, reflections, dial, phone, record grooves, tonearm, quilted seats and menu instruments at build time. The guest loads the current landscape, its matching artwork and a small sheet of previews. It draws hands, date, text, tuning scale and touch feedback from live state. The clock updates on Android's minute tick. There is no continuous animation loop.
 
-To inspect the artwork with just a JDK, create an empty directory for the output. Run the command below from the repository root, replacing `OUTPUT_DIRECTORY` with that directory. Open `Gallery.png` to compare the three landscapes or a file such as `EmeraldTrim.png` to inspect the instruments. This step needs no firmware.
+To inspect the artwork with just a JDK, create an empty directory for the output. Run the command below from the repository root, replacing `OUTPUT_DIRECTORY` with that directory. Open `Gallery.png` to compare the three landscapes or a file such as `EmeraldTrim.png` to inspect the dial or `WalnutCabin.png` to inspect the player, upholstery and menu artwork. This step needs no firmware.
 
 ```text
 java -Djava.awt.headless=true scripts/gen4lab/vm/home/Scenery.java "OUTPUT_DIRECTORY"
@@ -70,11 +93,11 @@ java -Djava.awt.headless=true scripts/gen4lab/vm/home/Scenery.java "OUTPUT_DIREC
 
 The app listens for radio, AUX and AV power events. An FM widget value can be a formatted string. A cached station alone does not establish that AV is on. During a drag the scale shows a tentative frequency. Release sends one channel request to the radio app. After release the readout follows widget updates from the receiver. Knob, seek keys, factory presets and simulated signals still belong to the [virtual front panel and tuner](head-unit-vm.md#radio-and-media-on-home).
 
-The [boot archive](../scripts/gen4lab/vm/board.py) gives Android a temporary app directory. It links the other packages to the original read-only mount and supplies Birch in place of the launcher APK and its precompiled code. Android starts with empty data. Birch has no shared UID or requested permissions. Its two generated entries use an ephemeral development identity and the legacy v1 JAR format for this guest. The native library lives only in the virtual boot archive. The original app, system disk, map download and Android package checks are unchanged. The next ordinary boot uses the original launcher.
+The [boot archive](../scripts/gen4lab/vm/board.py) gives Android a temporary app directory. It links the other packages to the original read-only mount and supplies Birch in place of the launcher APK and its precompiled code. Android starts with empty data. Birch has no shared UID. It requests only `com.hkmc.permission.AUTOMOTIVE_STATE` for the status listener and uses the guest’s `com.windriver` library. Its two generated entries use an ephemeral development identity and the legacy v1 JAR format for this guest. The native library lives only in the virtual boot archive. The original app, system disk, map download and Android package checks are unchanged. The next ordinary boot uses the original launcher.
 
 ## Measure a round trip
 
-Use **Save frame** with AV off after navigation is ready. Keep both RGB565 files for each launcher in its private run directory. On factory Home capture the shortcuts and then **All Menus** at the top of the grid with every icon present. In Birch capture the default Forest clock page and then **Menu**. The earlier Birch references are incompatible with Scenic.
+Use **Save frame** with AV off after navigation is ready. Keep both RGB565 files for each launcher in its private run directory. On factory Home capture the shortcuts and then **All Menus** at the top of the grid with every icon present. In Birch capture the default Forest analog clock page with **Media** in the dock and then **Menu**. Use a fresh named profile for these references. Timing always starts with temporary defaults and leaves saved profiles alone. Earlier Birch references are incompatible with Cabin.
 
 ```text
 python -I scripts/gen4_live.py "UPDATE" --stock --measure-home "FACTORY_HOME.rgb565" "GRID.rgb565"

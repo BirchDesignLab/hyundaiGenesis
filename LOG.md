@@ -2,6 +2,15 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-01 · Birch Home · Cabin
+
+- Continued [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) with [Cabin](docs/birch-home.md). Added two illustrated menus, Personalize, Sound, Display, Connections and System. Gave each finish a turntable, a pair of stitched seats and a matching set of instruments. A long press on the fourth button opens the Media or CarPlay choice.
+- Media starts with Bluetooth audio. The original E543 settings call for USB for CarPlay. We reached those settings, Bluetooth settings and AUX, and saw the music service receive the USB request. Birch distinguishes a stereo connection from a phone used only for calls. The factory service accepted the climate listener. The virtual car supplied no temperatures. An optional, labeled preview exercises the silent player and dual-zone display.
+- Across four fresh boots, restored the finish, clock, dock and mixed FM/AM favorites from a private test profile. Moved, swapped and removed stations, canceled an edit and recalled FM 104.3 in its new slot after restart. Profiles contain 12 bytes. The guest sends selections through a dedicated virtual port.
+- Both 495 m trips finished with all three checkpoints, zero missed GPS fixes and no launcher exits. The stock-card trip failed its audio check after a factory CarPlay navigation volume exception at startup. All four levels arrived after service restart. A separate timing boot passed all 22 matches. First Menu and Home took 201 and 204 ms. Warm medians were 124 and 123 ms across ten round trips. [V]
+- Verified 268 PNGs against raw display frames and checked a private 188-view walkthrough in Chrome at two widths. Rebuilding produced identical artwork, manifest and app bytecode. Passed 182 Linux Python tests, 181 Windows Python tests with one skip, 12 Node tests and Home, controller, radio, alarm and Mesa smoke tests.
+- Next, test source changes, interruptions and reconnection with simulated phone events, then time a confirmed station and the first fresh map. Real audio, phone projection, HVAC, camera and the earlier stock Android crash remain open. No vehicle or physical media changes.
+
 ## 2027-01-01 · Birch Home · Scenic
 
 - Opened [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) with the first Birch build at `591f04b`. For [Scenic](docs/birch-home.md), moved the map one tap from a full-width clock and landscape. Added Forest, Walnut and Emerald, two clock faces, six persistent navigation buttons and an Appearance page. The JDK draws the landscapes and instruments at build time. Android draws the live controls and only requests map redraws in the split view.

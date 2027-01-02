@@ -432,6 +432,329 @@ class Scenery {
         }
     }
 
+    // A second instrument sheet. All dimensions below are logical screen
+    // pixels. The host supersamples them once, before the guest boots.
+    static Graphics2D tile(Graphics2D g, int x, int y, int w, int h) {
+        return (Graphics2D)g.create(x,y,w,h);
+    }
+    static void wash(Graphics2D g, Shape s, int x, int y, int w, int h, int... colors) {
+        float[] stops = new float[colors.length];
+        Color[] ink = new Color[colors.length];
+        for(int i=0;i<colors.length;i++) {
+            stops[i]=(float)i/(colors.length-1);
+            ink[i]=new Color(colors[i]);
+        }
+        g.setPaint(new LinearGradientPaint(x,y,x+w,y+h,stops,ink));
+        g.fill(s);
+    }
+    static void shine(Graphics2D g, Shape s, int accent) {
+        wash(g,s,-48,-40,96,80,0x63503a,0xfff9e3,accent,0x60554c,0xe8dac0,0x332c26);
+    }
+    static Ellipse2D disc(double radius) {
+        return new Ellipse2D.Double(-radius,-radius,radius*2,radius*2);
+    }
+    static void paint(Graphics2D g, Shape s, int rgb) {
+        g.setColor(new Color(rgb));
+        g.fill(s);
+    }
+    static void halo(Graphics2D g, int accent, int r) {
+        g.setPaint(new RadialGradientPaint(0,0,r,new float[]{0,.56f,1},
+            new Color[]{new Color(accent|0x7c000000,true),new Color(accent|0x46000000,true),
+                        new Color(accent,true)}));
+        g.fill(disc(r));
+    }
+    void record(Graphics2D page, BufferedImage scene) {
+        Graphics2D g=tile(page,0,0,304,240);
+        g.translate(128,117);
+        halo(g,light.metal,117);
+        g.translate(1,5);
+        paint(g,disc(112),0x010303);
+        g.translate(-1,-5);
+        shine(g,disc(111),light.metal);
+        paint(g,disc(109),0x111619);
+        // Two broad windows reflected in the vinyl, with silent lead-in
+        // bands between grooves. A cropped lake forms the paper label.
+        for(int i=0;i<720;i++) {
+            double a=i*PI/360;
+            double v=pow(abs(cos(a-.86)),13)*.62+pow(abs(cos(a+.94)),21)*.26;
+            int glow=mix(light.metal,0xcbe6ee,.76);
+            g.setColor(new Color(mix(0x080a0c,glow,v*.76+.025)));
+            g.fill(new Arc2D.Double(-108,-108,216,216,i*.5,.88,Arc2D.PIE));
+        }
+        for(int k=77;k<=215;k++) {
+            g.setStroke(new BasicStroke(.48f));
+            boolean quiet=k==111||k==142||k==169||k==188||k>209;
+            g.setColor(quiet ? new Color(7,8,10,170) :
+                       k%2==0 ? new Color(208,220,233,29) : new Color(0,0,0,83));
+            g.draw(disc(k*.5));
+        }
+        paint(g,disc(39),0x030303);
+        paint(g,disc(37),light.metal);
+        Shape clip=g.getClip();
+        g.clip(disc(36));
+        g.drawImage(scene,-37,-37,37,37,345,0,735,390,null);
+        g.setClip(clip);
+        Graphics2D mark=(Graphics2D)g.create();
+        mark.translate(0,19);
+        mark.scale(.48,.48);
+        wings(mark,light.metal);
+        mark.dispose();
+        paint(g,disc(5),0x100e0a);
+        paint(g,disc(3.5),0xf6ecd6);
+        g.translate(136,-73);
+        // Counterweight, gimbal, polished tonearm and cartridge
+        g.rotate(.27);
+        paint(g,new RoundRectangle2D.Double(-12,-36,24,33,5,5),0x101010);
+        wash(g,new Rectangle2D.Double(-11,-33,22,22),-11,0,22,0,0x32271b,0xffebc8,0xa68c6d,0x4a4133);
+        paint(g,disc(24),0x080909);
+        shine(g,disc(21),light.metal);
+        paint(g,disc(17),0x212628);
+        shine(g,disc(10),light.metal);
+        g.setColor(new Color(0,0,0,135));
+        segment(g,11,3,3,3,114,-18,148);
+        g.setColor(new Color(0x827365));
+        segment(g,8,0,0,0,112,-21,146);
+        g.setColor(new Color(0xfff8da));
+        segment(g,3.2,-1,0,-1,111,-22,146);
+        g.translate(-22,146);
+        g.rotate(.52);
+        wash(g,new RoundRectangle2D.Double(-9,-13,18,30,5,5),-8,0,16,0,
+            light.metal,0x483c2e,0x130f0c,0xa29272);
+        paint(g,new Rectangle2D.Double(-7,6,14,9),light.metal);
+        g.dispose();
+    }
+
+    // Upholstery is drawn in layers. The side bolsters cast the darkest
+    // shadows. Perforations and twin topstitching follow the insert clips.
+    void leather(Graphics2D g, Shape s, int y, int height, boolean quilt) {
+        int hide=mix(light.stone,night?0x726657:0xb4713e,night?.38:.71);
+        int seam=mix(hide,0x120a08,.68), highlight=mix(hide,0xffdcaf,.41);
+        wash(g,s,0,y,0,height,highlight,hide,mix(hide,seam,.32),hide,seam);
+        Shape clip=g.getClip();
+        g.clip(s);
+        for(int j=y;j<y+height;j+=3) for(int i=-82+(j%2);i<82;i+=4) {
+            g.setColor(new Color(255,234,208,random.nextInt(23)+5));
+            g.fillRect(i,j,2,1);
+            if(quilt) {
+                g.setColor(new Color(8,5,3,74));
+                g.fillOval(i,j,1,1);
+            }
+        }
+        if(quilt) for(int d:new int[]{-1,1}) for(int n=-8;n<=8;n++) {
+            g.setColor(new Color(25,12,6,69));
+            segment(g,1.35,n*16,y,n*16+d*110,y+122);
+            g.setColor(new Color(255,226,182,72));
+            segment(g,.74,n*16,y+1,n*16+d*110,y+123);
+        }
+        g.setClip(clip);
+        g.setStroke(new BasicStroke(1.15f));
+        g.setColor(new Color(seam));
+        g.draw(s);
+    }
+    void seat(Graphics2D g) {
+        int tan=mix(light.stone,night?0x938679:0xd38a52,night?.38:.68);
+        int dark=mix(tan,0x130d0b,.8);
+        for(int x:new int[]{-18,13})
+            wash(g,new Rectangle(x,26,6,22),x,0,6,0,0x443526,0xf6f6eb,0x534332);
+        Shape shell=new RoundRectangle2D.Double(-66,40,132,161,52,55);
+        paint(g,shell,dark);
+        leather(g,new RoundRectangle2D.Double(-58,42,116,140,36,42),42,140,false);
+        leather(g,new RoundRectangle2D.Double(-42,74,84,105,21,20),74,105,true);
+        leather(g,new RoundRectangle2D.Double(-66,171,132,59,29,22),171,59,false);
+        leather(g,new RoundRectangle2D.Double(-47,176,94,46,12,16),176,46,true);
+        for (int sign:new int[]{-1,1}) {
+            Graphics2D a=(Graphics2D)g.create();
+            a.scale(sign,1);
+            Path2D side=new Path2D.Double();
+            side.moveTo(47,45);
+            side.curveTo(67,48,78,71,72,117);
+            side.curveTo(70,144,81,173,72,213);
+            side.curveTo(67,232,45,233,42,216);
+            side.curveTo(52,191,37,166,38,144);
+            side.curveTo(38,118,52,85,45,71);
+            side.curveTo(42,63,32,51,47,45);
+            wash(a,side,38,0,39,3,dark,tan,mix(tan,0xffdcac,.45),tan,dark);
+            a.setStroke(new BasicStroke(1f));
+            a.setColor(new Color(dark));
+            a.draw(side);
+            for(int offset:new int[]{0,3}) {
+                a.translate(offset,0);
+                a.setStroke(new BasicStroke(.85f,1,1,1,new float[]{2,2},0));
+                a.setColor(new Color(254,216,166,190));
+                a.draw(new CubicCurve2D.Double(49,53,80,91,45,124,57,216));
+            }
+            a.dispose();
+        }
+        // Collar, wing embroidery and floating head restraint.
+        g.setColor(new Color(10,7,6,92));
+        g.fillRoundRect(-37,34,74,19,15,16);
+        leather(g,new RoundRectangle2D.Double(-39,6,78,39,21,20),6,39,false);
+        g.setColor(new Color(255,240,209,110));
+        g.setStroke(new BasicStroke(.8f));
+        g.drawRoundRect(-35,9,70,31,14,14);
+        Graphics2D emblem=(Graphics2D)g.create();
+        emblem.translate(0,62);
+        emblem.scale(.52,.52);
+        wings(emblem,mix(light.metal,0xfce6cd,.47));
+        emblem.dispose();
+    }
+    void cabin(Graphics2D sheet) {
+        Graphics2D c=tile(sheet,304,0,496,240);
+        c.translate(248,0);
+        // The center stack in dark walnut, with matched burl and chrome rails.
+        for(int side:new int[]{-1,1}) {
+            Graphics2D g=(Graphics2D)c.create();
+            g.translate(side*118,0);
+            seat(g);
+            g.dispose();
+        }
+        wash(c,new RoundRectangle2D.Double(-45,128,90,101,14,12),-45,0,90,0,
+             0x110f0e,0x615547,0x0f0e0c,0x413b36,0x0c0807);
+        for(int x=-37;x<=37;x++) {
+            c.setColor(new Color(mix(0x291810,0xa57444,
+                .1+.36*detail(x*.04,seed)+.14*sin(x*2.6))));
+            c.fillRect(x,134,1,90);
+        }
+        for(int side:new int[]{-1,1}) {
+            c.setColor(new Color(light.metal));
+            segment(c,1.6,side*38,135,side*38,221);
+            paint(c,new RoundRectangle2D.Double(side*17-15,172,30,23,4,4),0x130e09);
+            for(int j=177;j<195;j+=4) {
+                c.setColor(new Color(0x776754));
+                segment(c,1,side*17-12,j,side*17+12,j);
+            }
+        }
+        leather(c,new RoundRectangle2D.Double(-42,118,84,45,12,13),118,45,false);
+        c.dispose();
+    }
+
+    // Matched miniatures for the Menu and Apps pages. Reuse actual
+    // instrument artwork for the watch, seats, record and phone.
+    void miniature(Graphics2D page, BufferedImage scene, BufferedImage trim, BufferedImage atlas, int index) {
+        Graphics2D g=tile(page,(index%6)*120,240+index/6*120,120,120);
+        g.translate(60,60);
+        halo(g,light.metal,60);
+        int accent=light.metal;
+        switch(index) {
+            case 0 -> {
+                g.drawImage(trim,-59,-59,59,59,0,0,272,272,null);
+                g.setColor(new Color(0xfffbe8));
+                segment(g,3,-20,-16,0,0,30,-21);
+                paint(g,disc(3),accent);
+            }
+            case 1 -> {
+                shine(g,disc(49),accent);
+                paint(g,disc(46),0x100f0d);
+                shine(g,disc(44),accent);
+                for(int k=0;k<16;k++) {
+                    double r=10+k*2.1;
+                    int n=(int)(r*2.3);
+                    for(int i=0;i<n;i++) {
+                        double a=2*PI*i/n+k*.038;
+                        paint(g,new Ellipse2D.Double(r*cos(a)-.76,r*sin(a)-.76,1.52,1.52),0x19140f);
+                    }
+                }
+                paint(g,disc(8),0x2b241f);
+                shine(g,disc(6),accent);
+            }
+            case 2 -> {
+                shine(g,new RoundRectangle2D.Double(-56,-36,112,72,9,9),accent);
+                paint(g,new RoundRectangle2D.Double(-54,-34,108,68,7,7),0x080808);
+                g.drawImage(scene,-50,-30,50,30,0,0,W,H,null);
+            }
+            case 3 -> {
+                shine(g,disc(46),accent);
+                paint(g,disc(43),light.shadow);
+                g.setColor(new Color(accent));
+                segment(g,3.6,-14,-16,15,13,0,27,0,-27,15,-13,-14,16);
+                for(int k=0;k<2;k++) {
+                    g.draw(new Arc2D.Double(-31,-31,62,62,-23,46,Arc2D.OPEN));
+                    g.rotate(PI);
+                }
+            }
+            case 4 -> {
+                // Fluted control knob, turned top and a single illuminated index.
+                shine(g,disc(49),accent);
+                paint(g,disc(47),0x11100e);
+                for(int j=0;j<84;j++) {
+                    g.setColor(new Color(mix(accent,0x121414,.65+.26*cos(j*.15))));
+                    segment(g,1.5,0,40,0,46);
+                    g.rotate(PI/42);
+                }
+                shine(g,disc(40),accent);
+                wash(g,disc(37),-30,-31,69,62,0x625e58,0x201f20,0x090908);
+                g.setColor(new Color(accent));
+                segment(g,3,0,-33,0,-25);
+                g.scale(.92,.92);
+                symbol(g,10);
+            }
+            case 5 -> {
+                for(int k=0;k<4;k++) {
+                    Graphics2D h=(Graphics2D)g.create();
+                    h.translate(k%2*45-22,k/2*45-22);
+                    var s=new RoundRectangle2D.Double(-19,-19,38,38,12,12);
+                    wash(h,s,-18,-18,36,36,mix(accent,0xffffff,.75),accent,
+                         mix(accent,light.shadow,k*.16+.13));
+                    h.setColor(new Color(light.shadow));
+                    h.scale(.8,.8);
+                    symbol(h,new int[]{2,3,4,1}[k]);
+                    h.dispose();
+                }
+            }
+            case 6 -> g.drawImage(atlas,-57,-47,64,49,0,0,608,480,null);
+            case 7 -> g.drawImage(trim,-30,-58,32,58,366,4,498,240,null);
+            case 8 -> g.drawImage(atlas,-36,-58,36,58,720,0,1012,480,null);
+            case 9 -> {
+                shine(g,disc(48),accent);
+                paint(g,disc(45),light.shadow);
+                for(int k=0;k<32;k++) {
+                    g.setColor(new Color(accent));
+                    segment(g,k%4==0?2:1,0,40,0,k%4==0?33:36);
+                    g.rotate(PI/16);
+                }
+                g.rotate(.55);
+                shape(g,accent,0,-32,11,24,0,13,-11,24);
+                shape(g,0xfffae5,0,-32,0,13,-11,24);
+            }
+            case 10 -> {
+                shine(g,new RoundRectangle2D.Double(-54,-35,108,70,12,12),accent);
+                paint(g,new RoundRectangle2D.Double(-51,-32,102,64,9,9),light.shadow);
+                g.translate(-22,0);
+                shine(g,disc(21),accent);
+                paint(g,disc(17),0x201d19);
+                g.setColor(new Color(accent));
+                for(int y=-16;y<=16;y+=8) segment(g,2,12,y,60,y);
+            }
+            case 11 -> {
+                for(int k=0;k<9;k++) {
+                    var s=new RoundRectangle2D.Double((k%3-1)*30-12,(k/3-1)*30-12,24,24,9,9);
+                    shine(g,s,accent);
+                }
+            }
+        }
+        g.dispose();
+    }
+    BufferedImage details(BufferedImage scene, BufferedImage trim) {
+        BufferedImage hi=new BufferedImage(W*2,H*2,BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g=graphics(hi);
+        g.scale(2,2);
+        record(g,scene);
+        cabin(g);
+        for(int i=0;i<12;i++) miniature(g,scene,trim,hi,i);
+        for(int i=0;i<2;i++) {
+            Graphics2D note=tile(g,736,272+i*64,64,64);
+            note.translate(32,32);
+            note.setColor(new Color(i==0 ? 0xeeeae2 : light.metal));
+            segment(note,2,-7,8,-7,-10,12,-14,12,4);
+            segment(note,2,-7,-5,12,-9);
+            note.fillOval(-15,5,10,8);
+            note.fillOval(4,1,10,8);
+            note.dispose();
+        }
+        g.dispose();
+        return reduce(hi);
+    }
+
     static BufferedImage reduce(BufferedImage hi) {
         BufferedImage result=new BufferedImage(W,H,BufferedImage.TYPE_INT_ARGB);
         Graphics2D g=graphics(result);
@@ -475,7 +798,9 @@ class Scenery {
             var scene=new Scenery(index);
             var image=scene.landscape();
             ImageIO.write(image,"png",out.resolve(scene.light.name+".png").toFile());
-            ImageIO.write(scene.instruments(image),"png",out.resolve(scene.light.name+"Trim.png").toFile());
+            var trim=scene.instruments(image);
+            ImageIO.write(trim,"png",out.resolve(scene.light.name+"Trim.png").toFile());
+            ImageIO.write(scene.details(image,trim),"png",out.resolve(scene.light.name+"Cabin.png").toFile());
             g.drawImage(image,index*240,0,(index+1)*240,132,80,0,W,DOCK,null);
         }
         g.dispose();

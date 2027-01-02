@@ -35,7 +35,7 @@ def device_tree(run):
                    cwd=run, env=env, text=True, input=board.screen(source), check=True)
 
 
-def peripherals(run, mesa, interactive=False, drive=False, personal_home=False):
+def peripherals(run, mesa, interactive=False, drive=False, profile=None, split=False, demo=False):
     # Only ABI dependencies from this exact system.img are used for linking.
     libraries = ["libdl.so", "libc.so", "liblog.so"]
     if mesa:
@@ -76,7 +76,7 @@ def peripherals(run, mesa, interactive=False, drive=False, personal_home=False):
                         board.HERE / "egl.c", "-L.", "-lc", "-llog", "-landroid"], env=env, cwd=run, check=True)
         gpu = (run / "libGLES_lab.so").read_bytes()
     personal = None
-    if personal_home:
+    if profile:
         home = LAB / "home"
         listing = subprocess.check_output(["debugfs", "-R", "ls -p /app", "system.img"], cwd=run, text=True)
         # Only the portable JNI declarations are needed from the host JDK.
@@ -91,7 +91,7 @@ def peripherals(run, mesa, interactive=False, drive=False, personal_home=False):
                        env=env, cwd=run, check=True)
         artwork = {name: (home / (name+".png")).read_bytes() for name in board.ART}
         personal = (listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes(),
-                    artwork, personal_home == "split")
+                    artwork, split, profile.current, demo)
     return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
                 coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
                 spi=(run / "labspi").read_bytes(), gpu=gpu, personal=personal,
@@ -212,9 +212,9 @@ def log_pipe(path, observe=None):
 
 def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False, session=None,
          start="map", clock_offset=None, drive=None, dalvik="factory", trace_binder=False,
-         personal_home=False):
+         profile=None, split=False, demo=False):
     device_tree(run)
-    devices = peripherals(run, mesa, session is not None, drive is not None, personal_home=personal_home)
+    devices = peripherals(run, mesa, session is not None, drive is not None, profile, split, demo)
     fstab = None
     if card is not None:
         fstab = subprocess.check_output(["debugfs", "-R", "cat /etc/vold.fstab", "system.img"],
@@ -224,7 +224,7 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
     (run / "boot.cpio").write_bytes(ramdisk + extra)
     trace = log_pipe(log.with_suffix(".binder.gz")) if trace_binder else nullcontext()
     with (log_pipe(log, drive.observe if drive else None) as output, log_pipe(log.with_suffix(".reads")) as reads,
-          trace as binder,
+          trace as binder, (profile.output() if profile else nullcontext()) as settings,
           log.with_suffix(".rgb565").open("xb") as panel, graphics(log, mesa) as gpu_fd):
         fd = panel.fileno()
         args = command(run, card, edited, fd, gpu_fd)
@@ -235,6 +235,10 @@ def boot(run, ramdisk, card, log, seconds, edited=False, home=False, mesa=False,
             fds.append(binder.fileno())
             args += ["-chardev", f"file,id=trace,path=/proc/self/fd/{binder.fileno()}",
                      "-device", "virtserialport,bus=boardserial.0,nr=6,chardev=trace,name=trace"]
+        if settings is not None:
+            fds.append(settings)
+            args += ["-chardev", f"file,id=profile,path=/proc/self/fd/{settings}",
+                     "-device", "virtserialport,bus=boardserial.0,nr=7,chardev=profile,name=profile"]
         if clock_offset is not None or drive is not None:
             # WSL's wall clock can lag the desktop. Seed only QEMU's virtual RTC.
             epoch = int(time.time() + (clock_offset or 0))

@@ -16,7 +16,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab import compatibility, resources, roads
 from gen4lab.snapshot import Download
-from gen4lab.vm import binder, board, drive, host, live, media, panel, stability, tour, vehicle
+from gen4lab.vm import binder, board, drive, host, live, media, panel, preferences, stability, tour, vehicle
 
 
 def home_bound(log):
@@ -137,6 +137,8 @@ def observations(raw, trip=None, personal_home=False):
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
         "birchMapReceived": "Birch Preview received 396x395" in log,
         "birchUiFailure": "Birch Incomplete artwork" in log or "Birch Unavailable app " in log,
+        "birchProfileFailure": bool(re.search(r"Birch Profile (read|write) failed", log)),
+        "birchClimateListener": "Birch Climate listener 1" in log,
         "birchFinishes": re.findall(r"Birch Finish (Forest|Walnut|Emerald|Copper|Jade|Glacier)\b", log),
         "birchHomeExits": len(re.findall(r"Process com\.android\.launcher \(pid \d+\) has died", log))
                           if personal_home else 0,
@@ -253,6 +255,9 @@ def main():
     parser.add_argument("--mesa", action="store_true", help="experimental offscreen ES2 device for WSL2")
     parser.add_argument("--live", metavar="SESSION", help="private panel session for gen4_live.py")
     parser.add_argument("--birch", action="store_true", help="use Birch Home on a disposable live board")
+    parser.add_argument("--birch-profile", type=preferences.name)
+    parser.add_argument("--birch-demo", action="store_true")
+    parser.add_argument("--birch-reference", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--start", choices=("home", "map"), default="map", help="initial live display")
     parser.add_argument("--desktop-readback", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--unattended", action="store_true", help=argparse.SUPPRESS)
@@ -265,6 +270,10 @@ def main():
     args.drive = args.drive or bool(args.tour)
     if args.birch and (not args.live or args.start != "home" or args.tour):
         parser.error("--birch requires a live Home session without --tour")
+    if (args.birch_profile or args.birch_demo or args.birch_reference) and not args.birch:
+        parser.error("Birch options require --birch")
+    if args.birch_reference and (args.birch_profile or args.birch_demo):
+        parser.error("reference runs always use the stock Birch layout")
     if args.trace_binder and not args.live:
         parser.error("Binder tracing requires a live session")
     if args.dalvik != "factory" and (args.build_card or args.verify_card):
@@ -339,11 +348,13 @@ def main():
                 media.overlay(run, spans)
             log = run.with_suffix(".log")
             print(f"Private serial log: {log}", flush=True)
+            key = args.birch_profile or ("preview" if args.birch_demo else "driver")
+            profile = preferences.Profile(host.LAB, None if args.birch_reference else key) if args.birch else None
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
                                 clock_offset=clock_offset, drive=trip, dalvik=args.dalvik,
                                 trace_binder=args.trace_binder,
-                                personal_home=("split" if args.unattended else "scenic") if args.birch else None)
+                                profile=profile, split=args.unattended, demo=args.birch_demo)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         if trip:
             trip.save_images()
@@ -353,6 +364,8 @@ def main():
                   "budgetSeconds": args.seconds,
                   "launcher": "birch" if args.birch else "factory",
                   "observed": observations(raw, trip, args.birch)}
+        if profile:
+            result.update(birchDemo=args.birch_demo, preferenceChanges=profile.changes)
         observed = result["observed"]
         history = observed["stability"]
         if args.trace_binder:
@@ -391,6 +404,8 @@ def main():
             result["status"] = "Birch Home exited"
         elif args.birch and observed["birchUiFailure"]:
             result["status"] = "Birch artwork or app unavailable"
+        elif args.birch and observed["birchProfileFailure"]:
+            result["status"] = "Birch profile unavailable"
         elif args.birch and not observed["birchMapReceived"]:
             result["status"] = "Birch map reception unconfirmed"
         elif args.birch and args.unattended and not observed["birchMapDrawn"]:

@@ -13,7 +13,7 @@ OUTPUT = HERE.parents[3] / "private/gen4/arm-lab/home"
 
 
 def manifest():
-    """One fixed API 10 binary XML document. No resources, permissions or shared UID."""
+    """One fixed API 10 manifest. Request cabin status for the read-only listener."""
     attrs = {"theme": 0x0000, "label": 0x0001, "name": 0x0003, "exported": 0x0010,
              "launchMode": 0x001d, "screenOrientation": 0x001e, "minSdkVersion": 0x020c,
              "versionCode": 0x021b, "targetSdkVersion": 0x0270}
@@ -64,12 +64,14 @@ def manifest():
 
     def app():
         element("application", [
+            lambda: element("uses-library", name="com.windriver"),
             lambda: element("activity", [intent], name="com.android.launcher2.Launcher",
                             exported=True, launchMode=2, screenOrientation=0, theme=0x01030007),
             lambda: element("service", name="com.android.launcher2.service.MyService", exported=True)],
             label="Birch Home")
 
-    element("manifest", [lambda: element("uses-sdk", minSdkVersion=10, targetSdkVersion=10), app],
+    element("manifest", [lambda: element("uses-sdk", minSdkVersion=10, targetSdkVersion=10),
+            lambda: element("uses-permission", name="com.hkmc.permission.AUTOMOTIVE_STATE"), app],
             package="com.android.launcher", versionCode=1)
     body.extend(node(0x101, namespace))
     offsets, data = bytearray(), bytearray()

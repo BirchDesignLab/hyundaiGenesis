@@ -2,8 +2,14 @@
  * compiled for the private ARM board. No display overlays or host drawing. */
 #include <jni.h>
 #include "controls.h"
+#include "driver.h"
+#include "signals.h"
 extern int __android_log_print(int, const char *, const char *, ...);
 extern int access(const char *, int);
+extern int open(const char *, int, ...);
+extern int close(int);
+extern int read(int, void *, unsigned);
+extern int write(int, const void *, unsigned);
 extern int strcmp(const char *, const char *);
 extern int snprintf(char *, unsigned, const char *, ...);
 extern int pthread_mutex_lock(volatile int *);
@@ -130,7 +136,6 @@ static void broadcast(JNIEnv *e, jobject ctx, const char *action) {
 }
 
 static jobject events, paint;
-enum { NONE, FM, AM, AUX };
 static int source, frequency, enabled, pressed, projection;
 static int hours, minutes;
 static char date[40], clock_text[12], digits[8];
@@ -159,8 +164,10 @@ static void update(JNIEnv *e, jobject view) {
     if (view) VOID(view, "invalidate", "()V");
 }
 
+#include "sources.h"
+
 void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject intent) {
-    (void)receiver; (void)ctx;
+    (void)receiver;
     jstring action = CALL(intent, "getAction", "()" STRING);
     if (!action) return;
     const char *name = J(GetStringUTFChars, action, 0);
@@ -191,21 +198,18 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
         }
         if (source == FM || source == AM)
             LOG("Station %s %d active %d", source == FM ? "FM" : "AM", frequency, enabled);
-    } else if (!strcmp(name, "dipogpm.button.widgetupdate")) {
-        projection = J(CallBooleanMethod, intent, method(e,intent,"getBooleanExtra","(" STRING "Z)Z"),
-                       STR("connected"), 0);
-        LOG("Projection availability %d", projection);
     } else if (!strcmp(name, "aux.widgetupdate")) {
         frequency = 0;
         source = AUX;
         LOG("Auxiliary input");
     } else if (!strcmp(name, "com.hkmc.intent.action.AV_ENABLED")) {
         enabled = 1;
+        audio_link.startup_done=1;
         LOG("AV enabled");
     } else if (!strcmp(name, "com.hkmc.intent.action.AV_DISABLED")) {
         enabled = 0;
         LOG("AV disabled");
-    } else read_clock(e);
+    } else audio_event(e,ctx,intent,name);
     J(ReleaseStringUTFChars, action, name);
     update(e, panel);
 }
@@ -226,13 +230,15 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
     VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
     events = J(NewGlobalRef, create(e, "lab/Events"));
     jobject filter = create(e, "android/content/IntentFilter");
-    const char *actions[] = {"radio.widgetupdate", "aux.widgetupdate", "dipogpm.button.widgetupdate",
+    const char *actions[] = {"radio.widgetupdate", "aux.widgetupdate", "audio.widgetupdate",
+        DIPO, BT_STATUS "_CHANGED", BT_PLAY, AVRCP_TIME, AVRCP_TIME "_NOT_SUPPORTED",
         "com.hkmc.intent.action.AV_ENABLED", "com.hkmc.intent.action.AV_DISABLED", "android.intent.action.TIME_TICK",
         "android.intent.action.TIMEZONE_CHANGED", "android.intent.action.TIME_SET"};
     for (unsigned i = 0; i < sizeof(actions) / sizeof(*actions); i++)
         VOID(filter, "addAction", "(" STRING ")V", STR(actions[i]));
     CALL(activity, "registerReceiver", "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)"
          INTENT, events, filter);
+    listen_climate(e,activity);
     LOG("Home attached");
 }
 
@@ -265,6 +271,7 @@ void ACT(onPause)(JNIEnv *e, jobject activity) {
 }
 
 void ACT(onDestroy)(JNIEnv *e, jobject activity) {
+    stop_climate(e);
     VOID(activity, "unregisterReceiver", "(Landroid/content/BroadcastReceiver;)V", events);
     swap_global(e, &panel, 0, 0);
     release_panel(e);

@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen4lab.snapshot import Download
-from gen4lab.vm import board, host, live, media, panel, replay, response
+from gen4lab.vm import board, host, live, media, panel, preferences, replay, response
 
 
 def mounted(path):
@@ -37,6 +37,12 @@ def command(args, key):
         cmd.append("--unattended")
     if args.birch:
         cmd.append("--birch")
+        if args.measure_home:
+            cmd.append("--birch-reference")
+        if args.birch_profile:
+            cmd += ["--birch-profile", args.birch_profile]
+        if args.birch_demo:
+            cmd.append("--birch-demo")
     if args.drive:
         cmd.append("--drive")
     if args.tour:
@@ -301,6 +307,8 @@ def parse_args(argv=None):
     parser.add_argument("--start", choices=("home", "map"), default="home",
                         help="stay on Home (default) or open the full G45 map")
     parser.add_argument("--birch", action="store_true", help="use the optional Birch launcher in this VM boot")
+    parser.add_argument("--birch-profile", type=preferences.name, help="use a separate local driver profile")
+    parser.add_argument("--birch-demo", action="store_true", help="preview simulated cabin and phone data in Birch")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stock", action="store_true")
     source.add_argument("--recipe", type=Path, help="a checked four-theme experiment")
@@ -323,6 +331,8 @@ def parse_args(argv=None):
         parser.error("--measure-home runs its own parked test")
     if args.birch and (args.start != "home" or args.tour):
         parser.error("--birch starts on Home and supports the short drive only")
+    if (args.birch_profile or args.birch_demo) and (not args.birch or args.measure_home):
+        parser.error("profiles and demo require --birch without --measure-home")
     args.drive = args.drive or bool(args.tour or args.measure_home)
     if not 90 <= args.seconds <= 7200:
         parser.error("expected 90 to 7200 seconds")
@@ -385,7 +395,9 @@ def main():
             return result
         label = "Edited roads" if args.recipe else "Stock card"
         if args.birch:
-            label = "Birch Home / " + label
+            person = args.birch_profile or ("preview" if args.birch_demo else "driver")
+            preview = " / Simulated phone and climate" if args.birch_demo else ""
+            label = f"Birch Home / {person} / {label}{preview}"
         if args.dalvik != "factory":
             label += " / " + args.dalvik
         Window(tk, root, folder, process, label, args.drive)

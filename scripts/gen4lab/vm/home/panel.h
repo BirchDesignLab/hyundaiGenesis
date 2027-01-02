@@ -11,46 +11,92 @@ static const struct Finish {
     {"Walnut",  0xffffc088, 0xff231212},
     {"Emerald", 0xff90e9c5, 0xff031b1d}
 };
-static int finish, page, digital, drag, drag_band;
-static struct Station { int band, value; } favorites[6];
-static int notice;
-#define GOLD (finishes[finish].metal)
-#define GLASS(a) ((finishes[finish].glass & 0x00ffffff) | ((unsigned)(a)<<24))
+static struct Driver driver;
+static struct Edit draft;
+static int profile_ready, profile_fd=-1, profile_error;
+static int page, drag, drag_band, notice, previous_page=MENU;
+#define GOLD (finishes[driver.finish].metal)
+#define GLASS(a) ((finishes[driver.finish].glass & 0x00ffffff) | ((unsigned)(a)<<24))
+
+static void read_driver(void) {
+    if(profile_ready) return;
+    unsigned char data[RECORD_SIZE];
+    int fd=open("/birch/profile",0);
+    if(fd<0 || read(fd,data,sizeof(data))!=RECORD_SIZE || !decode_driver(&driver,data)) {
+        LOG("Profile read failed");
+        profile_error=1;
+    }
+    if(fd>=0) close(fd);
+    demo=access("/birch/demo",4)==0;
+    profile_ready=1;
+    int count=0;
+    for(int i=0;i<6;i++) if(driver.favorites[i].value) count++;
+    LOG("Driver loaded finish=%d digital=%d carplay=%d favorites=%d demo=%d",
+        driver.finish,driver.digital,driver.carplay,count,demo);
+}
+
+static void save_driver(void) {
+    unsigned char data[RECORD_SIZE];
+    // A fixed, nonblocking update to the disposable board's output port.
+    if(profile_fd<0) profile_fd=open("/dev/vport0p7",1|04000);
+    if(profile_fd<0 || !encode_driver(&driver,data) || write(profile_fd,data,sizeof(data))!=RECORD_SIZE) {
+        profile_error=1;
+        LOG("Profile write failed");
+        if(profile_fd>=0) close(profile_fd);
+        profile_fd=-1;
+        return;
+    }
+    profile_error=0;
+    LOG("Driver saved");
+}
 
 static void show_page(int next) {
-    page = next;
-    notice = 0;
+    draft.open=draft.selected=0;
+    if(next==FINISHES && page!=FINISHES) previous_page=page==DISPLAY_PAGE ? page : MENU;
+    page=next;
+    notice=0;
+    requested=0;
     pthread_mutex_lock(&mutex);
-    map_visible = next==SPLIT;
+    map_visible=next==SPLIT;
     pthread_mutex_unlock(&mutex);
     LOG("Page %d",page);
 }
 
 static void init_panel(JNIEnv *e) {
+    read_driver();
     load_resources(e);
-    load_material(e,finishes[finish].name);
+    load_material(e,finishes[driver.finish].name);
     show_page(access("/birch/split",4)==0 ? SPLIT : SCENIC);
 }
 
+static void arrow(JNIEnv *,jobject,int,int,int,int,unsigned);
 static void header(JNIEnv *e, jobject c) {
-    if (page != SPLIT) {
-        if (page == SCENIC) {
-            blit(e,c,trim,612,0,88,64,18,1);
-            LABEL("G E N E S I S",189,41,23,PAPER);
-        } else {
-            const char *titles[] = {"","","Radio","CarPlay","","Menu","Appearance","Radio favorites"};
-            text(e,c,titles[page],33,46,33,PAPER,1,1);
+    if(page==SCENIC) {
+        blit(e,c,trim,612,0,88,64,18,1);
+        LABEL("G E N E S I S",189,41,23,PAPER);
+    } else if(page!=SPLIT) {
+        const char *titles[PAGE_COUNT]={"","","Radio","Apple CarPlay","Climate","Menu",
+            "Personalize","Favorites","Media","Sound","Display","Connections","System","Apps"};
+        if(submenu(page)) {
+            if(pressed==BACK_KEY) RULE(6,3,66,61,0x28fffaeb);
+            arrow(e,c,41,34,-1,13,GOLD);
+            RULE(76,20,1,28,EDGE);
+        }
+        text(e,c,titles[page],submenu(page) ? 99 : 33,46,33,PAPER,1,1);
+        if(demo && (page==CABIN || (page==MEDIA_PAGE && input==BT_AUDIO))) {
+            RULE(307,14,111,38,0x24fff8eb);
+            LABEL("Preview",362,40,20,GOLD);
         }
     }
-    if (pressed==NEXT_FINISH) RULE(447,4,167,57,GLASS(178));
+    if(pressed==NEXT_FINISH) RULE(447,4,167,57,GLASS(178));
     blit(e,c,trim,480,272,64,64,448,1);
-    LABEL(finishes[finish].name,554,41,21,PAPER);
+    LABEL(finishes[driver.finish].name,554,41,21,PAPER);
     RULE(626,19,1,28,0x78ffffff);
-    if (page==SCENIC) {
+    if(page==SCENIC) {
         const unsigned swatch[]={0xff356e48,0xffb76c3f,0xff0ba783};
         for(int i=0;i<3;i++) {
             int x=658+i*56;
-            if (finish==i || pressed==FOREST+i) {
+            if(driver.finish==i || pressed==FOREST+i) {
                 dot(e,c,x,33,15,PAPER);
                 dot(e,c,x,33,13,GLASS(255));
             }
@@ -61,16 +107,18 @@ static void header(JNIEnv *e, jobject c) {
 }
 
 static void dock(JNIEnv *e, jobject c) {
-    const char *names[] = {"Home","Map","Radio","CarPlay","Climate","Menu"};
-    int active = page==FINISHES ? MENU : page==FAVORITES ? TUNER : page;
-    for (int i=0;i<6;i++) {
+    const char *names[]={"Home","Map","Radio",driver.carplay ? "CarPlay" : "Media","Climate","Menu"};
+    int active=page==FAVORITES ? TUNER : submenu(page) ? MENU : page==MEDIA_PAGE ? PHONE : page;
+    if((page==MEDIA_PAGE && driver.carplay) || (page==PHONE && !driver.carplay)) active=-1;
+    for(int i=0;i<6;i++) {
         int x=(2*i+1)*800/12;
-        int lit = i==active || pressed==HOME_KEY+i;
-        if (lit) {
+        int lit=i==active || pressed==HOME_KEY+i;
+        if(lit) {
             RULE(x-65,396,130,84,pressed==HOME_KEY+i ? 0x30ffedd2 : 0x0ffff1d0);
             RULE(x-41,395,82,3,GOLD);
         }
-        blit(e,c,trim,i*64,lit ? 336 : 272,64,57,x-32,393);
+        int note=i==3 && !driver.carplay;
+        blit(e,c,note ? cabin : trim,note ? 736 : i*64,lit ? 336 : 272,64,57,x-32,393);
         LABEL(names[i],x,466,20,lit ? GOLD : SILVER);
     }
 }
@@ -93,7 +141,7 @@ static void hand(JNIEnv *e, jobject c, int minute, int steps) {
 }
 
 static void watch(JNIEnv *e, jobject c) {
-    if (digital) {
+    if (driver.digital) {
         BOOK(digits,169,225,98,PAPER);
         RULE(90,261,46,1,GOLD);
         RULE(204,261,46,1,GOLD);
@@ -123,20 +171,56 @@ static void arrow(JNIEnv *e, jobject c, int x, int y, int direction, int size, u
     line(e,c,x-direction*size*.45f,y+size,x+direction*size*.55f,y-1,2.6f,ink);
 }
 
+// Bound long phone labels to the available width. Elide at a character
+// boundary and preserve both halves of a modified UTF-8 surrogate pair.
+static void track_line(JNIEnv *e,jobject c,const char *value,int x,int y,int w,int size,unsigned ink,int book) {
+    char buf[168];
+    int n=snprintf(buf,sizeof(buf),"%s",value);
+    if(n<0 || n>159) return;
+    jobject prev=J(CallObjectMethod,paint,typeface,book ? serif : sans);
+    if(prev) J(DeleteLocalRef,prev);
+    J(CallVoidMethod,paint,size_id,(float)size);
+    for(;;) {
+        jstring s=STR(buf);
+        float span=J(CallFloatMethod,paint,measure_id,s);
+        J(DeleteLocalRef,s);
+        if(span<=w || !n) break;
+        do { n--; } while(n && (buf[n]&0xc0)==0x80);
+        if(n>=3 && (unsigned char)buf[n]==0xed && (unsigned char)buf[n+1]>=0xb0) n-=3;
+        snprintf(buf+n,5,"...");
+    }
+    text(e,c,buf,x,y,size,ink,book,1);
+}
+
+static const char *track_name(void) {
+    static const char *samples[]={"Evergreen","The long way home","Still water"};
+    if(demo && input==BT_AUDIO) return samples[now_track];
+    return title_text[0] ? title_text : input==BT_AUDIO ? "Bluetooth audio" : "USB audio";
+}
+static int media_active(void) {
+    return enabled && (source==AUX || source==BT || source==USB);
+}
+
 static void now_playing(JNIEnv *e, jobject c) {
-    if (pressed==RADIO_KEY) RULE(404,283,396,107,GLASS(130));
-    if (on_air()) {
+    if(pressed==PLAYING) RULE(404,283,396,107,GLASS(130));
+    if(on_air()) {
         char value[16];
         station(value,source,frequency);
         const int bars[]={7,13,21,10,16,6};
-        for (int i=0;i<6;i++) RULE(435+6*i,335-bars[i],3,bars[i]*2,GOLD);
+        for(int i=0;i<6;i++) RULE(435+6*i,335-bars[i],3,bars[i]*2,GOLD);
         LABEL(source==FM ? "FM" : "AM",511,344,24,GOLD);
         BOOK(value,611,353,51,PAPER);
         LABEL(source==FM ? "MHz" : "kHz",711,344,21,PAPER);
     } else {
-        if (!enabled) blit(e,c,trim,544,272,64,64,445,302);
-        else blit(e,c,trim,128,336,64,58,445,302);
-        text(e,c,!enabled ? "Audio off" : source==AUX ? "AUX" : "Radio",518,346,32,PAPER,1,1);
+        blit(e,c,cabin,736,336,64,58,416,304);
+        int active=media_active();
+        const char *label=active ? source==AUX ? "AUX" : source==USB ? "USB audio" : "Bluetooth audio" :
+                          projection ? "Apple CarPlay" : "Bluetooth audio";
+        int meta=active && source!=AUX && title_text[0];
+        track_line(e,c,meta ? title_text : label,485,330,253,29,PAPER,1);
+        const char *detail=meta ? label : active ? "Audio on" : projection ? "Open projection" :
+                           audio_link.available ? "Connected" : enabled ? "Open media" : "Audio off";
+        track_line(e,c,detail,486,360,250,19,GOLD,0);
     }
     arrow(e,c,759,335,1,9,GOLD);
 }
@@ -157,51 +241,7 @@ static void split_view(JNIEnv *e, jobject c, int height) {
     RULE(396,0,1,395,pressed==FULL_MAP ? GOLD : EDGE);
 }
 
-static void menu(JNIEnv *e, jobject c) {
-    const char *titles[] = {"Appearance","Sound","Display","Connections","Setup","All Menus"};
-    RULE(29,70,742,1,EDGE);
-    RULE(29,230,742,1,EDGE);
-    for(int i=0;i<6;i++) {
-        int x=(2*(i%3)+1)*800/6, y=i<3 ? 141 : 301;
-        if (pressed==SELECT_FINISH+i) RULE(x-129,y-66,258,149,0x1fffe6c3);
-        if (i%3) RULE(x-133,y-43,1,104,EDGE);
-        blit(e,c,trim,i*80,400,80,80,x-40,y-43);
-        LABEL(titles[i],x,y+55,23,PAPER);
-    }
-}
-
-static void choice(JNIEnv *e, jobject c, const char *name, int x, int y, int w, int chosen, int hit) {
-    int left=x-w/2;
-    RULE(left,y,w,65,chosen ? 0x23ffefdb : 0x0afffafa);
-    if (pressed==hit) RULE(left,y,w,65,0x27ffefdb);
-    if (chosen) RULE(x-31,y+61,62,3,GOLD);
-    LABEL(name,x,y+41,23,chosen ? GOLD : PAPER);
-}
-
-static void appearance(JNIEnv *e, jobject c) {
-    for(int i=0;i<3;i++) {
-        int x=133+i*267;
-        if (i==finish || pressed==FOREST+i) RULE(x-123,85,246,138,finishes[i].metal);
-        blit(e,c,gallery,i*240,0,240,132,x-120,88);
-        BOOK(finishes[i].name,x,260,24,i==finish ? GOLD : PAPER);
-    }
-    RULE(31,280,738,1,EDGE);
-    LABEL("Clock face",113,344,23,PAPER);
-    choice(e,c,"Analog",362,303,235,!digital,ANALOG);
-    choice(e,c,"Digital",625,303,235,digital,DIGITAL);
-}
-
-static void phone_page(JNIEnv *e, jobject c) {
-    blit(e,c,trim,275,0,330,272,0,89);
-    text(e,c,projection ? "Open CarPlay" : "Connect iPhone",343,150,38,PAPER,1,1);
-    text(e,c,projection ? "Phone projection is available." : "Connect your iPhone to the",345,199,23,SILVER,0,1);
-    if (!projection) text(e,c,"USB port in the console.",345,232,23,SILVER,0,1);
-    int hit=projection ? PROJECTION : CARPLAY_SETTINGS;
-    RULE(345,271,396,74,pressed==hit ? 0x44fff0cc : 0x1cfff0cc);
-    RULE(345,271,3,74,GOLD);
-    text(e,c,projection ? "Continue" : "CarPlay settings",372,316,23,GOLD,0,1);
-    arrow(e,c,710,308,1,9,GOLD);
-}
+#include "pages.h"
 
 static void radio_bar(JNIEnv *e, jobject c) {
     choice(e,c,"FM",102,308,155,on_air() && source==FM,FM_KEY);
@@ -212,10 +252,12 @@ static void radio_bar(JNIEnv *e, jobject c) {
 }
 
 static void memory_page(JNIEnv *e, jobject c) {
+    RULE(334,8,96,51,pressed==EDIT_FAVORITES ? 0x37fff3df : 0x16fff3df);
+    LABEL(draft.open ? "Done" : "Edit",382,41,21,GOLD);
     for(int i=0;i<6;i++) {
         int x=133+267*(i%3), y=120+92*(i/3);
-        struct Station s=favorites[i];
-        int active=on_air() && s.band==source && s.value==frequency;
+        struct Station s=draft.open ? draft.slots[i] : driver.favorites[i];
+        int active=draft.open ? draft.selected==i+1 : on_air() && s.band==source && s.value==frequency;
         RULE(x-116,y-39,232,77,pressed==SLOT1+i || active ? 0x27ffeacc : 0x0fffffff);
         if (s.value) {
             char value[16];
@@ -223,9 +265,18 @@ static void memory_page(JNIEnv *e, jobject c) {
             LABEL(s.band==FM ? "FM" : "AM",x-70,y+7,20,GOLD);
             BOOK(value,x+28,y+12,36,active ? GOLD : PAPER);
             if (active) RULE(x-22,y+35,44,3,GOLD);
-        } else LABEL(on_air() ? "+  Save" : "Empty",x,y+7,21,SILVER);
+        } else LABEL(draft.open ? draft.selected ? "Move here" : "Empty" :
+                     on_air() ? "+  Save" : "Empty",x,y+7,21,SILVER);
     }
-    const char *hint=notice ? "Station saved for this session" :
+    if(draft.open) {
+        LABEL(draft.selected ? "Choose a position to swap or move this favorite" :
+              "Choose a favorite to move or remove",400,286,19,SILVER);
+        choice(e,c,"Cancel",207,308,350,0,CANCEL_EDIT);
+        if(draft.selected) choice(e,c,"Remove",593,308,350,0,REMOVE_STATION);
+        else LABEL("Remove",593,349,23,0x73f8f5ea);
+        return;
+    }
+    const char *hint=notice ? "Station saved to your favorites" :
         on_air() ? "Tap to recall     /     Hold to replace with the current station" :
                    "Select a band or choose a saved station";
     LABEL(hint,400,286,19,SILVER);
@@ -269,7 +320,7 @@ static void radio_page(JNIEnv *e, jobject c) {
 
 void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     methods(e,c);
-    if (!landscape || !trim || !gallery) {
+    if (!landscape || !trim || !gallery || !cabin) {
         LOG("Incomplete artwork");
         VOID(c,"drawColor","(I)V",GLASS(255));
         LABEL("Rebuild Birch Home",400,245,28,PAPER);
@@ -283,11 +334,18 @@ void Java_lab_Panel_onDraw(JNIEnv *e, jobject view, jobject c) {
     switch(page) {
         case SCENIC: watch(e,c); now_playing(e,c); break;
         case SPLIT: split_view(e,c,height); now_playing(e,c); break;
-        case MENU: menu(e,c); break;
+        case MENU: case APPS: menu(e,c); break;
+        case SOUND_PAGE: case DISPLAY_PAGE: case LINKS_PAGE: case SYSTEM_PAGE: settings_page(e,c); break;
+        case CABIN: climate_page(e,c); break;
+        case MEDIA_PAGE: media_page(e,c); break;
         case PHONE: phone_page(e,c); break;
         case FINISHES: appearance(e,c); break;
         case TUNER: radio_page(e,c); break;
         case FAVORITES: memory_page(e,c); break;
+    }
+    if(profile_error) {
+        RULE(0,0,800,68,GLASS(255));
+        LABEL("Unable to save preferences",400,44,24,PAPER);
     }
     dock(e,c);
 }
@@ -309,6 +367,7 @@ static void open_app(JNIEnv *e, jobject ctx, const char *pkg, const char *activi
  * A release sends one channel. The readout thereafter comes exclusively
  * from the receiver's widget broadcasts, even on a failed request. */
 static void tune(JNIEnv *e, jobject ctx, int band, int f) {
+    audio_link.startup_done=1;
     int fm=band==FM;
     // -1 asks for the band's last station. Option 2 leaves the UI in Birch.
     if (f!=-1 && (f<dial_value(fm,TUNE_LEFT) || f>dial_value(fm,TUNE_RIGHT))) return;
@@ -322,15 +381,47 @@ static void tune(JNIEnv *e, jobject ctx, int band, int f) {
 }
 
 #define PREFS "com.android.settings"
+static void back_page(void) {
+    if(draft.open) { draft.open=0; return; }
+    show_page(page==FINISHES ? previous_page : page==FAVORITES ? TUNER :
+              page>=SOUND_PAGE ? MENU : SCENIC);
+}
+
+static void open_media(JNIEnv *e, jobject ctx, int kind) {
+    input=kind;
+    show_page(MEDIA_PAGE);
+    if(kind==BT_AUDIO && (!enabled || source!=BT) && !projection) request_source(e,ctx,kind);
+}
+
 static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
     LOG("Tap %d",hit);
-    if (hit>=SLOT1 && hit<=SLOT6) {
-        struct Station *s=&favorites[hit-SLOT1];
-        if (on_air() && (held || !s->value)) {
+    if(hit==EDIT_FAVORITES) {
+        if(draft.open) {
+            for(int i=0;i<6;i++) driver.favorites[i]=draft.slots[i];
+            save_driver();
+            draft.open=0;
+        } else {
+            for(int i=0;i<6;i++) draft.slots[i]=driver.favorites[i];
+            draft.selected=notice=0;
+            draft.open=1;
+        }
+        return;
+    }
+    if(hit==CANCEL_EDIT) { draft.open=0; return; }
+    if(hit==REMOVE_STATION && draft.selected) {
+        draft.slots[draft.selected-1]=(struct Station){0};
+        draft.selected=0;
+        return;
+    }
+    if(hit>=SLOT1 && hit<=SLOT6) {
+        if(draft.open) { move_favorite(&draft,hit-SLOT1); return; }
+        struct Station *s=&driver.favorites[hit-SLOT1];
+        if(on_air() && (held || !s->value)) {
             *s=(struct Station){source,frequency};
             LOG("Saved %d %d",hit-SLOT1+1,frequency);
+            save_driver();
             notice=1;
-        } else if (s->value) {
+        } else if(s->value) {
             show_page(TUNER);
             tune(e,ctx,s->band,s->value);
         }
@@ -341,15 +432,53 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
         case MAP_KEY: show_page(SPLIT); break;
         case RADIO_KEY: show_page(TUNER); break;
         case MENU_KEY: show_page(MENU); break;
-        case PHONE_KEY: show_page(PHONE); break;
-        case SELECT_FINISH: show_page(FINISHES); break;
-        case NEXT_FINISH: case FOREST: case WALNUT: case EMERALD:
-            finish = hit==NEXT_FINISH ? (finish+1)%3 : hit-FOREST;
-            load_material(e,finishes[finish].name);
+        case DOCK_KEY:
+            if(held) show_page(FINISHES);
+            else if(driver.carplay) show_page(PHONE);
+            else open_media(e,ctx,BT_AUDIO);
             break;
+        case PLAYING:
+            if(on_air()) show_page(TUNER);
+            else if(projection && !media_active()) show_page(PHONE);
+            else open_media(e,ctx,!media_active() ? BT_AUDIO :
+                            source==USB ? USB_AUDIO : source==AUX ? AUX_AUDIO : BT_AUDIO);
+            break;
+        case PHONE_KEY: show_page(PHONE); break;
+        case CLIMATE_KEY: show_page(CABIN); break;
+        case MEDIA_KEY: case BLUETOOTH_KEY: open_media(e,ctx,BT_AUDIO); break;
+        case AUX_KEY: case USB_KEY:
+            requested=0;
+            input=hit==AUX_KEY ? AUX_AUDIO : USB_AUDIO;
+            break;
+        case PLAYER:
+            audio_link.startup_done=1;
+            if(input==AUX_AUDIO)
+                open_app(e,ctx,"com.hkmc.av.app.AvAux.media","com.hkmc.av.app.AvAux.media.AuxView",0);
+            else request_source(e,ctx,input);
+            break;
+        case PREVIOUS: case PLAY: case NEXT: transport(e,ctx,hit); break;
+        case BACK_KEY: back_page(); break;
+        case SELECT_FINISH: show_page(FINISHES); break;
+        case SOUND: case DISPLAY: case CONNECTIONS: case SYSTEM: case ALL_APPS:
+            show_page(SOUND_PAGE+hit-SOUND);
+            break;
+        case NEXT_FINISH: case FOREST: case WALNUT: case EMERALD: {
+            int next=hit==NEXT_FINISH ? (driver.finish+1)%3 : hit-FOREST;
+            if(next!=driver.finish) {
+                driver.finish=next;
+                load_material(e,finishes[next].name);
+                save_driver();
+            }
+            break;
+        }
         case SWAP_CLOCK: case ANALOG: case DIGITAL:
-            digital = hit==SWAP_CLOCK ? !digital : hit==DIGITAL;
-            LOG("Digital %d",digital);
+            driver.digital=hit==SWAP_CLOCK ? !driver.digital : hit==DIGITAL;
+            LOG("Digital %d",driver.digital);
+            save_driver();
+            break;
+        case PIN_MEDIA: case PIN_PHONE:
+            driver.carplay=hit==PIN_PHONE;
+            save_driver();
             break;
         case FULL_MAP: open_app(e,ctx,NAV,NAV ".NaviApp",0); break;
         case STOCK_TUNER: open_app(e,ctx,RADIO,RADIO ".RadioMainActivity",0); break;
@@ -357,18 +486,21 @@ static void select_key(JNIEnv *e, jobject ctx, int hit, int held) {
             show_page(TUNER);
             tune(e,ctx,hit==FM_KEY ? FM : AM,-1);
             break;
-        case BANK: show_page(page==FAVORITES ? TUNER : FAVORITES); break;
+        case BANK: show_page(bank_destination(page)); break;
         case HIGHER: case LOWER: tune(e,ctx,source,step_frequency(source==FM,frequency,hit==HIGHER)); break;
-        case SCALE: if (drag_band==source) tune(e,ctx,source,drag); break;
-        case ALL_APPS: open_app(e,ctx,"com.hkmc.system.app.allmenu","com.hkmc.system.app.allmenu.ApplicationMenu",0); break;
-        case CLIMATE_KEY: open_app(e,ctx,CLIMATE,CLIMATE ".UIClimate",0); break;
-        case SETUP: open_app(e,ctx,PREFS,PREFS ".Settings","android.settings.SETTINGS"); break;
-        case SOUND: open_app(e,ctx,PREFS,PREFS ".SoundSetting","android.settings.SOUND_SETTINGS"); break;
-        case DISPLAY: open_app(e,ctx,PREFS,PREFS ".DisplaySetting","com.android.settings.DISPLAY_SETTINGS"); break;
-        case CONNECTIONS: open_app(e,ctx,PREFS,PREFS ".ConnectivitySetting","android.settings.CONNECTIVITY_SETTINGS"); break;
+        case SCALE: if(drag_band==source) tune(e,ctx,source,drag); break;
+        case STOCK_APPS: open_app(e,ctx,"com.hkmc.system.app.allmenu","com.hkmc.system.app.allmenu.ApplicationMenu",0); break;
+        case STOCK_CLIMATE: open_app(e,ctx,CLIMATE,CLIMATE ".UIClimate",0); break;
+        case STOCK_SETUP: open_app(e,ctx,PREFS,PREFS ".Settings","android.settings.SETTINGS"); break;
+        case STOCK_SOUND: open_app(e,ctx,PREFS,PREFS ".SoundSetting","android.settings.SOUND_SETTINGS"); break;
+        case STOCK_DISPLAY: open_app(e,ctx,PREFS,PREFS ".DisplaySetting","com.android.settings.DISPLAY_SETTINGS"); break;
+        case STOCK_LINKS: open_app(e,ctx,PREFS,PREFS ".ConnectivitySetting","android.settings.CONNECTIVITY_SETTINGS"); break;
+        case STOCK_CLOCK: open_app(e,ctx,PREFS,PREFS ".ClockSetting","android.settings.DATE_SETTINGS"); break;
+        case INFO: open_app(e,ctx,PREFS,PREFS ".deviceinfo.SystemInfoActivity",0); break;
+        case BT_SETTINGS: open_app(e,ctx,PREFS,PREFS ".bluetooth.BluetoothSettings","android.settings.BLUETOOTH_SETTINGS"); break;
         case CARPLAY_SETTINGS: open_app(e,ctx,PREFS,PREFS ".CarPlaySetting",0); break;
         case PROJECTION:
-            if (projection) open_app(e,ctx,"com.hkmc.dipo","com.hkmc.dipo.DiPOMainActivity",0);
+            if(projection) open_app(e,ctx,"com.hkmc.dipo","com.hkmc.dipo.DiPOMainActivity",0);
             break;
     }
 }
@@ -382,7 +514,7 @@ void ACT(onNewIntent)(JNIEnv *e, jobject activity, jobject intent) {
 
 void ACT(onBackPressed)(JNIEnv *e, jobject activity) {
     (void)activity;
-    show_page(page==FINISHES ? MENU : page==FAVORITES ? TUNER : SCENIC);
+    back_page();
     update(e,panel);
 }
 
@@ -390,7 +522,8 @@ jboolean Java_lab_Panel_onTouchEvent(JNIEnv *e, jobject view, jobject motion) {
     int action=INT(motion,"getAction","()I");
     int x=J(CallFloatMethod,motion,method(e,motion,"getX","()F"));
     int y=J(CallFloatMethod,motion,method(e,motion,"getY","()F"))+480-INT(view,"getHeight","()I");
-    int hit=target(page,x,y,on_air(),projection);
+    int hit=target(page,x,y,on_air(),page==PHONE ? projection : audio_link.available,transports(),input);
+    if(draft.open) hit=edit_target(hit,x,y,draft.selected);
     int old=pressed, previous=drag;
     if (action==0) {
         pressed=hit;
