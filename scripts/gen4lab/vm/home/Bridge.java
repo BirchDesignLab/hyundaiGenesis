@@ -124,6 +124,7 @@ class Bridge {
         var classes = List.of(
             new Bridge("com/android/launcher2/Launcher", "app/Activity").load()
                 .callback("onCreate", "V", "Landroid/os/Bundle;")
+                .callback("onNewIntent", "V", INTENT).callback("onBackPressed", "V")
                 .callback("onResume", "V").callback("onPause", "V")
                 .callback("onDestroy", "V").build(),
             new Bridge("com/android/launcher2/service/MyService", "app/Service").load()

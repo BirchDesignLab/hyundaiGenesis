@@ -1,6 +1,7 @@
 /* Birch Home. This is a normal Android activity and a bound preview service
  * compiled for the private ARM board. No display overlays or host drawing. */
 #include <jni.h>
+#include "controls.h"
 extern int __android_log_print(int, const char *, const char *, ...);
 extern int access(const char *, int);
 extern int strcmp(const char *, const char *);
@@ -44,6 +45,7 @@ static jobject create(JNIEnv *e, const char *name) {
 static volatile int mutex;
 static jobject preview, panel;
 static int navigation_uid = -1;
+static int map_visible, preview_logged;
 static jobject swap_global(JNIEnv *e, jobject *slot, jobject value, jobject *read) {
     pthread_mutex_lock(&mutex);
     if (slot) {
@@ -96,7 +98,14 @@ jboolean Java_lab_Preview_onTransact(JNIEnv *e, jobject self, jint code, jobject
             map = CALL(reader, "createFromParcel", "(Landroid/os/Parcel;)Ljava/lang/Object;", data);
             if (!map || (*e)->ExceptionCheck(e)) return JNI_FALSE;
         }
-        jobject view = swap_global(e, &preview, map, &panel);
+        if (map && (INT(map,"getWidth","()I")!=396 || INT(map,"getHeight","()I")!=395))
+            return JNI_FALSE;
+        pthread_mutex_lock(&mutex);
+        int visible = map_visible, first = map && !preview_logged;
+        if (first) preview_logged = 1;
+        pthread_mutex_unlock(&mutex);
+        if (first) LOG("Preview received 396x395");
+        jobject view = swap_global(e, &preview, map, visible ? &panel : 0);
         if (view) VOID(view, "postInvalidate", "()V");
     }
     /* State, boot and motion notifications have no bitmap payload. */
@@ -122,8 +131,11 @@ static void broadcast(JNIEnv *e, jobject ctx, const char *action) {
 
 static jobject events, paint;
 enum { NONE, FM, AM, AUX };
-static int source, frequency, enabled, pressed;
-static char date[24], clock_text[12];
+static int source, frequency, enabled, pressed, projection;
+static int hours, minutes;
+static char date[40], clock_text[12], digits[8];
+static void init_panel(JNIEnv *e);
+static void release_panel(JNIEnv *e);
 static void read_clock(JNIEnv *e) {
     /* Android's own local time, including G45's zone selection. */
     jclass type = CLASS("java/util/Calendar");
@@ -132,10 +144,14 @@ static void read_clock(JNIEnv *e) {
     int month = INT(cal, "get", "(I)I", 2), day = INT(cal, "get", "(I)I", 5);
     int weekday = INT(cal, "get", "(I)I", 7), hour = INT(cal, "get", "(I)I", 11);
     int minute = INT(cal, "get", "(I)I", 12);
-    const char *months[] = {"JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"};
-    const char *days[] = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
+    const char *months[] = {"January","February","March","April","May","June",
+                            "July","August","September","October","November","December"};
+    const char *days[] = {"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
     if (month >= 0 && month < 12 && weekday >= 1 && weekday <= 7)
-        snprintf(date, sizeof(date), "%s   %s %d", days[weekday - 1], months[month], day);
+        snprintf(date, sizeof(date), "%s, %s %d", days[weekday - 1], months[month], day);
+    hours = hour;
+    minutes = minute;
+    snprintf(digits, sizeof(digits), "%d:%02d", (hour+11)%12+1, minute);
     snprintf(clock_text, sizeof(clock_text), "%d:%02d %s", (hour+11)%12+1, minute, hour < 12 ? "AM" : "PM");
 }
 
@@ -175,6 +191,10 @@ void Java_lab_Events_onReceive(JNIEnv *e, jobject receiver, jobject ctx, jobject
         }
         if (source == FM || source == AM)
             LOG("Station %s %d active %d", source == FM ? "FM" : "AM", frequency, enabled);
+    } else if (!strcmp(name, "dipogpm.button.widgetupdate")) {
+        projection = J(CallBooleanMethod, intent, method(e,intent,"getBooleanExtra","(" STRING "Z)Z"),
+                       STR("connected"), 0);
+        LOG("Projection availability %d", projection);
     } else if (!strcmp(name, "aux.widgetupdate")) {
         frequency = 0;
         source = AUX;
@@ -202,10 +222,11 @@ void ACT(onCreate)(JNIEnv *e, jobject activity, jobject state) {
     swap_global(e, &panel, view, 0);
     paint = J(NewGlobalRef, create(e, "android/graphics/Paint"));
     VOID(paint, "setAntiAlias", "(Z)V", 1);
+    init_panel(e);
     VOID(activity, "setContentView", "(Landroid/view/View;)V", view);
     events = J(NewGlobalRef, create(e, "lab/Events"));
     jobject filter = create(e, "android/content/IntentFilter");
-    const char *actions[] = {"radio.widgetupdate", "aux.widgetupdate",
+    const char *actions[] = {"radio.widgetupdate", "aux.widgetupdate", "dipogpm.button.widgetupdate",
         "com.hkmc.intent.action.AV_ENABLED", "com.hkmc.intent.action.AV_DISABLED", "android.intent.action.TIME_TICK",
         "android.intent.action.TIMEZONE_CHANGED", "android.intent.action.TIME_SET"};
     for (unsigned i = 0; i < sizeof(actions) / sizeof(*actions); i++)
@@ -246,6 +267,7 @@ void ACT(onPause)(JNIEnv *e, jobject activity) {
 void ACT(onDestroy)(JNIEnv *e, jobject activity) {
     VOID(activity, "unregisterReceiver", "(Landroid/content/BroadcastReceiver;)V", events);
     swap_global(e, &panel, 0, 0);
+    release_panel(e);
     J(DeleteGlobalRef, events);
     J(DeleteGlobalRef, paint);
     paint = events = 0;

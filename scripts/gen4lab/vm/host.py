@@ -89,7 +89,9 @@ def peripherals(run, mesa, interactive=False, drive=False, personal_home=False):
         subprocess.run([*cc, "-fPIC", "-shared", "-I.", "-I", home, "-Wl,-soname,birch.so",
                         "-o", "birch.so", board.HERE / "home/home.c", "-L.", "-lc", "-llog"],
                        env=env, cwd=run, check=True)
-        personal = listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes()
+        artwork = {name: (home / (name+".png")).read_bytes() for name in board.ART}
+        personal = (listing, (home / "Birch.apk").read_bytes(), (run / "birch.so").read_bytes(),
+                    artwork, personal_home == "split")
     return dict(driver=(run / "gralloc.virt.so").read_bytes(), sink=(run / "labcan").read_bytes(),
                 coldboot=(run / "labboot").read_bytes(), alarm=(run / "labalarm").read_bytes(),
                 spi=(run / "labspi").read_bytes(), gpu=gpu, personal=personal,

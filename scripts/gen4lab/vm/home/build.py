@@ -1,4 +1,4 @@
-"""Build the disposable VM's Home declarations with a local JDK and dexlib2."""
+"""Build the disposable VM's Home declarations and original instrument art."""
 import argparse
 import os
 from pathlib import Path
@@ -99,11 +99,14 @@ def build(jdk, ghidra):
     with tempfile.TemporaryDirectory(dir=OUTPUT) as temp:
         java = jdk / "bin" / ("java.exe" if os.name == "nt" else "java")
         (Path(temp) / "AndroidManifest.xml").write_bytes(manifest())
+        subprocess.run([java, "-Djava.awt.headless=true", HERE / "Scenery.java", "."], cwd=temp, check=True)
         subprocess.run([java, "-cp", os.pathsep.join(jars), HERE / "Bridge.java"], cwd=temp, check=True)
         pkg = Path(temp) / "Birch.apk"
         shutil.copyfile(jdk / "include/jni.h", OUTPUT / "jni.h")
+        for image in Path(temp).glob("*.png"):
+            image.replace(OUTPUT / image.name)
         pkg.replace(OUTPUT / pkg.name)
-    print("VM Home declarations:", OUTPUT)
+    print("VM Home declarations and instrument art:", OUTPUT)
 
 
 if __name__ == "__main__":

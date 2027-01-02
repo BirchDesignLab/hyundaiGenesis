@@ -2,6 +2,15 @@
 
 Newest first. One entry per session: what was done, what was learned, what is next.
 
+## 2027-01-01 · Birch Home · Scenic
+
+- Opened [PR #4](https://github.com/BirchDesignLab/hyundaiGenesis/pull/4) with the first Birch build at `591f04b`. For [Scenic](docs/birch-home.md), moved the map one tap from a full-width clock and landscape. Added Forest, Walnut and Emerald, two clock faces, six persistent navigation buttons and an Appearance page. The JDK draws the landscapes and instruments at build time. Android draws the live controls and only requests map redraws in the split view.
+- Tuned FM and AM from Birch, saved and recalled stations across bands and replaced a favorite by holding it. The six session slots are separate from the factory presets. Checked the original tuner, Climate, Sound, Display, Connections, Setup, All Menus and Phone Projection Settings. No phone was connected. The simulated receiver is silent.
+- The new Menu took 159 ms to open on first use and 126 ms to return Home. Warm medians were 120 and 125 ms over ten more round trips in one parked VM boot. This measures six Birch actions. The earlier test measured the full factory grid. [V]
+- Both edited-road trips reached all three checkpoints and returned to Park with zero skipped GPS fixes or launcher exits. Across 76 samples of the Emerald trip, the map had 53 distinct images while FM 98.7 and the dock stayed identical. The unattended Forest trip saved all eight expected frames. Verified 172 PNGs against raw panel data across three boots and checked a private 126-view walkthrough in Chrome. [V]
+- Passed 177 Linux Python tests, 176 Windows Python tests with one Linux-only skip, 12 Node tests and the Home, controller, tuner, alarm and Mesa smoke tests. No downloads, vehicle access or changes to physical media.
+- Next, measure the time from a tap to a confirmed station or fresh moving map, then test longer sessions. The stock crash remains unresolved. Real audio, live CarPlay, HVAC inputs, camera behaviour and timing on E483 are still open.
+
 ## 2027-01-01 · Our own Home screen in E543 Android
 
 - Started from the merge of PR #3 at `06bb0d2`. The owner wants less lag and uses the radio, map, climate display and camera. The VM already had a working factory launcher, G45 and simulated radio. Built [Birch Home](docs/birch-home.md) to test that daily workflow. The optional app runs in the ARM guest for one boot. It uses the existing local JDK, Ghidra libraries and ARM compiler.

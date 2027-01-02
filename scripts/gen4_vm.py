@@ -135,7 +135,9 @@ def observations(raw, trip=None, personal_home=False):
         "homeBound": "Birch Home attached" in log if personal_home else home_bound(log),
         "birchMapDrawn": "Birch Map drawn 396x395 height 480" in log,
         "birchStations": re.findall(r"Birch Station (FM|AM) ([1-9]\d{2,3}) active 1\b", log),
-        "birchFinishes": re.findall(r"Birch Finish (Copper|Jade|Glacier)\b", log),
+        "birchMapReceived": "Birch Preview received 396x395" in log,
+        "birchUiFailure": "Birch Incomplete artwork" in log or "Birch Unavailable app " in log,
+        "birchFinishes": re.findall(r"Birch Finish (Forest|Walnut|Emerald|Copper|Jade|Glacier)\b", log),
         "birchHomeExits": len(re.findall(r"Process com\.android\.launcher \(pid \d+\) has died", log))
                           if personal_home else 0,
         "homePreview": bool(history["previews"]),
@@ -340,7 +342,8 @@ def main():
             expired = host.boot(run, ramdisk, media.CARD if with_card else None, log,
                                 args.seconds, bool(args.recipe), args.home_first, args.mesa, args.live, args.start,
                                 clock_offset=clock_offset, drive=trip, dalvik=args.dalvik,
-                                trace_binder=args.trace_binder, personal_home=args.birch)
+                                trace_binder=args.trace_binder,
+                                personal_home=("split" if args.unattended else "scenic") if args.birch else None)
         label = "edited" if args.recipe else "stock" if args.stock else "no-card"
         if trip:
             trip.save_images()
@@ -386,7 +389,11 @@ def main():
             result["status"] = "initialization failed"
         elif args.birch and observed["birchHomeExits"]:
             result["status"] = "Birch Home exited"
-        elif args.birch and not observed["birchMapDrawn"]:
+        elif args.birch and observed["birchUiFailure"]:
+            result["status"] = "Birch artwork or app unavailable"
+        elif args.birch and not observed["birchMapReceived"]:
+            result["status"] = "Birch map reception unconfirmed"
+        elif args.birch and args.unattended and not observed["birchMapDrawn"]:
             result["status"] = "Birch map drawing unconfirmed"
         elif args.mesa and not graphics_ready(observed, args.start):
             result["status"] = "incomplete graphics probe"

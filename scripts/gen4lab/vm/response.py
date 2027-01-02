@@ -1,4 +1,4 @@
-"""Time real Home / All Menus taps against previously inspected panel frames."""
+"""Time Home and its menu against previously inspected panel frames."""
 import json
 from pathlib import Path
 from statistics import median
@@ -11,6 +11,10 @@ from . import live, panel
 # the advancing clock, moving map and the grid's fading scroll bar.
 HOME = (408, 355, 784, 465)
 GRID = (60, 138, 748, 438)
+# Birch's persistent dock is present in both views. Include the selection,
+# exclude the variable clock and audio, and verify all six menu actions.
+BIRCH_HOME = (8, 396, 792, 477)
+BIRCH_GRID = (30, 78, 770, 382)
 
 
 def region(pixels, box):
@@ -20,7 +24,7 @@ def region(pixels, box):
     return b"".join(pixels[2*(row*panel.WIDTH+x):2*(row*panel.WIDTH+right)] for row in range(y, bottom))
 
 
-def references(paths, runs):
+def references(paths, runs, birch=False):
     frames = []
     for path in paths:
         path = Path(path).resolve()
@@ -30,16 +34,20 @@ def references(paths, runs):
         frames.append(path.read_bytes())
     home, grid = frames
     result = []
-    for target, other, box in ((home, grid, HOME), (grid, home, GRID)):
+    for target, other, box in ((home, grid, BIRCH_HOME if birch else HOME),
+                               (grid, home, BIRCH_GRID if birch else GRID)):
         ref = region(target, box)
         if len(set(ref)) < 16 or ref == region(other, box):
-            raise ValueError("need distinct, fully drawn Home and All Menus captures")
+            raise ValueError("need distinct, fully drawn Home and menu captures")
         result.append(ref)
     return result
 
 
-def measure(folder, process, refs):
+def measure(folder, process, refs, birch=False):
     """Windows-side monotonic time from down through the first exact match."""
+    home_box, grid_box = (BIRCH_HOME, BIRCH_GRID) if birch else (HOME, GRID)
+    open_at, return_at = ((733, 438), (66, 438)) if birch else ((465, 409), (34, 30))
+
     def await_frame(box, ref, timeout):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -52,11 +60,11 @@ def measure(folder, process, refs):
             except (PermissionError, FileNotFoundError):
                 pass
             time.sleep(0.010)
-        raise RuntimeError("timed out waiting for " + ("Home" if box == HOME else "All Menus"))
+        raise RuntimeError("timed out waiting for " + ("Home" if box == home_box else "menu"))
 
     home, grid = refs
     rows = []
-    report = dict(samples=rows, complete=False)
+    report = dict(samples=rows, complete=False, endpoint="Birch Menu" if birch else "Factory All Menus")
     try:
         # Home can bind its buttons long before navigation is ready.
         deadline = time.monotonic() + 190
@@ -70,12 +78,13 @@ def measure(folder, process, refs):
         else:
             raise RuntimeError("no G45 preview")
         time.sleep(10)
-        await_frame(HOME, home, 10)
+        await_frame(home_box, home, 10)
         with (folder / "touch").open("ab", buffering=0) as stream:
             for n in range(11):
-                for name, x, y, box, ref in (("menus", 465, 409, GRID, grid), ("home", 34, 30, HOME, home)):
+                for name, x, y, box, ref in (("menus", *open_at, grid_box, grid),
+                                             ("home", *return_at, home_box, home)):
                     time.sleep(0.75)
-                    source, expected = (HOME, home) if name == "menus" else (GRID, grid)
+                    source, expected = (home_box, home) if name == "menus" else (grid_box, grid)
                     await_frame(source, expected, 2)
                     start = time.perf_counter()
                     stream.write(live.touch(live.DOWN, x, y))

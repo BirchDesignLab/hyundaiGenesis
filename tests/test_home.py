@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gen4_live
 import gen4_vm
 from firmware import axml_dump
-from gen4lab.vm import board, panel, response
+from gen4lab.vm import board, live, panel, response
 from gen4lab.vm.home import build
 
 
@@ -34,7 +35,11 @@ class HomeTests(unittest.TestCase):
         names = ["Launcher2.apk", "Launcher2.odex"] + [f"T{i}.apk" for i in range(116)]
         listing = "\n".join(f"/{i+12}/100644/0/0/{name}/120/" for i, name in enumerate(names))
         apk = b"PK\x03\x04local"
-        files = board.home_files(listing, apk, SO)
+        png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+        images = {name: png + struct.pack(">II", 800, 480) for name in board.ART}
+        images["Gallery"] = png + struct.pack(">II", 720, 132)
+        files = board.home_files(listing, apk, SO, images)
+        self.assertNotIn("birch/split", [f[0] for f in files])
         links = {path: value for path, value, mode in files if mode == 0o120777}
         self.assertEqual(len(links), 116)
         self.assertEqual(links["labapps/T1.apk"], b"/stockapps/T1.apk")
@@ -42,13 +47,30 @@ class HomeTests(unittest.TestCase):
         args = SO, EXE, EXE, EXE, EXE
         options = dict(fstab="dev_mount extsd /mnt/extsd auto /old", touch=EXE, gpu=SO, start="home")
         self.assertNotIn(b"/stockapps", board.additions(*args, **options))
-        archive = board.additions(*args, personal=(listing, apk, SO), **options)
+        archive = board.additions(*args, personal=(listing, apk, SO, images, True), **options)
+        self.assertIn(b"birch/split", archive)
+        self.assertIn(b"birch/ForestTrim.png", archive)
         self.assertIn(b"labapps/Birch.apk", archive)
         self.assertLess(archive.index(b"/system/app /stockapps bind"), archive.index(b"/labapps /system/app bind"))
         for bad in (listing.replace("T1.", "../T1."), listing.replace("T1.", "T2."),
                     listing.replace("Launcher2.odex", "other.odex"), listing.replace("T1.apk", "T1.sh")):
             with self.assertRaises(ValueError):
-                board.home_files(bad, apk, SO)
+                board.home_files(bad, apk, SO, images)
+        for bad in ({}, dict(images, Gallery=images["Forest"]), dict(images, Forest=b"bad")):
+            with self.assertRaises(ValueError):
+                board.home_files(listing, apk, SO, bad)
+
+    def test_scenic_background_receives_a_map_without_claiming_it_is_visible(self):
+        raw = b"Birch Preview received 396x395\nBirch Finish Forest\nBirch Finish Emerald\n"
+        result = gen4_vm.observations(raw, personal_home=True)
+        self.assertTrue(result["birchMapReceived"])
+        self.assertFalse(result["birchMapDrawn"])
+        self.assertEqual(result["birchFinishes"], ["Forest", "Emerald"])
+        self.assertFalse(result["birchUiFailure"])
+
+    def test_birch_flags_missing_art_and_failed_app_handoffs(self):
+        for line in (b"Birch Incomplete artwork", b"Birch Unavailable app com.example.Sound"):
+            self.assertTrue(gen4_vm.observations(line, personal_home=True)["birchUiFailure"])
 
     def test_ordinary_home_cannot_pass_as_birch(self):
         raw = b"Launcher finishBindingItems\n"
@@ -106,6 +128,11 @@ class HomeTests(unittest.TestCase):
             self.assertEqual(json.loads((root / "response.json").read_text()), result)
 
     def test_first_round_is_excluded_from_both_warm_medians(self):
+        for birch in (False, True):
+            with self.subTest(birch=birch):
+                self.check_rounds(birch)
+
+    def check_rounds(self, birch):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "telemetry.jsonl").write_text('{"ready": true}\n')
@@ -113,7 +140,8 @@ class HomeTests(unittest.TestCase):
             process.poll.return_value = None
             # The timer checks Home once, then both source and destination per tap.
             home, grid = bytes(panel.SIZE), b"\x02" * panel.SIZE
-            refs = response.region(home, response.HOME), response.region(grid, response.GRID)
+            refs = (response.region(home, response.BIRCH_HOME if birch else response.HOME),
+                    response.region(grid, response.BIRCH_GRID if birch else response.GRID))
             frames = [home] + [home, grid, grid, home] * 11
             times = [0]
             for n in range(11):
@@ -122,7 +150,11 @@ class HomeTests(unittest.TestCase):
             with mock.patch.object(Path, "read_bytes", side_effect=frames), \
                     mock.patch.object(response.time, "sleep"), \
                     mock.patch.object(response.time, "perf_counter", side_effect=times):
-                result = response.measure(root, process, refs)
+                result = response.measure(root, process, refs, birch)
             self.assertTrue(result["complete"])
+            self.assertEqual(result["endpoint"], "Birch Menu" if birch else "Factory All Menus")
+            points = ((733, 438), (66, 438)) if birch else ((465, 409), (34, 30))
+            trip = b"".join(live.touch(op, x, y) for x, y in points for op in (live.DOWN, live.UP))
+            self.assertEqual((root / "touch").read_bytes(), trip * 11)
             self.assertEqual(len(result["samples"]), 22)
             self.assertEqual(result["warmMedianMs"], {"menus": 205.5, "home": 105.5})

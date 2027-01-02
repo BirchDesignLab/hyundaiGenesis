@@ -72,7 +72,10 @@ def entry(name, data, index, mode=0o100644):
     return header + bytes(-len(header) % 4) + data + bytes(-len(data) % 4)
 
 
-def home_files(listing, apk, library):
+ART = ("Forest", "Walnut", "Emerald", "ForestTrim", "WalnutTrim", "EmeraldTrim", "Gallery")
+
+
+def home_files(listing, apk, library, images, split=False):
     """A boot-local view of /system/app. All other apps point at the read-only mount."""
     names = set()
     for row in listing.splitlines():
@@ -87,7 +90,17 @@ def home_files(listing, apk, library):
             or not apk.startswith(b"PK\x03\x04") or library[:6] != b"\x7fELF\x01\x01"
             or library[16:20] != b"\x03\0\x28\0"):
         raise ValueError("unexpected E543 apps or VM Home build")
-    return [("stockapps", b"", 0o40755), ("labapps", b"", 0o40755),
+    if set(images) != set(ART):
+        raise ValueError("rebuild the Birch artwork")
+    for name, data in images.items():
+        size = (720, 132) if name == "Gallery" else (800, 480)
+        if (not data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", *size))
+                or len(data) > 1600000):
+            raise ValueError(f"invalid Birch artwork for {name}")
+    art = [(f"birch/{name}.png", images[name], 0o100644) for name in ART]
+    if split:
+        art.append(("birch/split", b"", 0o100644))
+    return [("stockapps", b"", 0o40755), ("labapps", b"", 0o40755), ("birch", b"", 0o40755), *art,
             ("birch.so", library, 0o100755), ("labapps/Birch.apk", apk, 0o100644),
             *((f"labapps/{name}", f"/stockapps/{name}".encode(), 0o120777)
               for name in sorted(names - stock))]

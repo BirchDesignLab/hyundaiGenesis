@@ -56,3 +56,9 @@ mindmap
 ## Owner update (2026-12-29)
 
 The owner downloaded the U.S. update again and has a 32 GB microSD with an SD adapter for testing. They want to work with the factory system and rule out a teardown or buying a spare bench unit. The priority is getting it working. A Birch Design Lab write-up can wait until there is a result.
+
+## Owner update (2027-01-01)
+
+> faster, more personal, and more enjoyable is the minimum viable solution/product here.
+
+> the brown and green fit the leather, wood, stone, glass, nature, quiet luxury thing i'm into. i do like the ability to switch themes on a tap.

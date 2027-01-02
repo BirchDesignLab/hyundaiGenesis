@@ -308,7 +308,7 @@ def parse_args(argv=None):
     parser.add_argument("--unattended", action="store_true",
                         help="skip Tk, run the selected scenario and wait for its report and exit code")
     parser.add_argument("--measure-home", type=Path, nargs=2, metavar=("HOME", "GRID"),
-                        help="time 11 parked All Menus round trips with private RGB565 reference frames")
+                        help="time 11 parked menu round trips with private RGB565 reference frames")
     parser.add_argument("--dalvik", choices=board.DALVIK, default="factory", help=board.DALVIK_HELP)
     parser.add_argument("--trace-binder", action="store_true",
                         help="record guest Binder dispatch metadata in the private session logs")
@@ -338,11 +338,12 @@ def main():
     folder = live.directory(runs, key)
     if not runs.is_dir():
         sys.exit("set up the lab and build the virtual card first")
-    if args.birch and not all((host.LAB / "home" / f).is_file() for f in ("Birch.apk", "jni.h")):
+    required = ["Birch.apk", "jni.h", *(name+".png" for name in board.ART)]
+    if args.birch and not all((host.LAB / "home" / f).is_file() for f in required):
         sys.exit("build the private app first using scripts/gen4lab/vm/home/build.py")
     if args.measure_home:
         try:
-            refs = response.references(args.measure_home, runs)
+            refs = response.references(args.measure_home, runs, args.birch)
         except (ValueError, OSError) as exc:
             sys.exit(str(exc))
     cmd = command(args, key)
@@ -363,7 +364,7 @@ def main():
         if process.stdin is not None:
             threading.Thread(target=check_card, args=(args, folder, process.stdin), daemon=True).start()
         if args.measure_home:
-            timing = response.measure(folder, process, refs)
+            timing = response.measure(folder, process, refs, args.birch)
             print(json.dumps(timing, indent=2), flush=True)
             result = process.wait()
             return result or (0 if timing["complete"] and (folder / "report.json").is_file() else 3)

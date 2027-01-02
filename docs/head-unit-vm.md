@@ -1,6 +1,6 @@
 # Running E543 Android and its G45 loader on the PC
 
-**2027-01-01 · The desktop viewer starts on factory Home.** [Birch Home](birch-home.md) adds a second launcher with the moving G45 preview, a tuner dial and a direct Climate shortcut. The [traced stock crash](#traced-stock-failure) remains unresolved. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
+**2027-01-01 · The desktop viewer starts on factory Home.** [Birch Home · Scenic](birch-home.md) adds an optional launcher with three finishes, a live map, FM/AM favorites, CarPlay setup and a shortcut menu. The [traced stock crash](#traced-stock-failure) remains unresolved. [Open the live panel](#open-the-live-panel) or [run an unattended test](#repeat-an-unattended-home-test). [V]
 
 The car remains on E483. The [update assessment](compatibility.md) is a separate question. The [older renderer experiment](renderer-emulation.md) tested what happens when a specific reader is handed a skin. This experiment lets the real app select its own inputs.
 
@@ -338,7 +338,7 @@ Totals vary with scheduling and read-ahead. A missing or ambiguous trace yields 
 
 ## Open the live panel
 
-The examples below use factory Home. For the optional launcher, [build Birch once](birch-home.md#try-it) and add `--birch` to either Home command. The [repeatable timing test](birch-home.md#measure-a-round-trip) works with both launchers.
+The examples below use factory Home. For the optional launcher, [build Birch](birch-home.md#try-it) and add `--birch` to either Home command. Tap **Map** for the preview. Unattended Birch drives start in that view. The [timing test](birch-home.md#measure-a-round-trip) uses separate reference frames for the Birch Menu and the factory grid.
 
 First complete the [Ubuntu lab and virtual card setup](#repeat-locally) below. On Windows, use Python 3.10 or later with Tkinter and the `Ubuntu-22.04` WSL distribution. Keep the repository, download and recipe on local drives mounted under `/mnt`. The viewer starts the runner in WSL with Mesa enabled. It also works with a graphical Python environment in the Ubuntu lab.
 
@@ -473,10 +473,10 @@ For the graphics experiment, run one VM at a time and allow a longer time budget
 
 Run the standalone software renderer test with `python3 -I tests/mesa_smoke.py`. It draws a green indexed triangle, reads the entire image back and checks the coverage and GL error state. It requires the Ubuntu lab but no firmware.
 
-The [controller](../tests/controller_smoke.c), [radio](../tests/radio_smoke.c) and [alarm](../tests/alarm_smoke.c) smoke tests use in-memory inputs without guest firmware or hardware. Run them on Linux.
+The [Home controls](../tests/home_smoke.c), [controller](../tests/controller_smoke.c), [radio](../tests/radio_smoke.c) and [alarm](../tests/alarm_smoke.c) smoke tests use in-memory inputs without guest firmware or hardware. Run them on Linux.
 
 ```bash
-for name in controller radio alarm
+for name in home controller radio alarm
 do
     cc -std=c11 -ffreestanding -Wall -Wextra -Werror -O2 "tests/${name}_smoke.c" -o "/tmp/gen4-$name-smoke" || exit 1
     "/tmp/gen4-$name-smoke" || exit 1
